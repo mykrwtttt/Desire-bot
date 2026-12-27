@@ -1,0 +1,235 @@
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { PermissionFlagsBits } from 'discord.js';
+import {
+  joinVoiceChannel, createAudioPlayer, createAudioResource, StreamType,
+  AudioPlayerStatus, VoiceConnectionStatus, NoSubscriberBehavior, entersState,
+  getVoiceConnection,
+} from '@discordjs/voice';
+import { GuildQueue, formatDuration } from '../lib/queue.js';
+import { parseQuery, ytdlpTarget, tracksFromInfo } from '../lib/musicQuery.js';
+
+// Real music, kept light for HostMyBot free (256MB RAM / 50% CPU):
+//   extractor = yt-dlp binary (youtube-dl-exec downloads it on npm install;
+//               YTDLP_PATH env or a system yt-dlp also work)
+//   voice     = @discordjs/voice + opusscript (wasm, no native build)
+//   transcode = ffmpeg-static, found automatically by prism-media
+// No discord-player / play-dl: heavier, and play-dl's YouTube stream is
+// currently broken. One queue per guild; bot joins the user's voice channel,
+// or the /setup lounge channel when the user is not in voice.
+// The /setup focus channel stays silent (no music).
+
+function ytdlpBin(config) {
+  if (config.ytdlpPath) return config.ytdlpPath;
+  if (existsSync('bin/yt-dlp-standalone')) return 'bin/yt-dlp-standalone';
+  const bundled = 'node_modules/youtube-dl-exec/bin/yt-dlp';
+  return existsSync(bundled) ? bundled : 'yt-dlp';
+}
+// Resolve a query/URL to tracks via yt-dlp JSON (search or playlist, capped).
+function resolveTracks(config, parsed, requestedBy) {
+  return new Promise((resolve, reject) => {
+    const args = ['--dump-single-json', '--flat-playlist', '--playlist-end', '50',
+      '--no-warnings', '--quiet', ytdlpTarget(parsed)];
+    const proc = spawn(ytdlpBin(config), args);
+    let out = '', err = '';
+    const timer = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('search timeout')); }, 30_000);
+    proc.stdout.on('data', d => { out += d; });
+    proc.stderr.on('data', d => { err += d; });
+    proc.on('error', e => { clearTimeout(timer); reject(e); });
+    proc.on('close', code => {
+      clearTimeout(timer);
+      if (code !== 0) return reject(new Error(err.trim().split('\n').pop() || `yt-dlp exit ${code}`));
+      try { resolve(tracksFromInfo(JSON.parse(out), requestedBy)); }
+      catch { reject(new Error('yt-dlp bad output')); }
+    });
+  });
+}
+
+const sessions = new Map(); // guildId -> session
+function getSession(guildId, ctx) {
+  let s = sessions.get(guildId);
+  if (!s) {
+    s = {
+      queue: new GuildQueue(ctx.config.musicMaxQueue),
+      player: createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause } }),
+      connection: null, textChannel: null, proc: null,
+      idleTimer: null, emptyTimer: null, stopping: false,
+    };
+    s.player.on(AudioPlayerStatus.Idle, () => advance(guildId, ctx));
+    s.player.on('error', e => {
+      console.error('music player error:', e.message);
+      advance(guildId, ctx);
+    });
+    sessions.set(guildId, s);
+  }
+  return s;
+}
+function killProc(s) { if (s.proc) { try { s.proc.kill('SIGKILL'); } catch {} s.proc = null; } }
+function destroySession(guildId) {
+  const s = sessions.get(guildId); if (!s) return;
+  clearTimeout(s.idleTimer); clearTimeout(s.emptyTimer);
+  killProc(s); s.queue.clear();
+  try { s.player.stop(true); } catch {}
+  try { s.connection?.destroy(); } catch {}
+  sessions.delete(guildId);
+}
+// Play s.queue.current, or leave after an idle grace period when queue ends.
+function playCurrent(guildId, ctx) {
+  const s = sessions.get(guildId); if (!s) return;
+  const track = s.queue.current;
+  if (!track) {
+    clearTimeout(s.idleTimer);
+    s.idleTimer = setTimeout(() => destroySession(guildId), ctx.config.musicIdleLeaveSec * 1000);
+    return;
+  }
+  clearTimeout(s.idleTimer); killProc(s);
+  const proc = spawn(ytdlpBin(ctx.config),
+    ['-f', 'bestaudio/best', '-o', '-', '--no-playlist', '--no-warnings', '--quiet', track.url]);
+  s.proc = proc;
+  let err = '';
+  proc.stderr.on('data', d => { err = (err + d).slice(-500); });
+  proc.on('error', e => { console.error('yt-dlp spawn failed:', e.message); });
+  proc.stdout.on('error', () => {});
+  const resource = createAudioResource(proc.stdout, {
+    inputType: StreamType.Arbitrary, metadata: track,
+  });
+  resource.playStream.on('error', e => console.error('music stream error:', e.message, err));
+  s.player.play(resource);
+  s.textChannel?.send({ embeds: [ctx.embed('now playing',
+    `${ctx.SEP}\n» **${track.title}** · ${formatDuration(track.duration)}\n» ${track.url}`)] })
+    .catch(() => {});
+}
+function advance(guildId, ctx) {
+  const s = sessions.get(guildId); if (!s || s.stopping) return;
+  killProc(s);
+  s.queue.next();
+  playCurrent(guildId, ctx);
+}
+
+async function ensureConnection(interaction, ctx) {
+  const guild = interaction.guild;
+  const userChannel = interaction.member.voice?.channel;
+  const lounge = ctx.channelOf(guild, 'lounge');
+  const target = userChannel || (lounge?.isVoiceBased() ? lounge : null);
+  if (!target) return { error: 'voice channel me aao, ya owner /setup channel lounge set kare' };
+  if (target.id === ctx.channelId(guild, 'focus'))
+    return { error: 'focus silent hai, music lounge me chalega' };
+  const me = guild.members.me;
+  const perms = target.permissionsFor(me);
+  if (!perms?.has([PermissionFlagsBits.Connect, PermissionFlagsBits.Speak]))
+    return { error: `mujhe ${target} me Connect + Speak permission chahiye` };
+  const existing = getVoiceConnection(guild.id);
+  if (existing && existing.joinConfig.channelId !== target.id) {
+    const s = sessions.get(guild.id);
+    if (s?.queue.current) return { error: `music already <#${existing.joinConfig.channelId}> me chal rha hai, wahi aao` };
+    existing.destroy();
+  }
+  const connection = existing?.joinConfig.channelId === target.id ? existing : joinVoiceChannel({
+    channelId: target.id, guildId: guild.id,
+    adapterCreator: guild.voiceAdapterCreator, selfDeaf: true,
+  });
+  connection.on(VoiceConnectionStatus.Disconnected, async () => {
+    try {
+      await Promise.race([
+        entersState(connection, VoiceConnectionStatus.Signalling, 5_000),
+        entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
+      ]);
+    } catch { destroySession(guild.id); }
+  });
+  await entersState(connection, VoiceConnectionStatus.Ready, 15_000);
+  return { connection, channel: target };
+}
+
+export default {
+  name: 'music',
+  commands: ['music'],
+  // Leave when the voice channel empties of humans (60s grace).
+  async onVoiceState(oldState, newState, ctx) {
+    const guildId = (newState.guild || oldState.guild).id;
+    const s = sessions.get(guildId); if (!s?.connection) return;
+    const channelId = s.connection.joinConfig.channelId;
+    const channel = (newState.guild || oldState.guild).channels.cache.get(channelId);
+    const humans = channel ? channel.members.filter(m => !m.user.bot).size : 0;
+    clearTimeout(s.emptyTimer);
+    if (humans === 0) s.emptyTimer = setTimeout(() => destroySession(guildId), 60_000);
+  },
+  async onCommand(interaction, ctx) {
+    const sub = interaction.options.getSubcommand();
+    const guildId = interaction.guild.id;
+    const s = getSession(guildId, ctx);
+    const reply = (content) => interaction.reply({ ephemeral: true, content });
+
+    if (sub === 'play') {
+      const parsed = parseQuery(interaction.options.getString('query', true),
+        interaction.options.getString('source'));
+      if (parsed.kind === 'empty') return reply('song ka naam ya link do');
+      await interaction.deferReply();
+      let tracks;
+      try { tracks = await resolveTracks(ctx.config, parsed, interaction.user.id); }
+      catch (e) {
+        console.error('music resolve failed:', e.message);
+        return interaction.editReply('song ni mila / search fail. naam badal ke ya link deke try karo');
+      }
+      // Search: play the first hit. URL/playlist: queue everything found.
+      if (parsed.kind === 'search') tracks = tracks.slice(0, 1);
+      if (!tracks.length) return interaction.editReply('kuch ni mila, dusra naam try karo');
+      const joined = await ensureConnection(interaction, ctx).catch(e => ({ error: e.message }));
+      if (joined.error) return interaction.editReply(joined.error);
+      s.connection = joined.connection; s.textChannel = interaction.channel;
+      joined.connection.subscribe(s.player);
+      const wasPlaying = !!s.queue.current;
+      const accepted = s.queue.add(tracks);
+      if (!accepted) return interaction.editReply('queue full hai, pehle kuch khatam hone do');
+      if (!wasPlaying) { s.queue.next(); playCurrent(guildId, ctx); }
+      const first = tracks[0];
+      return interaction.editReply({ embeds: [ctx.embed(wasPlaying ? 'queued' : 'playing',
+        `${ctx.SEP}\n» **${first.title}** · ${formatDuration(first.duration)}` +
+        (accepted > 1 ? `\n» +${accepted - 1} more from playlist` : '') +
+        `\n» voice: ${joined.channel}`)] });
+    }
+    if (sub === 'join') {
+      const joined = await ensureConnection(interaction, ctx).catch(e => ({ error: e.message }));
+      if (joined.error) return reply(joined.error);
+      s.connection = joined.connection; s.textChannel = interaction.channel;
+      joined.connection.subscribe(s.player);
+      return reply(`joined ${joined.channel} · \`/music play <song>\` karo`);
+    }
+    if (sub === 'pause') {
+      if (!s.queue.current) return reply('kuch play ni ho rha');
+      s.player.pause(); return reply('paused · `/music resume` se chalega');
+    }
+    if (sub === 'resume') {
+      if (!s.queue.current) return reply('kuch play ni ho rha');
+      s.player.unpause(); return reply('resumed');
+    }
+    if (sub === 'skip') {
+      if (!s.queue.current) return reply('kuch play ni ho rha');
+      const skipped = s.queue.current.title;
+      killProc(s); s.queue.skip(); playCurrent(guildId, ctx);
+      return reply(`skipped: ${skipped}`);
+    }
+    if (sub === 'stop' || sub === 'leave') {
+      destroySession(guildId);
+      return reply(sub === 'stop' ? 'music band, queue clear' : 'voice se nikal gaya');
+    }
+    if (sub === 'loop') {
+      const mode = interaction.options.getString('mode', true);
+      s.queue.loop = mode; return reply(`loop: ${mode}`);
+    }
+    if (sub === 'shuffle') { s.queue.shuffle(); return reply('queue shuffle ho gayi'); }
+    if (sub === 'remove') {
+      const removed = s.queue.remove(interaction.options.getInteger('position', true));
+      return reply(removed ? `removed: ${removed.title}` : 'us position pe kuch ni hai');
+    }
+    // queue / nowplaying
+    const cur = s.queue.current;
+    if (!cur) return reply('queue khali hai · `/music play <song>` karo');
+    const lines = s.queue.tracks.slice(0, 10)
+      .map((t, i) => `${i + 1}. ${t.title} · ${formatDuration(t.duration)}`);
+    return interaction.reply({ embeds: [ctx.embed(sub === 'nowplaying' ? 'now playing' : 'queue',
+      `${ctx.SEP}\n» **${cur.title}** · ${formatDuration(cur.duration)}\n» ${cur.url}` +
+      (lines.length ? `\n${ctx.SEP}\n${lines.join('\n')}` : '') +
+      (s.queue.tracks.length > 10 ? `\n» +${s.queue.tracks.length - 10} more` : '') +
+      `\n» loop: ${s.queue.loop}`)] });
+  },
+};

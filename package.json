@@ -1,0 +1,23 @@
+{
+  "dependencies": {
+    "@discordjs/voice": "^0.19.2",
+    "discord.js": "^14.16.3",
+    "ffmpeg-static": "^5.3.0",
+    "opusscript": "^0.0.8",
+    "youtube-dl-exec": "^3.1.20"
+  },
+  "description": "Desire Discord bot (Node.js + discord.js) for HostMyBot — welcome/levels/automod/tickets/sticky/supporter/buddy/streak/music",
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "src/index.js",
+  "name": "desire-bot-node",
+  "scripts": {
+    "register": "node scripts/register-commands.mjs",
+    "start": "node src/index.js",
+    "test": "node --test",
+    "postinstall": "node scripts/fetch-ytdlp.mjs"
+  },
+  "type": "module",
+  "version": "2.0.0"
+}

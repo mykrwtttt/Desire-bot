@@ -1,0 +1,55 @@
+import {
+  PermissionFlagsBits, ChannelType,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle,
+} from 'discord.js';
+
+// Tickets: /report [reason] -> private channel (user + mod/admin), grey close
+// button, no public panel. One open ticket per user.
+export default {
+  name: 'tickets',
+  commands: ['report'],
+  async onCommand(interaction, ctx) {
+    const { client, config, getDb, save, embed, SEP, roleOf, log } = ctx;
+    const guild = interaction.guild, db = getDb();
+    const existing = Object.entries(db.tickets).find(([, t]) => t.userId === interaction.user.id && t.open);
+    if (existing) return interaction.reply({ ephemeral: true, content: `ticket already open: <#${existing[0]}>` });
+    const overwrites = [
+      { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+      { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
+      { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels] },
+    ];
+    for (const k of ['mod', 'admin']) { const r = roleOf(guild, k); if (r) overwrites.push({ id: r.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }); }
+    // Owner (da) always sees tickets: guild owner + OWNER_ID env if set.
+    for (const oid of new Set([guild.ownerId, config.ownerId].filter(Boolean))) overwrites.push({ id: oid, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] });
+    const ch = await guild.channels.create({
+      name: `ticket-${interaction.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 90),
+      type: ChannelType.GuildText,
+      parent: ctx.channelId(guild, 'ticket-category') || undefined,
+      permissionOverwrites: overwrites,
+    });
+    db.tickets[ch.id] = { userId: interaction.user.id, open: true, createdAt: Date.now() }; save();
+    const reason = interaction.options.getString('reason') || 'no reason given';
+    await ch.send({
+      content: `${interaction.user}`,
+      embeds: [embed('ticket', `${SEP}\n» ${reason}\n» staff will reply here. close with the button below.`)],
+      components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('ticket_close').setLabel('close ticket').setStyle(ButtonStyle.Secondary))],
+    });
+    await log(guild, 'ticket opened', `» ${interaction.user.tag} · ${reason} · <#${ch.id}>`);
+    return interaction.reply({ ephemeral: true, content: `ticket opened: ${ch}` });
+  },
+  async onButton(interaction, ctx) {
+    if (interaction.customId !== 'ticket_close') return false;
+    const db = ctx.getDb(), t = db.tickets[interaction.channel.id];
+    if (!t) { await interaction.reply({ ephemeral: true, content: 'not a ticket channel' }); return true; }
+    if (interaction.user.id !== t.userId && !ctx.isStaff(interaction.member)) {
+      await interaction.reply({ ephemeral: true, content: 'sirf ticket owner ya staff close kar sakta hai' });
+      return true;
+    }
+    t.open = false; ctx.save();
+    await ctx.log(interaction.guild, 'ticket closed', `» <#${interaction.channel.id}> closed by ${interaction.user.tag}`);
+    await interaction.reply('ticket closing…');
+    setTimeout(() => interaction.channel.delete().catch(() => {}), 2_000);
+    return true;
+  },
+};

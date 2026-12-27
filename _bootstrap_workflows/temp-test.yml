@@ -1,0 +1,53 @@
+name: temp-test bot
+# Sirf try karne ke liye temporary run — permanent hosting ni hai.
+# Actions tab -> temp-test bot -> Run workflow -> duration choose karo.
+# Token repo secret DISCORD_TOKEN se aata hai (Settings -> Secrets and
+# variables -> Actions). OWNER_ID secret optional hai.
+on:
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: Bot kitni der chalaye (minutes)
+        type: choice
+        default: '60'
+        options: ['30', '60', '120', '180']
+permissions:
+  contents: read
+concurrency:
+  group: temp-test-bot
+  cancel-in-progress: false
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Check secret
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+        run: |
+          if [ -z "$DISCORD_TOKEN" ]; then
+            echo "::error::DISCORD_TOKEN secret missing hai. Repo Settings -> Secrets and variables -> Actions -> New repository secret -> name DISCORD_TOKEN, value bot token."
+            exit 1
+          fi
+          echo "secret ready hai"
+      - name: Install
+        run: npm ci || npm install
+      - name: Test
+        run: npm test
+      - name: Run bot (temp)
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          OWNER_ID: ${{ secrets.OWNER_ID }}
+          DURATION_MIN: ${{ inputs.duration }}
+        run: |
+          echo "Bot ${DURATION_MIN} minute chalega. Discord me /setup show se setup check karo."
+          set +e
+          timeout "${DURATION_MIN}m" node src/index.js
+          code=$?
+          if [ "$code" -eq 124 ]; then echo "time khatam, bot band (temp test complete)"; exit 0; fi
+          exit $code

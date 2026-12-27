@@ -1,0 +1,14 @@
+// Copy to src/modules/<name>.js, add it to modules/index.js, and add any
+// slash definition to src/lib/commands.js. ctx gives you:
+//   client, config, getDb, user, save, embed, SEP, roleOf, log, isStaff
+// All hooks are optional. onMessage returning false stops later modules.
+export default {
+  name: 'example',
+  commands: ['example'],              // slash names this module handles
+  register(ctx) {},                   // once at startup (events, timers)
+  async onMessage(msg, ctx) { return true; },
+  async onThreadCreate(thread, ctx) {},
+  async onVoiceState(oldState, newState, ctx) {},
+  async onCommand(interaction, ctx) {},   // interaction.commandName in commands
+  async onButton(interaction, ctx) { return false; }, // true = handled
+};

@@ -1,0 +1,95 @@
+// Desire bot bootstrap. All features live in src/modules/ (see
+// modules/index.js + _template.js.example for adding upcoming features).
+// This file only: creates the client, builds ctx, routes events/commands.
+import { Client, GatewayIntentBits, REST, Routes, Events } from 'discord.js';
+import { config } from './config.js';
+import * as store from './store.js';
+import { COMMANDS } from './lib/commands.js';
+import { makeContext } from './core/helpers.js';
+import { enabledModules } from './modules/index.js';
+import { loadSettings, persistSettings } from './settings.js';
+
+const client = new Client({ intents: [
+  GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers,
+  GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent,
+  GatewayIntentBits.GuildVoiceStates, // music: who is in voice
+]});
+loadSettings(config); // /setup se saved settings (data/config.json)
+const ctx = makeContext(client, config, store, { saveSettings: () => persistSettings(config) });
+const modules = enabledModules(config.disabledFeatures);
+const byCommand = new Map();
+for (const m of modules) {
+  m.register?.(ctx);
+  for (const name of m.commands ?? []) byCommand.set(name, m);
+}
+console.log('features:', modules.map(m => m.name).join(', '));
+
+async function registerCommands(guild) {
+  try {
+    const rest = new REST().setToken(config.token);
+    const appId = config.clientId || client.user.id; // no hardcoded app/guild IDs
+    await rest.put(Routes.applicationGuildCommands(appId, guild.id), { body: COMMANDS });
+    console.log(`slash commands registered in ${guild.name}`);
+  } catch (e) { console.error('command register failed:', e.message); }
+}
+client.once(Events.ClientReady, async (c) => {
+  console.log(`Desire bot online as ${c.user.tag}`);
+  const guilds = config.guildId
+    ? [c.guilds.cache.get(config.guildId)].filter(Boolean)
+    : [...c.guilds.cache.values()];
+  for (const g of guilds) await registerCommands(g);
+});
+client.on(Events.GuildCreate, registerCommands);
+
+client.on(Events.MessageCreate, async (msg) => {
+  if (msg.author.bot || !msg.guild) return;
+  for (const m of modules) {
+    if (!m.onMessage || !ctx.isEnabled(m.name)) continue;
+    try { if (await m.onMessage(msg, ctx) === false) break; }
+    catch (e) { console.error(`${m.name} onMessage:`, e.message); }
+  }
+});
+client.on(Events.ThreadCreate, async (thread) => {
+  for (const m of modules) {
+    if (!ctx.isEnabled(m.name)) continue;
+    try { await m.onThreadCreate?.(thread, ctx); }
+    catch (e) { console.error(`${m.name} onThreadCreate:`, e.message); }
+  }
+});
+client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
+  for (const m of modules) {
+    if (!ctx.isEnabled(m.name)) continue;
+    try { await m.onVoiceState?.(oldState, newState, ctx); }
+    catch (e) { console.error(`${m.name} onVoiceState:`, e.message); }
+  }
+});
+
+client.on(Events.InteractionCreate, async (interaction) => {
+  try {
+    if (interaction.isButton()) {
+      for (const m of modules) if (ctx.isEnabled(m.name) && await m.onButton?.(interaction, ctx)) return;
+      return;
+    }
+    if (!interaction.isChatInputCommand()) return;
+    // Commands only in the /setup cmds channel (tickets exempt, owner
+    // /setup exempt taaki galat set ho to fix kar sake).
+    const cmdsId = ctx.channelId(interaction.guild, 'cmds');
+    if (cmdsId && interaction.channel.id !== cmdsId &&
+        interaction.commandName !== 'setup' &&
+        !interaction.channel.name?.startsWith('ticket-'))
+      return interaction.reply({ ephemeral: true, content: 'commands sirf cmds channel me chalte hai' });
+    const mod = byCommand.get(interaction.commandName);
+    if (!mod || !ctx.isEnabled(mod.name))
+      return interaction.reply({ ephemeral: true, content: 'ye feature abhi off hai' });
+    await mod.onCommand(interaction, ctx);
+  } catch (e) {
+    console.error('interaction error:', e);
+    if (interaction.isRepliable() && !interaction.replied && !interaction.deferred)
+      await interaction.reply({ ephemeral: true, content: 'kuch gadbad hui, phir try karo' }).catch(() => {});
+    else if (interaction.deferred)
+      await interaction.editReply('kuch gadbad hui, phir try karo').catch(() => {});
+  }
+});
+
+process.on('unhandledRejection', (e) => console.error('unhandled:', e?.message || e));
+client.login(config.token);

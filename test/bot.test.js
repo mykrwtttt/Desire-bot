@@ -1,0 +1,119 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {xpForLevel,levelFromXp,levelProgress,xpGain,canGainXp} from '../src/lib/xp.js';
+import {checkContent,isFlooding} from '../src/lib/automod.js';
+import {nextStreak,buddySet,buddyRemove,istDateString} from '../src/lib/social.js';
+import {bumpSupporter,supporterProgress} from '../src/lib/supporter.js';
+import {COMMANDS} from '../src/lib/commands.js';
+import {GuildQueue,formatDuration} from '../src/lib/queue.js';
+import {parseQuery,ytdlpTarget,tracksFromInfo} from '../src/lib/musicQuery.js';
+import {applySetting,parseValue,serializeSettings,applySettingsFile} from '../src/lib/settings.js';
+
+test('xp curve',()=>{
+  assert.equal(xpForLevel(0),0); assert.equal(xpForLevel(1),100);
+  assert.equal(levelFromXp(0),0); assert.equal(levelFromXp(100),1);
+  assert.equal(levelProgress(100).neededForNext,155);
+  assert.ok(xpGain(()=>0)===15 && xpGain(()=>0.999)===25);
+  assert.ok(canGainXp(0,60_000) && !canGainXp(1_000,30_000));
+});
+test('automod',()=>{
+  assert.deepEqual(checkContent('hello bhai, aaj padhai hui'),[]);
+  assert.ok(checkContent('join discord.gg/abc123').length);
+  assert.ok(checkContent('@everyone @here <@1> <@2>').length);
+  assert.ok(isFlooding([0,1,2,3,4,5],5));
+  assert.ok(!isFlooding([0,10_000],10_000));
+});
+test('streak IST',()=>{
+  assert.match(istDateString(new Date('2026-12-27T20:00:00Z')),/^2026-12-28$/);
+  assert.deepEqual(nextStreak(null,'2026-12-27',0),{streak:1,alreadyClaimed:false});
+  assert.deepEqual(nextStreak('2026-12-27','2026-12-27',3),{streak:3,alreadyClaimed:true});
+  assert.deepEqual(nextStreak('2026-12-26','2026-12-27',3),{streak:4,alreadyClaimed:false});
+  assert.deepEqual(nextStreak('2026-12-20','2026-12-27',3),{streak:1,alreadyClaimed:false});
+});
+test('buddy mutual accept',()=>{
+  const s={pairs:{},pending:{}};
+  assert.equal(buddySet(s,'a','a').ok,false);
+  assert.equal(buddySet(s,'a','b').paired,false);
+  assert.equal(buddySet(s,'b','a').paired,true);
+  assert.equal(s.pairs.a,'b');
+  assert.equal(buddySet(s,'a','c').ok,false);
+  assert.equal(buddyRemove(s,'a').removed,'b');
+  assert.equal(s.pairs.b,undefined);
+});
+test('supporter help50+learn3',()=>{
+  const rec={};
+  for(let i=0;i<49;i++) bumpSupporter(rec,'help');
+  for(let i=0;i<3;i++) bumpSupporter(rec,'learn');
+  assert.equal(supporterProgress(rec).done,false);
+  const r=bumpSupporter(rec,'help');
+  assert.equal(r.done,true); assert.equal(r.justCompleted,true);
+  assert.equal(bumpSupporter(rec,'help').justCompleted,false);
+});
+test('commands defined',()=>{
+  assert.deepEqual(COMMANDS.map(c=>c.name),['ping','level','daily','buddy','report','supporter','setup','music']);
+  const music=COMMANDS.find(c=>c.name==='music');
+  assert.deepEqual(music.options.map(o=>o.name),
+    ['play','join','pause','resume','skip','queue','nowplaying','loop','shuffle','remove','stop','leave']);
+});
+test('music queue',()=>{
+  const q=new GuildQueue(3), t=n=>({title:n,url:'https://youtu.be/'+n});
+  assert.equal(q.add([t('a'),t('b'),t('c'),t('d')]),3); // cap
+  assert.equal(q.next().title,'a');
+  assert.equal(q.skip().title,'b');
+  q.loop='track'; assert.equal(q.next().title,'b'); // repeat
+  assert.equal(q.skip().title,'c');                 // skip ignores track loop
+  q.loop='off'; assert.equal(q.next(),null);
+  q.add([t('x'),t('y')]); q.next(); q.loop='queue';
+  assert.equal(q.next().title,'y'); assert.equal(q.next().title,'x'); // wraps
+  assert.equal(q.remove(1).title,'y'); assert.equal(q.remove(9),null);
+  q.clear(); assert.equal(q.size,0); assert.equal(q.loop,'off');
+  assert.equal(formatDuration(0),'live'); assert.equal(formatDuration(65),'1:05');
+  assert.equal(formatDuration(3661),'1:01:01');
+});
+test('music query parse',()=>{
+  assert.deepEqual(parseQuery('lofi beats'),{kind:'search',source:'youtube',target:'lofi beats'});
+  assert.deepEqual(parseQuery('lofi','soundcloud'),{kind:'search',source:'soundcloud',target:'lofi'});
+  assert.deepEqual(parseQuery('sc: lofi'),{kind:'search',source:'soundcloud',target:'lofi'});
+  assert.equal(parseQuery('https://www.youtube.com/watch?v=abc').source,'youtube');
+  assert.equal(parseQuery('https://soundcloud.com/a/b').source,'soundcloud');
+  assert.equal(ytdlpTarget(parseQuery('lofi')),'ytsearch5:lofi');
+  assert.equal(ytdlpTarget(parseQuery('sc: lofi')),'scsearch5:lofi');
+  const tracks=tracksFromInfo({entries:[
+    {title:'A',id:'abc',ie_key:'Youtube',duration:10},
+    {title:'B',webpage_url:'https://soundcloud.com/a/b',duration:20},
+    {title:'bad'}]},'u1');
+  assert.equal(tracks.length,2);
+  assert.equal(tracks[0].url,'https://www.youtube.com/watch?v=abc');
+  assert.equal(tracks[1].source,'soundcloud');
+});
+
+test('setup settings (no hardcode)',()=>{
+  const cfg={channels:{cmds:{id:'',name:'cmds'},logs:{id:'',name:'logs'}},
+    roles:{member:{id:'',name:'member'}},disabledFeatures:[],xpExcludeIds:['9'],
+    automodDelete:false,invite:'',ownerId:'',musicMaxQueue:100,musicIdleLeaveSec:120,
+    supporterHelpTarget:50,supporterLearnTarget:3,dailyXp:25,xpCooldownSec:60,
+    stickyIntroText:'',stickyPicText:''};
+  // fill rest of channel/role keys like real config
+  for(const k of ['lvl','help','learn','intro','pic','welcome','lounge','focus','ticket-category']) cfg.channels[k]={id:'',name:k};
+  for(const k of ['updates','supporter','lvl5','lvl10','mod','admin']) cfg.roles[k]={id:'',name:k};
+  assert.equal(applySetting(cfg,'channel','cmds','111').ok,true);
+  assert.equal(cfg.channels.cmds.id,'111');
+  assert.equal(applySetting(cfg,'channel','nope','1').ok,false);
+  assert.equal(applySetting(cfg,'role','member','222').ok,true);
+  assert.equal(applySetting(cfg,'value','automod-delete','on').value,true);
+  assert.equal(cfg.automodDelete,true);
+  assert.equal(applySetting(cfg,'value','supporter-help','10').ok,true);
+  assert.equal(cfg.supporterHelpTarget,10);
+  assert.equal(parseValue('music-max-queue','9999').ok,false);
+  assert.equal(parseValue('automod-delete','maybe').ok,false);
+  assert.equal(applySetting(cfg,'feature','music',false).ok,true);
+  assert.deepEqual(cfg.disabledFeatures,['music']);
+  const saved=serializeSettings(cfg);
+  assert.equal(saved.channels.cmds,'111'); assert.equal(saved.features.music,false);
+  const cfg2=JSON.parse(JSON.stringify(cfg));
+  cfg2.channels.cmds.id=''; cfg2.disabledFeatures=[]; cfg2.supporterHelpTarget=50;
+  applySettingsFile(cfg2,saved);
+  assert.equal(cfg2.channels.cmds.id,'111');
+  assert.deepEqual(cfg2.disabledFeatures,['music']);
+  assert.equal(cfg2.supporterHelpTarget,10);
+});
