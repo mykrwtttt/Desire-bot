@@ -1,36 +1,62 @@
-name: temp-test
+name: temp-test bot
 
+# Sirf try karne ke liye temporary run — permanent hosting ni hai.
+# Actions tab -> temp-test bot -> Run workflow -> duration choose karo.
+# Token repo secret DISCORD_TOKEN se aata hai (Settings -> Secrets and
+# variables -> Actions). OWNER_ID secret optional hai.
 on:
   workflow_dispatch:
     inputs:
-      minutes:
-        description: "Kitne minute bot online rakho (max 55)"
-        required: false
-        default: "10"
+      duration:
+        description: Bot kitni der chalaye (minutes)
+        type: choice
+        default: '60'
+        options: ['30', '60', '120', '180']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: temp-test-bot
+  cancel-in-progress: false
 
 jobs:
-  bot:
+  run-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 20
           cache: npm
-      - name: Install ffmpeg
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-      - name: Install dependencies
-        run: npm ci --omit=dev
-      - name: Run bot (temporary test)
+
+      - name: Check secret
         env:
           DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
-          MINUTES: ${{ inputs.minutes }}
         run: |
-          M=$MINUTES
-          case "$M" in ''|*[!0-9]*) M=10;; esac
-          if [ "$M" -gt 55 ]; then M=55; fi
-          if [ "$M" -lt 1 ]; then M=1; fi
-          echo "Bot $M minute ke liye chal raha hai..."
-          timeout ${M}m node src/index.js || true
-          echo "Test time khatam."
+          if [ -z "$DISCORD_TOKEN" ]; then
+            echo "::error::DISCORD_TOKEN secret missing hai. Repo Settings -> Secrets and variables -> Actions -> New repository secret me DISCORD_TOKEN add karo."
+            exit 1
+          fi
+          echo "secret ready hai"
+
+      - name: Install
+        run: npm ci || npm install
+
+      - name: Test
+        run: npm test
+
+      - name: Run bot (temp)
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          OWNER_ID: ${{ secrets.OWNER_ID }}
+          DURATION_MIN: ${{ inputs.duration }}
+        run: |
+          echo "Bot ${DURATION_MIN} minute chalega. Discord me /setup show se setup check karo."
+          set +e
+          timeout "${DURATION_MIN}m" node src/index.js
+          code=$?
+          if [ "$code" -eq 124 ]; then echo "time khatam, bot band (temp test complete)"; exit 0; fi
+          exit $code
