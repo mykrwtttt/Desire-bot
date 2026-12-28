@@ -1,6 +1,8 @@
 import { Events } from 'discord.js';
 import { xpGain, canGainXp, levelFromXp, levelProgress, xpForLevel } from '../lib/xp.js';
 import { progressBar, pct } from '../lib/ui.js';
+import { isMeaningful, contentHash, dailyCap } from '../lib/anticheat.js';
+import { istDateString } from '../lib/social.js';
 
 // XP levels continuing from Lurkr, NOT scratch: on boot, members holding
 // lvl 5 / lvl 10 / mod(lvl 25) roles are seeded to that level's XP if
@@ -58,9 +60,17 @@ export default {
   async onMessage(msg, ctx) {
     const { config, user, save, embed, SEP, roleOf, channelOf, channelId } = ctx;
     const rec = user(msg.author.id), now = Date.now();
-    const excluded = config.xpExcludeIds.includes(msg.channel.id) ||
-      msg.channel.id === channelId(msg.guild, 'lvl') || msg.channel.id === channelId(msg.guild, 'cmds');
+    if (msg.webhookId || msg.system || msg.content.startsWith('!')) return true;
+    const parentId = msg.channel.parentId || msg.channel.id;
+    const excluded = config.xpExcludeIds.includes(msg.channel.id) || config.xpExcludeIds.includes(parentId) ||
+      parentId === channelId(msg.guild, 'lvl') || parentId === channelId(msg.guild, 'cmds') ||
+      parentId === channelId(msg.guild, 'bump');
     if (excluded || !canGainXp(rec.lastXpAt, now, config.xpCooldownSec * 1000)) return true;
+    if (!isMeaningful(msg.content, { minWords: 2 })) return true;
+    const hash = contentHash(msg.content);
+    if (hash && hash === rec.lastXpHash) return true; // repeat-message farming
+    if (!dailyCap(rec, 'xpDay', istDateString(), 40)) return true; // ~40 gains/day cap
+    rec.lastXpHash = hash;
     const before = levelFromXp(rec.xp);
     rec.xp += xpGain(Math.random, config.xpMin, config.xpMax); rec.lastXpAt = now; save();
     const after = levelFromXp(rec.xp);
@@ -111,7 +121,7 @@ export default {
       const { sorted } = rankOf(db, interaction.user.id);
       const medals = ['🥇', '🥈', '🥉'];
       const lines = await Promise.all(sorted.slice(0, 10).map(async (x, i) => {
-        const u = await ctx.client.users.fetch(x.uid).catch(() => null);
+        const u = ctx.client.users.cache.get(x.uid) || await ctx.client.users.fetch(x.uid).catch(() => null);
         return `${medals[i] || `**${i + 1}.**`} ${u ? u.username : `<@${x.uid}>`} — lvl ${levelFromXp(x.xp)} · ${x.xp} XP`;
       }));
       return interaction.reply({ embeds: [ctx.embed('leaderboard',
