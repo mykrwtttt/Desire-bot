@@ -9,7 +9,7 @@
 // the onLog callback (music module routes them to #bot-logs).
 import { spawn, execFile } from 'node:child_process';
 import { existsSync, accessSync, constants } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { resolve, dirname, delimiter } from 'node:path';
 import { POT_URL, PLUGIN_DIR } from './ytdlp.js';
 
 export const STANDALONE = 'bin/yt-dlp-standalone';
@@ -40,9 +40,15 @@ export const stderrTail = (text, lines = 5) =>
 // Absolute CLI path for the plugin + PATH env so any bgutil-pot
 // lookup by name also succeeds (bin/ is not on PATH by default).
 export const potCliPath = () => existsSync(POT_BIN) ? resolve(POT_BIN) : null;
-export const potEnv = () => potCliPath()
-  ? { ...process.env, PATH: `${dirname(resolve(POT_BIN))}:${process.env.PATH || ''}` }
-  : process.env;
+// Always prepend bin/ (even before the binary check passes): the
+// plugin's CLI provider looks bgutil-pot up by name in PATH, and a
+// missing entry made it report unavailable / shadow HTTP. Dedupe so
+// repeated spawns do not grow PATH.
+export const potEnv = (env = process.env) => {
+  const binDir = dirname(resolve(POT_BIN));
+  const parts = [binDir, ...(env.PATH || '').split(delimiter).filter(x => x && x !== binDir)];
+  return { ...env, PATH: parts.join(delimiter) };
+};
 export const pluginDir = () =>
   existsSync(`${PLUGIN_DIR}/bgutil-ytdlp-pot-provider/yt_dlp_plugins`) || existsSync(`${PLUGIN_DIR}/yt_dlp_plugins`) ? PLUGIN_DIR : null;
 // Standalone yt-dlp bundles curl_cffi, so chrome impersonation works;

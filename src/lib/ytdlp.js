@@ -11,7 +11,7 @@
 //   3. --js-runtimes node for signature/n-challenge solving.
 //   4. --impersonate chrome when the standalone yt-dlp binary (which
 //      bundles curl_cffi) is in use; never with the zipapp build.
-export const YT_CLIENTS = ['web', 'mweb', 'android_vr', 'tv_downgraded', 'web_embedded'];
+export const YT_CLIENTS = ['mweb', 'web', 'android_vr', 'tv_downgraded', 'web_embedded'];
 // Format fallback ladder for streaming: best audio first, then any
 // combined format, then smallest (last resort on odd videos).
 export const YT_FORMATS = ['bestaudio/best', 'best', 'worstaudio/worst'];
@@ -39,17 +39,16 @@ export function ytArgs(client, opts = {}) {
   const args = ['--js-runtimes', 'node'];
   if (opts.pluginDir) args.push('--plugin-dirs', opts.pluginDir);
   if (client) {
-    // No player_skip on web/mweb: skipping webpage/configs also skips
-    // the innertube player request a PO token attaches to, so the
-    // provider was never asked (self-test: obtained NO, cli fine).
-    // fetch_pot=always is the actual fix: yt-dlp's default auto only
-    // fetches when the client's policy requires it, and web/mweb
-    // declare player PO tokens not-required — so the player request
-    // went out tokenless and got bot-checked on datacenter IPs.
-    // formats=missing_pot keeps token-gated formats in the list
-    // instead of yt-dlp silently dropping them.
+    // mweb first + player_skip=webpage,configs: the watch page is
+    // the tokenless request YouTube bot-checks on datacenter IPs;
+    // skipping it forces the innertube player request, which is
+    // where the PO token attaches. fetch_pot=always because yt-dlp's
+    // default auto only fetches when client policy requires it and
+    // web/mweb declare player tokens not-required. formats=
+    // missing_pot keeps token-gated formats. pot_trace (probe only)
+    // logs token fetching so #bot-logs shows why obtained is NO.
     const pot = opts.potUrl && ['web', 'mweb'].includes(client)
-      ? ';fetch_pot=always;formats=missing_pot' : '';
+      ? `;player_skip=webpage,configs;fetch_pot=always;formats=missing_pot${opts.potTrace ? ';pot_trace=true' : ''}` : '';
     args.push('--extractor-args', `youtube:player_client=${client}${pot}`);
   }
   // HTTP server mode only. The Rust plugin also registers a CLI

@@ -30,10 +30,10 @@ import { progressBar } from '../lib/ui.js';
 // fails the user gets a clean error embed. A hard-flagged IP may still
 // block YouTube; nothing here can promise otherwise.
 let impersonateOff = false;
-function ytArgs(client) {
+function ytArgs(client, extra = {}) {
   return buildYtArgs(client, {
     potUrl: potUrl(), pluginDir: pluginDir(),
-    impersonate: canImpersonate() && !impersonateOff,
+    impersonate: canImpersonate() && !impersonateOff, ...extra,
   });
 }
 function ytdlpBin(config) {
@@ -235,10 +235,10 @@ async function ensureConnection(interaction, ctx) {
 // instead of on the first /play.
 function verboseProbe(ctx) {
   return new Promise(resolve => {
-    // web client, no player_skip, format selected: this forces both
-    // the player request and GVS format handling, so a PO token is
-    // actually requested (fetch_pot=always) instead of skipped.
-    const proc = spawn(ytdlpBin(ctx.config), ['-v', '--skip-download', '--no-playlist', '-f', 'bestaudio/best', ...ytArgs('web'), SELF_TEST_URL], { env: potEnv() });
+    // mweb first, player_skip + fetch_pot=always + pot_trace: forces
+    // the tokenized innertube request and traces token fetching, so
+    // #bot-logs shows obtained YES/NO with the reason.
+    const proc = spawn(ytdlpBin(ctx.config), ['-v', '--skip-download', '--no-playlist', '-f', 'bestaudio/best', ...ytArgs('mweb', { potTrace: true }), SELF_TEST_URL], { env: potEnv() });
     let err=''; const t=setTimeout(()=>{proc.kill('SIGKILL');resolve(err);},45_000);
     proc.stderr.on('data',d=>{err=(err+d).slice(-8000);});
     proc.stdout.on('data',d=>{err=(err+d).slice(-8000);});
@@ -248,7 +248,7 @@ function verboseProbe(ctx) {
 }
 async function selfTest(ctx, log) {
   const verbose = await verboseProbe(ctx);
-  const potLines = verbose.split('\n').filter(l=>/PO Token Providers|bgutil|pot token|generating a|fetching.*token|visitor/i.test(l)).slice(0,10);
+  const potLines = verbose.split('\n').filter(l=>/PO Token Providers|bgutil|pot token|generating a|fetching.*token|visitor|\[pot/i.test(l)).map(l=>l.replace(/([A-Za-z0-9_-]{40,})/g,'<redacted>')).slice(0,10);
   const potObtained = /(generating|fetching|fetched|obtained|generated).*po token|po token.*(obtained|fetched|generated|success)/i.test(verbose)
     && !/unavailable|failed to (fetch|generate|obtain)|no po token/i.test(verbose);
   log('music PO-token check', `» PO token obtained: ${potObtained ? 'YES' : 'NO'} · provider: ${potUrl() || 'NOT READY'} (http only)\n` + (potLines.length ? '» '+potLines.join('\n» ').slice(0,1400) : '» No bgutil PO-token provider line in yt-dlp verbose output — plugin NOT loaded.'));
@@ -262,7 +262,7 @@ async function selfTest(ctx, log) {
     } catch (e) { console.error(`music self-test ${client}:`, e.message); }
   }
   log('music self-test failed',
-    '» YouTube resolve failed on every client (web, mweb, android_vr, tv_downgraded, web_embedded). Music may not work on this host/IP.');
+    `» YouTube resolve failed on every client (${YT_CLIENTS.join(', ')}). Music may not work on this host/IP.`);
   return false;
 }
 // 24/7 mode: sit in lounge even when empty. One bot = one voice channel

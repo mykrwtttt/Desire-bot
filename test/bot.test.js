@@ -87,17 +87,19 @@ test('music query parse (YouTube only)',()=>{
 
 import {YT_CLIENTS,ytArgs,isBotCheck,musicFailText} from '../src/lib/ytdlp.js';
 test('yt-dlp ladder + PO token args',()=>{
-  assert.deepEqual(YT_CLIENTS,['web','mweb','android_vr','tv_downgraded','web_embedded']);
+  assert.deepEqual(YT_CLIENTS,['mweb','web','android_vr','tv_downgraded','web_embedded']);
   const a=ytArgs('web',{potUrl:'http://127.0.0.1:4416',pluginDir:'bin/yt-dlp-plugins',impersonate:true});
   assert.ok(a.join(' ').includes('--js-runtimes node'));
   assert.ok(a.join(' ').includes('youtube:player_client=web'));
   assert.ok(a.join(' ').includes('youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416'));
-  // fetch_pot=always + missing_pot, no player_skip, http only (no cli)
-  assert.ok(a.join(' ').includes('player_client=web;fetch_pot=always;formats=missing_pot'));
-  assert.ok(!a.join(' ').includes('player_skip'));
+  // mweb-first ladder; player_skip + fetch_pot=always + missing_pot, http only
+  assert.ok(a.join(' ').includes('player_client=web;player_skip=webpage,configs;fetch_pot=always;formats=missing_pot'));
+  assert.ok(!a.join(' ').includes('pot_trace'));
   assert.ok(!a.join(' ').includes('bgutilcli'));
   const c=ytArgs('mweb',{potUrl:'http://127.0.0.1:4416'});
-  assert.ok(c.join(' ').includes('player_client=mweb;fetch_pot=always;formats=missing_pot'));
+  assert.ok(c.join(' ').includes('player_client=mweb;player_skip=webpage,configs;fetch_pot=always;formats=missing_pot'));
+  const t=ytArgs('mweb',{potUrl:'http://127.0.0.1:4416',potTrace:true});
+  assert.ok(t.join(' ').includes('pot_trace=true'));
   assert.ok(a.join(' ').includes('--plugin-dirs bin/yt-dlp-plugins'));
   assert.ok(a.join(' ').includes('--impersonate chrome'));
   assert.deepEqual(ytArgs('mweb'),['--js-runtimes','node','--extractor-args','youtube:player_client=mweb']);
@@ -245,7 +247,7 @@ import {findOwnEmbed,ticketOwnerFromChannel,isTicketChannel,mergeSupporterCounts
 test('music attempt plan clients x formats',()=>{
   const plan=attemptPlan();
   assert.equal(plan.length,15);
-  assert.deepEqual(plan[0],{client:'web',format:'bestaudio/best'});
+  assert.deepEqual(plan[0],{client:'mweb',format:'bestaudio/best'});
   assert.deepEqual(plan.at(-1),{client:'web_embedded',format:'worstaudio/worst'});
   assert.ok(YT_FORMATS.includes('best'));
   assert.match(SELF_TEST_URL,/youtube\.com\/watch\?v=/);
@@ -296,7 +298,7 @@ test('anticheat: meaningful, hash, caps, automod bypass, command validation',()=
   assert.ok(validateCommands([{name:'x',description:'a'},{name:'x',description:'b'}]).length);
 });
 
-import {probePot,potProbeBody,potTokenFrom,stderrTail,PROBE_CONTENT_BINDING} from '../src/lib/potProvider.js';
+import {probePot,potProbeBody,potTokenFrom,stderrTail,potEnv,PROBE_CONTENT_BINDING} from '../src/lib/potProvider.js';
 test('PO probe: ready only when /get_pot returns a token', async () => {
   assert.deepEqual(potProbeBody(), {content_binding: PROBE_CONTENT_BINDING});
   assert.equal(potTokenFrom({po_token:'x'.repeat(30)}).length, 30);
@@ -317,6 +319,12 @@ test('PO probe: ready only when /get_pot returns a token', async () => {
   const errFetch = async () => ({ ok:false, status:503, json: async () => ({error:'mint failed'}) });
   const err = await probePot('http://127.0.0.1:4416', errFetch, 1);
   assert.equal(err.ok, false); assert.match(err.error, /503.*mint failed/);
+});
+test('potEnv always prepends bin to PATH once', () => {
+  const e=potEnv({PATH:'/usr/bin:/bin'});
+  assert.ok(e.PATH.endsWith('/bin:/usr/bin:/bin') || e.PATH.includes('desire-bot-node/bin:'));
+  assert.equal(potEnv(e).PATH, e.PATH);
+  assert.ok(potEnv({}).PATH.length > 0);
 });
 test('stderr tail keeps last lines', () => {
   assert.equal(stderrTail('a\nb\nc\nd', 2), 'c\nd');
