@@ -9,7 +9,8 @@ import {
 import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, ytdlpTarget, tracksFromInfo } from '../lib/musicQuery.js';
 import { YT_CLIENTS, YT_FORMATS, SELF_TEST_URL, attemptPlan, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText, verboseTailChunks, potObtainedFrom } from '../lib/ytdlp.js';
-import { startPotProvider, potReadyPromise, potUrl, potEnv, pluginDir, canImpersonate, STANDALONE } from '../lib/potProvider.js';
+import { startPotProvider, potReadyPromise, potUrl, potEnv, pluginDir, canImpersonate } from '../lib/potProvider.js';
+import { ytdlpCommand, pipEnv } from '../lib/ytdlpBin.js';
 import { progressBar } from '../lib/ui.js';
 
 // Real music, kept light for HostMyBot free (256MB RAM / 50% CPU):
@@ -36,12 +37,13 @@ function ytArgs(client, extra = {}) {
     impersonate: canImpersonate() && !impersonateOff, ...extra,
   });
 }
-function ytdlpBin(config) {
-  if (config.ytdlpPath) return config.ytdlpPath;
-  if (existsSync(STANDALONE)) return STANDALONE;
-  const bundled = 'node_modules/youtube-dl-exec/bin/yt-dlp';
-  return existsSync(bundled) ? bundled : 'yt-dlp';
-}
+// Verified resolver: standalone (smoke-checked) > pip module >
+// bundled zipapp. A corrupt standalone is quarantined, never retried.
+const ytdlpSpawn = (config, args) => {
+  const c = ytdlpCommand(config);
+  return spawn(c.cmd, [...c.prefix, ...args],
+    { env: c.kind === 'pip' ? pipEnv(potEnv()) : potEnv() });
+};
 // Resolve a query/URL to tracks via yt-dlp JSON (search or playlist, capped).
 async function resolveTracks(config, parsed, requestedBy) {
   let lastErr;
@@ -64,7 +66,7 @@ function resolveOnce(config, parsed, requestedBy, client) {
   return new Promise((resolve, reject) => {
     const args = ['--dump-single-json', '--flat-playlist', '--playlist-end', '50', '--retries', '3',
       '--no-warnings', '--quiet', ...ytArgs(client), ytdlpTarget(parsed)];
-    const proc = spawn(ytdlpBin(config), args, { env: potEnv() });
+    const proc = ytdlpSpawn(config, args);
     let out = '', err = '';
     const timer = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('search timeout')); }, 30_000);
     proc.stdout.on('data', d => { out += d; });
@@ -137,9 +139,9 @@ function playCurrent(guildId, ctx) {
   if (s.attemptTrack !== track) { s.attemptTrack = track; s.attemptIdx = 0; }
   const plan = attemptPlan();
   const attempt = plan[Math.min(s.attemptIdx || 0, plan.length - 1)];
-  const proc = spawn(ytdlpBin(ctx.config),
+  const proc = ytdlpSpawn(ctx.config,
     ['-f', attempt.format, '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3',
-     ...ytArgs(attempt.client), track.url], { env: potEnv() });
+     ...ytArgs(attempt.client), track.url]);
   s.proc = proc;
   let err = '';
   s.streamError = null; s.streamBytes = 0;
@@ -238,7 +240,7 @@ function verboseProbe(ctx) {
     // mweb first, player_skip + fetch_pot=always + pot_trace: forces
     // the tokenized innertube request and traces token fetching, so
     // #bot-logs shows obtained YES/NO with the reason.
-    const proc = spawn(ytdlpBin(ctx.config), ['-v', '--skip-download', '--no-playlist', '-f', 'bestaudio/best', ...ytArgs('mweb', { potTrace: true }), SELF_TEST_URL], { env: potEnv() });
+    const proc = ytdlpSpawn(ctx.config, ['-v', '--skip-download', '--no-playlist', '-f', 'bestaudio/best', ...ytArgs('mweb', { potTrace: true }), SELF_TEST_URL]);
     let err=''; const t=setTimeout(()=>{proc.kill('SIGKILL');resolve(err);},45_000);
     // Keep the full verbose output (64k cap): the old 8k tail cut the
     // pot_trace lines, so bot-logs showed NO with no reason.
@@ -296,7 +298,7 @@ export default {
       const guild = ctx.client.guilds?.cache.get(ctx.config.guildId) || ctx.client.guilds?.cache.first();
       if (guild) ctx.log(guild, title, desc, 'bot').catch(() => {});
     };
-    const boot = () => { startPotProvider(log);
+    const boot = () => { ytdlpCommand(ctx.config, log); startPotProvider(log);
       if (ctx.config.music247) setTimeout(() => joinLounge247(ctx, log).catch(() => {}), 5_000);
       // Self-test only after the /get_pot token probe settles (ready =
       // token actually minted), capped so a hung provider cannot
