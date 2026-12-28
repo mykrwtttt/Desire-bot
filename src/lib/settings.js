@@ -30,15 +30,15 @@ export function parseValue(key, raw) {
   if (def.type === 'bool') {
     if (/^(true|on|yes|1)$/i.test(s)) return { ok: true, value: true };
     if (/^(false|off|no|0)$/i.test(s)) return { ok: true, value: false };
-    return { ok: false, error: `${key}: true/false likho` };
+    return { ok: false, error: `${key}: write true or false` };
   }
   if (def.type === 'int') {
     const n = Number(s);
     if (!Number.isInteger(n) || n < def.min || n > def.max)
-      return { ok: false, error: `${key}: ${def.min}-${def.max} ke beech number do` };
+      return { ok: false, error: `${key}: give a number between ${def.min} and ${def.max}` };
     return { ok: true, value: n };
   }
-  if (!s) return { ok: false, error: `${key}: khali ni chalega` };
+  if (!s) return { ok: false, error: `${key}: cannot be empty` };
   return { ok: true, value: s.slice(0, 1500) };
 }
 
