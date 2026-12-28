@@ -12,9 +12,16 @@ import { BUMP_STICKY_TEXT, BUMP_STICKY_TITLE } from '../config.js';
 // never override the English defaults.
 const HINGLISH = /\b(hai|karo|kar|rha|raha|wala|wali|subah|raat|aaj|kal|bhi|aur|tum|kuch|koi|roz|abhi|phir|chahiye|bina|saath|liye|gaya|gayi|mila|ni|bhai|dost|samajh|theek|accha|hota|hoti|karna|karke|sirf|kyunki|lekin|agar|yaha|waha|kabhi|hamesha)\b/i;
 const cleanText = (t) => (t && !HINGLISH.test(t) ? t : '');
-// Saved progress sticky from before the /streak + /leaderboard line must not
-// keep overriding the current default on boot.
-const cleanProgressText = (t) => (cleanText(t) && !/Post daily: Day 1|Check \/streak show/.test(t) ? t : '');
+export const PROGRESS_STICKY_LAST_LINE =
+  'Check /streak to show your streak and /leaderboard to see the leaderboard.';
+// Saved progress sticky must never override the exact final line. Older
+// saved text (e.g. ending in 'Casual photos go to #chat...') is rejected
+// outright so the current default below is used instead.
+export const cleanProgressText = (t) => {
+  const text = cleanText(t)?.trim();
+  return text && text.endsWith(PROGRESS_STICKY_LAST_LINE) &&
+    !/Casual photos|Post daily: Day 1|Check \/streak show/.test(text) ? text : '';
+};
 const TITLES = {
   intro: 'introduce yourself',
   progress: 'your daily progress',
@@ -75,7 +82,7 @@ export default {
         `📸 **Progress pics** — setup, food, workout, study desk\n\n` +
         `✅ **Daily wins** — goal done, streak kept, task finished\n\n` +
         `🤝 **Support others** — react and reply, small wins count too\n\n${SEP}\n\n` +
-        `Check /streak to show your streak and /leaderboard to see the leaderboard.\n\nCasual photos go to #chat. This channel is your proof of growth.`)] };
+        `${PROGRESS_STICKY_LAST_LINE}`)] };
     return null;
   },
   schedule(channel, delay = 3_000) {
