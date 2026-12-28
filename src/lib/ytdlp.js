@@ -1,7 +1,7 @@
 // Extractor binary helpers (yt-dlp is only the SoundCloud extractor
 // engine now; no YouTube source, clients, or PO-token stack).
 export function musicFailText() {
-  return 'This song could not be played from SoundCloud.\n\nTry a different song name, pick a suggestion while typing, or share a SoundCloud link.';
+  return 'This song could not be played.\n\nTry a different song name, pick a suggestion while typing, or share a link.';
 }
 // --- corrupt-binary guard (zlib header root cause) ---
 // A truncated/partially-replaced standalone binary dies with
