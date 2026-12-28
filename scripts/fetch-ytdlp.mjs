@@ -8,14 +8,15 @@
 // there). Every step is non-fatal: install never fails because of this,
 // and the bot falls back to the client ladder alone if a piece is missing.
 import { createWriteStream, existsSync, chmodSync, mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { get } from 'node:https';
 
 const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
 const FILES = [
   { url: `https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux${arch === 'aarch64' ? '_aarch64' : ''}`,
     dest: 'bin/yt-dlp-standalone', exec: true },
-  { url: 'https://github.com/Brainicism/bgutil-ytdlp-pot-provider/releases/latest/download/bgutil-ytdlp-pot-provider.zip',
-    dest: 'bin/yt-dlp-plugins/bgutil-ytdlp-pot-provider.zip' },
+  { url: 'https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/latest/download/bgutil-ytdlp-pot-provider-rs.zip',
+    dest: 'bin/yt-dlp-plugins/bgutil-ytdlp-pot-provider-rs.zip', extract: true },
   { url: `https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/latest/download/bgutil-pot-linux-${arch}`,
     dest: 'bin/bgutil-pot', exec: true },
 ];
@@ -37,6 +38,10 @@ for (const f of FILES) {
   try {
     await download(f.url, f.dest);
     if (f.exec) chmodSync(f.dest, 0o755);
+    if (f.extract) { // Rust plugin must be extracted (upstream zip-in-folder does not match Rust provider)
+      try { execFileSync('unzip', ['-o', '-q', f.dest, '-d', 'bin/yt-dlp-plugins']); }
+      catch { execFileSync('python3', ['-m', 'zipfile', '-e', f.dest, 'bin/yt-dlp-plugins']); }
+    }
     console.log('fetched', f.dest);
   } catch (e) {
     console.warn(`fetch failed (non-fatal): ${f.dest}: ${e.message}` +

@@ -24,7 +24,7 @@ let started = false;
 export const potUrl = () =>
   process.env.POT_PROVIDER_URL || (potReady ? POT_URL : null);
 export const pluginDir = () =>
-  existsSync(`${PLUGIN_DIR}/bgutil-ytdlp-pot-provider.zip`) ? PLUGIN_DIR : null;
+  existsSync(`${PLUGIN_DIR}/bgutil-ytdlp-pot-provider/yt_dlp_plugins`) || existsSync(`${PLUGIN_DIR}/yt_dlp_plugins`) ? PLUGIN_DIR : null;
 // Standalone yt-dlp bundles curl_cffi, so chrome impersonation works;
 // the youtube-dl-exec zipapp does not bundle it and would error.
 export const canImpersonate = () => existsSync(STANDALONE);
