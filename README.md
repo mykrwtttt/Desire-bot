@@ -31,23 +31,20 @@ is kept light (see Music).
 `/play /skip /stop /pause /resume /queue /volume /nowplaying /loop /shuffle /247`
 (commands run in #cmds like everything else).
 
-- `play <name>` = YouTube search; YouTube links and playlists work too
-  (YouTube only — other links get a clean refusal)
+- `play <name>` = SoundCloud search with autocomplete suggestions;
+  SoundCloud links/sets work too (SoundCloud only — YouTube and other
+  links get a clean refusal)
   (playlist capped at 50, queue capped by `MUSIC_MAX_QUEUE`, default 100).
 - Bot joins **your** voice channel, or **#lounge** if you're not in voice
   (`LOUNGE_CHANNEL_ID` env, else channel named `lounge`). **#focus stays
   silent** — music there is refused. Auto-leaves when the channel empties
   (60s) or the queue ends (`MUSIC_IDLE_LEAVE_SEC`, default 120).
-- Stack, chosen light for 256MB: **yt-dlp** extractor (search + stream,
-  YouTube; `scripts/fetch-ytdlp.mjs` fetches the latest standalone yt-dlp,
-  the bgutil PO-token plugin, and the bgutil-pot provider binary on
-  install) + **@discordjs/voice** + **opusscript** (wasm opus, no native
-  build) + **ffmpeg-static** (transcode; prism-media finds it itself).
-  No discord-player/play-dl — heavier, and play-dl's YouTube stream is
-  currently broken. `node_modules` ≈ 112MB of the 512MB storage.
-- Honest limits: YouTube can block datacenter IPs or change extraction —
-  yt-dlp is the most maintained extractor, but if a song fails the bot
-  skips/reports instead of crashing. Keep yt-dlp updated (reinstall).
+- Stack, chosen light for 256MB: **yt-dlp** extractor engine for
+  SoundCloud search + stream (`scripts/fetch-ytdlp.mjs` fetches the
+  verified standalone yt-dlp on install) + **@discordjs/voice** +
+  **opusscript** + **ffmpeg-static**.
+- Honest limits: if a SoundCloud song fails the bot reports instead
+  of crashing. Keep yt-dlp updated (reinstall).
   One stream at a time per server; no volume control (keeps CPU low).
 
 ## Adding upcoming features
@@ -95,10 +92,7 @@ scan karke rebuild hote hai, open tickets channels se rediscover hote
 hai. `data/db.json` sirf streak, buddy, warnings aur exact XP ke liye
 chahiye; `data/config.json` /setup settings ke liye. Dono backup rakho,
 par data kho bhi jaye to server setup dobara ban jata hai.
-Music startup pe known YouTube video resolve karke self-test karta hai
-aur result #bot-logs me bhejta hai; play/resolve har failure pe saare
-clients aur format ladder (bestaudio/best -> best -> worstaudio/worst)
-try karta hai.
+Music startup pe SoundCloud search self-test karta hai aur result #bot-logs me bhejta hai.
 Music queue is in-memory only (restart = queue clear, by design).
 
 ## Tests
@@ -119,6 +113,6 @@ Bot invite permissions chahiye: Manage Channels, Manage Roles, Manage Messages,
 Send Messages, Embed Links, Attach Files, Read Message History, Connect, Speak.
 Developer Portal intents: Server Members + Message Content ON.
 
-## Music / YouTube bot-check
+## Music source
 
-Datacenter IPs (GitHub Actions) often get YouTube's "Sign in to confirm you're not a bot". YouTube only, via yt-dlp, no cookies: the bot spawns the bundled bgutil PO-token provider on `127.0.0.1:4416` at startup (plugin in `bin/yt-dlp-plugins`, both fetched latest on postinstall; `POT_PROVIDER_URL` overrides with an external provider), rotates player clients `web -> mweb -> android_vr -> tv_downgraded -> web_embedded` on bot-check/403, uses `--js-runtimes node` and `--impersonate chrome` on the standalone binary, and checks for a yt-dlp nightly update at startup. If every client fails, members get a clean English error embed and the raw error goes to #bot-logs. A hard-flagged IP may still block YouTube itself — a PO token helps traffic look legitimate, it does not guarantee bypassing the check.
+SoundCloud only. YouTube links/playlists are refused cleanly.
