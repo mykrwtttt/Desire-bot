@@ -79,4 +79,12 @@ export const config = {
   stickyBumpText: BUMP_STICKY_TEXT,
   disabledFeatures: env('DISABLE_FEATURES').split(',').map(s => s.trim()).filter(Boolean),
 };
-if (!config.token) { console.error('DISCORD_TOKEN env missing. Set it in the host env/secret.'); process.exit(1); }
+// Importing config must never exit: tests and tooling import modules that
+// read these constants without a token. Only the bot entrypoint requires it.
+export function requireToken() {
+  if (!config.token) {
+    console.error('DISCORD_TOKEN env missing. Set it in the host env/secret.');
+    process.exit(1);
+  }
+  return config.token;
+}
