@@ -78,13 +78,13 @@ export default {
     const { guild, member, channel, reply } = env;
     const log = (title, desc) => ctx.log(guild, title, desc, 'mod');
     const ok = (title, desc, opts) => reply({ embeds: [ctx.embed(title, desc)] }, opts);
-    const err = (desc) => reply({ embeds: [ctx.embed('🤍 Desire', desc)] });
+    const err = (desc) => reply({ embeds: [ctx.embed('Desire', desc)] });
     if (cmd === 'help' || cmd === 'commands')
-      return reply({ embeds: [ctx.embed('🤍 Desire commands', null, { fields: helpFields() })] });
+      return reply({ embeds: [ctx.embed('Desire commands', null, { fields: helpFields() })] });
     if (cmd === 'stats' || cmd === 'load') {
       const mem = process.memoryUsage();
       const mb = (n) => `${(n / 1048576).toFixed(0)} MB`;
-      return reply({ embeds: [ctx.embed('📊 Desire stats',
+      return reply({ embeds: [ctx.embed('Desire stats',
         `${ctx.SEP}\n» ping: **${Math.max(0, ctx.client.ws.ping)}ms**\n» uptime: ${formatUptime(process.uptime())}\n` +
         `» memory: ${mb(mem.rss)} (heap ${mb(mem.heapUsed)})\n` +
         `» CPU load (1/5/15m): ${loadavg().map(n => n.toFixed(2)).join(' / ')}\n` +
@@ -101,7 +101,7 @@ export default {
       await log('purge', `${member.user.tag} cleared ${r.deleted} messages in #${channel.name}` +
         (filter?.bots ? ' (bots only)' : filter?.userId ? ` (<@${filter.userId}> only)` : '') +
         (r.oldDeleted ? ` · ${r.oldDeleted} old (14d+) individually` : ''));
-      return ok('🧹 purge done', `**${r.deleted} messages** cleared in <#${channel.id}>` +
+      return ok('purge done', `**${r.deleted} messages** cleared in <#${channel.id}>` +
         (r.oldDeleted >= PURGE_OLD_INDIVIDUAL_CAP
           ? `\n\nMessages older than 14 days are deleted one by one, up to ${PURGE_OLD_INDIVIDUAL_CAP} per run. Run it again for more.` : ''),
         { autoDeleteSec: 5 });
@@ -110,7 +110,7 @@ export default {
       const sec = Math.max(0, Math.min(21600, a.seconds ?? 0));
       await channel.setRateLimitPerUser(sec, `slowmode by ${member.user.tag}`);
       await log('slowmode', `${member.user.tag} · #${channel.name} · ${sec}s`);
-      return ok('🐌 slowmode', sec ? `**${sec}s** slowmode set in <#${channel.id}>.` : `Slowmode turned off in <#${channel.id}>.`);
+      return ok('slowmode', sec ? `**${sec}s** slowmode set in <#${channel.id}>.` : `Slowmode turned off in <#${channel.id}>.`);
     }
     if (cmd === 'lock' || cmd === 'unlock') {
       const everyone = guild.roles.everyone;
@@ -130,13 +130,13 @@ export default {
       await target.ban({ reason: `${reason} — by ${member.user.tag}`,
         deleteMessageSeconds: Math.min(7, a.deleteDays || 0) * 86400 });
       await log('ban', `${target.user.tag} (${target.id}) · by ${member.user.tag} · ${reason}`);
-      return ok('🔨 banned', `**${target.user.tag}** has been banned.\n\n» Reason: ${reason}`);
+      return ok('banned', `**${target.user.tag}** has been banned.\n\n» Reason: ${reason}`);
     }
     if (cmd === 'kick') {
       if (!target.kickable && !ctx.isOwner(member)) return err('I cannot kick them (role/permission).');
       await target.kick(`${reason} — by ${member.user.tag}`);
       await log('kick', `${target.user.tag} (${target.id}) · by ${member.user.tag} · ${reason}`);
-      return ok('👢 kicked', `**${target.user.tag}** has been kicked.\n\n» Reason: ${reason}`);
+      return ok('kicked', `**${target.user.tag}** has been kicked.\n\n» Reason: ${reason}`);
     }
     if (cmd === 'timeout') {
       const ms = parseDuration(a.duration);
@@ -144,12 +144,12 @@ export default {
       if (ms > MAX_TIMEOUT_MS) return err('Timeout can be at most 28 days.');
       await target.timeout(ms, `${reason} — by ${member.user.tag}`);
       await log('timeout', `${target.user.tag} · ${a.duration} · by ${member.user.tag} · ${reason}`);
-      return ok('⏳ timeout', `**${target.user.tag}** timed out for **${a.duration}**.\n\n» Reason: ${reason}`);
+      return ok('timeout', `**${target.user.tag}** timed out for **${a.duration}**.\n\n» Reason: ${reason}`);
     }
     if (cmd === 'untimeout') {
       await target.timeout(null, `untimeout by ${member.user.tag}`);
       await log('untimeout', `${target.user.tag} · by ${member.user.tag}`);
-      return ok('✅ timeout removed', `Timeout removed for **${target.user.tag}**.`);
+      return ok('timeout removed', `Timeout removed for **${target.user.tag}**.`);
     }
     if (cmd === 'warn') {
       const db = ctx.getDb();
@@ -157,9 +157,9 @@ export default {
       (db.warnings[target.id] ??= []).push({ by: member.id, reason, at: Date.now() });
       ctx.save();
       const count = db.warnings[target.id].length;
-      await target.send({ embeds: [ctx.embed('⚠️ Desire warning', `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nPlease follow the rules. We are all here to get better. 🤍`)] }).catch(() => {});
+      await target.send({ embeds: [ctx.embed('Desire warning', `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nPlease follow the rules. We are all here to get better.`)] }).catch(() => {});
       await log('warn', `${target.user.tag} · warning #${count} · by ${member.user.tag} · ${reason}`);
-      return ok('⚠️ warning', `**${target.user.tag}** warned · total **${count}**\n\n» Reason: ${reason}`);
+      return ok('warning', `**${target.user.tag}** warned · total **${count}**\n\n» Reason: ${reason}`);
     }
   },
 
@@ -192,7 +192,7 @@ export default {
     if (!msg.content.startsWith(PREFIX)) return true;
     const parts = msg.content.slice(PREFIX.length).trim().split(/\s+/);
     const cmd = (parts.shift() || '').toLowerCase();
-    if (cmd === 'ping') { await msg.reply({ embeds: [ctx.embed('🏓 pong', `» Latency: **${Math.max(0, ctx.client.ws.ping)}ms**`)] }).catch(() => {}); return false; }
+    if (cmd === 'ping') { await msg.reply({ embeds: [ctx.embed('pong', `» Latency: **${Math.max(0, ctx.client.ws.ping)}ms**`)] }).catch(() => {}); return false; }
     if (!this.commands.includes(cmd)) return true; // music/other prefix handlers
     const mentioned = msg.mentions.members?.first() || null;
     const nums = parts.filter(p => /^\d+$/.test(p)).map(Number);
