@@ -1,5 +1,6 @@
 import { nextProgressStreak, streakFlame, effectiveStreak } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
+import { isMeaningful, contentHash } from '../lib/anticheat.js';
 
 // Activity streak: real activity only — #progress posts, #help/#resources/
 // #partner forum posts+replies. Normal #chat does NOT count, /daily does
@@ -13,8 +14,23 @@ export default {
     const inProgress = parentId === ctx.channelId(msg.guild, 'progress');
     const counts = ACTIVITY_CHANNELS.some(k => parentId === ctx.channelId(msg.guild, k));
     if (!counts) return true;
+    if (msg.webhookId || msg.system) return true;
+    const isThread = msg.channel.id !== parentId;
+    const threadOwner = msg.channel.ownerId;
+    // Forum reply farming: replying in your own help/partner thread is not activity.
+    // Creating the thread (first message, owner) counts; progress posts count.
+    const ownThreadReply = isThread && threadOwner === msg.author.id &&
+      msg.id !== msg.channel.id && !inProgress;
+    if (ownThreadReply) return true;
+    const hasAtt = (msg.attachments?.size || 0) > 0;
+    if (!isMeaningful(msg.content, { minWords: inProgress ? 1 : 3, hasAttachment: hasAtt, allowAttachment: inProgress })) return true;
     const rec = ctx.user(msg.author.id);
-    const r = nextProgressStreak(rec, istDateString(msg.createdAt));
+    // Copy-paste / delete-repost same content on a later day does not count.
+    const hash = contentHash(msg.content) || [...(msg.attachments?.values()||[])].map(a=>a.name+a.size).join(',');
+    const today = istDateString(msg.createdAt);
+    if (hash && rec.lastStreakHash === hash && rec.progressStreak?.lastDate !== today) return true;
+    if (hash) rec.lastStreakHash = hash;
+    const r = nextProgressStreak(rec, today);
     rec.progressStreak = { count: r.count, lastDate: r.lastDate, best: r.best };
     ctx.save();
     if (r.alreadyToday || !inProgress) return true; // reply only in #progress, once/day
