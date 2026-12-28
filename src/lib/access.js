@@ -49,7 +49,6 @@ export const COMMAND_ACCESS = {
   rank: M(20, 'none', { target: true }),
   profile: M(20, 'none', { target: true }),
   leaderboard: M(30),
-  daily: M(30),
   streak: M(20, 'none', { target: true, subcommand: true }),
   partner: M(300, 'none', { group: 'partner' }), // toggle: looking/found share it
   supporter: M(20),

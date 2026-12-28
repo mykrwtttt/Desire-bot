@@ -1,7 +1,8 @@
 // Desire server structure — single source of truth for setup-on-boot.
 // Bot finds channels/roles by name, creates what is missing, fixes
-// topics/permissions/slowmodes/tags. Deletes only the exact obsolete
-// staff channels in lib/logs.js (logs/report only; storage kept).
+// topics/permissions/slowmodes/tags. Deletes only exact obsolete
+// channels: staff #logs/#report (lib/logs.js; storage kept) and the
+// removed #daily in self improvement.
 export const ROLES = ['member', 'updates', 'supporter', 'lvl 5', 'lvl 10', 'mod', 'admin', 'bump', 'help helper', 'resources helper', 'partner helper', 'looking for partner'];
 
 // perm values: true = allow, false = deny (for @everyone)
@@ -24,8 +25,10 @@ export const STRUCTURE = [
     { name: 'cmds', type: 'text', topic: 'Bot commands here. /report for tickets.', perms: { ...post, appCommands: true } },
   ]},
   { category: 'self improvement', channels: [
-    { name: 'daily', type: 'text', topic: 'One quote, one small task, every day. React and reply in the thread.',
-      perms: { ...read, threadSend: true } },
+    { name: 'advice', type: 'forum',
+      topic: 'Ask for advice and second opinions. Be specific, be kind, no self-promotion links.',
+      guidelines: 'Ask for advice and second opinions on study, fitness, habits and life decisions. Be specific about your situation and what you have tried. Be kind. No self-promotion links here — use #promotion. For medical, legal or emergency problems, contact a qualified professional or emergency service.',
+      tags: ['study', 'fitness', 'habits', 'life', 'second opinion'], perms: forum },
     { name: 'progress', type: 'text', topic: 'Share your progress pics and daily wins here.', slowmode: 5, perms: post },
     { name: 'help', type: 'forum', topic: 'Dedicated channel for help, advice, and second opinions. Others will help you and guide you.',
       tags: ['advice', 'second opinion', 'study', 'fitness', 'habits'], perms: forum },
@@ -33,6 +36,9 @@ export const STRUCTURE = [
       tags: ['study', 'fitness', 'habits', 'courses', 'guides'], perms: forum },
     { name: 'partner', type: 'forum', topic: 'Find your accountability partner. Post what you are working on and grow together.',
       tags: ['study', 'fitness', 'habits', 'accountability'], perms: forum },
+    { name: 'promotion', type: 'text',
+      topic: 'Share your server, social or project link here only. One post every 24 hours.',
+      slowmode: 30, perms: post },
   ]},
   { category: 'voice', channels: [
     { name: 'lounge', type: 'voice', perms: { view: true, connect: true, speak: true, stream: true } },
@@ -57,3 +63,8 @@ export const STRUCTURE = [
 ];
 export const styledCategory = (name) => `《 ${name} 》`;
 export const normalizeName = (s) => String(s || '').toLowerCase().replace(/[《》]/g, '').trim().replace(/\s+/g, ' ');
+
+// Removed channel cleanup: exact #daily, only inside self improvement.
+export const isRemovedDailyChannel = (ch, selfImprovementCategoryId) =>
+  !!ch && ch.parentId === selfImprovementCategoryId &&
+  normalizeName(ch.name) === 'daily';

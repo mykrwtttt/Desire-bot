@@ -17,15 +17,14 @@ export const HELP_PAGES = [
   },
   {
     id: 'member', title: 'Member', level: 0, emoji: '⭐',
-    intro: 'Your daily card, level and place in Desire.',
+    intro: 'Your level, profile and place in Desire.',
     lines: [
-      cmd('/daily', 'today\'s quote and one small task'),
       cmd('/rank [user]', 'level, XP and rank card'),
       cmd('/profile [user]', 'level, streak, supporter, helper roles and bumps'),
       cmd('/leaderboard', 'top members by XP'),
       cmd('/supporter', 'your supporter progress'),
     ],
-    note: 'Most commands live in #cmds. Profile, rank and daily work anywhere.',
+    note: 'Most commands live in #cmds. Profile and rank work anywhere.',
   },
   {
     id: 'progress', title: 'Progress & Partner', level: 0, emoji: '🔥',
@@ -45,8 +44,8 @@ export const HELP_PAGES = [
     lines: [
       cmd('/report [reason]', 'open a private support ticket'),
     ],
-    note: 'For study and life problems, post in #help. Free guides and courses live in #resources.\n\nInside a ticket, do not ping staff — support will reach out as fast as they can. Tickets: 10 minute gap, max 3 per day.',
-    links: [['Get help', 'help'], ['Free resources', 'resources']],
+    note: 'For advice and second opinions, post in #advice. For study and life problems, post in #help. Free guides and courses live in #resources.\n\nShare your own server, social or project link only in #promotion — one post every 24 hours.\n\nInside a ticket, do not ping staff — support will reach out as fast as they can. Tickets: 10 minute gap, max 3 per day.',
+    links: [['Get advice', 'advice'], ['Get help', 'help'], ['Free resources', 'resources']],
   },
   {
     id: 'utility', title: 'Translate & Utility', level: 0, emoji: '🌐',

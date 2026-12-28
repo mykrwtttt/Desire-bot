@@ -13,11 +13,12 @@ const PURPOSE = {
   bump: 'bump the server and help Desire grow',
   chat: 'talk here — daily goals, wins, random thoughts',
   cmds: 'bot commands live here — try /help',
-  daily: 'one quote, one small task, every day',
+  advice: 'advice and second opinions — create a post',
   progress: 'share your progress pics and daily wins',
   help: 'help, advice and second opinions',
   resources: 'free resources, courses, guides and useful links',
   partner: 'find your accountability partner',
+  promotion: 'your server, social or project link — one post every 24 hours',
   lounge: 'voice — talk and chill together',
   focus: 'voice — silent work together, speaking is off on purpose',
 };
@@ -54,7 +55,8 @@ export function guideText(mention, SEP) {
     `Vote on Top.gg from ${mention('bump')} to help Desire grow.\n\n` +
     `${SEP}\n\n` +
     `**features & commands**\n\n` +
-    `🎯 **Daily** — \`/daily\` shows today's quote and one small task. The same post lands in ${mention('daily')} every morning — react, reply in the thread, and do the task.\n\n` +
+    `💡 **Advice** — create a post in ${mention('advice')} for advice and second opinions on study, fitness, habits or life. Be specific and kind. No self-promotion links there.\n\n` +
+    `📣 **Promotion** — share your server, social or project link in ${mention('promotion')} only. One post every 24 hours, no repeat spam, no scams. Invite and promotion links in other channels are removed.\n\n` +
     `🔥 **Streak** — \`/streak show\` is your streak, \`/streak leaderboard\` is the top streaks. Only posting in ${mention('progress')} on consecutive days counts. Chat, help, resources and partner do not count.\n\n` +
     `⭐ **Levels** — stay active to earn XP. \`/rank\` shows your level, XP and server position; \`/leaderboard\` shows the top members. \`/profile\` shows your level, streak, supporter progress, helper roles and bumps. Level ups land in ${mention('lvl')}.\n\n` +
     `🎧 **Music** — paused for now. \`/play\` in ${mention('cmds')} (for ${mention('lounge')}) will say it is being worked on.\n\n` +
@@ -68,7 +70,7 @@ export function guideText(mention, SEP) {
     `📚 ${mention('resources')} — share free guides, courses and useful links: **10 shares** earn the **@resources helper** role, and 3 posts go toward supporter.\n\n` +
     `🤝 ${mention('partner')} — post what you are working on and support others: **10 contributions** earn the **@partner helper** role.\n\n` +
     `🚀 ${mention('bump')} — **5 successful bumps** earn the **@supporter** role.\n\n` +
-    `💬 ${mention('chat')} and ${mention('intro')} — talking and introducing yourself earn XP toward your levels. ${mention('daily')} is for reacting and replying to the daily task — it does not count for the streak.\n\n` +
+    `💬 ${mention('chat')} and ${mention('intro')} — talking and introducing yourself earn XP toward your levels. ${mention('advice')} is for discussion and second opinions — it does not count for the streak.\n\n` +
     `${SEP}\n\n` +
     `**roles & perks**\n\n` +
     `🌱 **@member** — given automatically when you join.\n\n` +

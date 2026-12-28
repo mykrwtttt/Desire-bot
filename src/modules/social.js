@@ -1,27 +1,14 @@
-import { istDateString } from '../lib/social.js';
-import { dailyForDate } from '../lib/daily.js';
 import { addLooking, partnerDone } from '../lib/partner.js';
-import { UI_BUTTONS, actionButton } from '../lib/ui.js';
 
-// /ping, /daily (quote+task view only, NO streak claim), /partner.
+// /ping and /partner.
 export default {
   name: 'social',
-  commands: ['ping', 'daily', 'partner'],
+  commands: ['ping', 'partner'],
   async onCommand(interaction, ctx) {
     const { client, getDb, user, save, embed, SEP } = ctx;
     const db = getDb(), rec = user(interaction.user.id);
     if (interaction.commandName === 'ping')
       return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [embed('pong', `» Latency: **${client.ws.ping}ms**`)] });
-    if (interaction.commandName === 'daily') {
-      const { quote, task } = dailyForDate(istDateString());
-      return interaction.reply({ allowedMentions: { parse: [] },
-        embeds: [embed('daily',
-          `${SEP}\n\n**${quote}**\n\n${SEP}\n\n🎯 **Today's task**\n\n${task}\n\n${SEP}\n\n» Streak comes from #progress: post your progress there every day.\n\n${SEP}`)],
-        components: ctx.buttons ? ctx.buttons([
-          ...(ctx.channelButtons ? ctx.channelButtons(interaction.guild,
-            [['Post progress', 'progress'], ['Find a partner', 'partner']]) : []),
-          actionButton(UI_BUTTONS.streak(interaction.user.id), 'My streak')]) : [] });
-    }
     if (interaction.commandName === 'partner') {
       const sub = interaction.options.getSubcommand();
       if (sub === 'looking') {

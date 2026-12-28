@@ -47,7 +47,6 @@ export const COMMANDS = [
     sub('set', 'Set a user XP total', [userOpt(), { name: 'amount', description: 'XP total', type: 4, required: true, min_value: 0, max_value: 10000000 }])] },
   { name: 'setlevel', description: 'Admin only: set a user level', options: [
     userOpt(), { name: 'level', description: 'Level (0-200)', type: 4, required: true, min_value: 0, max_value: 200 }] },
-  { name: 'daily', description: "Today's quote and small task" },
   { name: 'partner', description: 'Looking for a partner role on/off', options: [
     sub('looking', 'Get the looking-for-partner role'),
     sub('found', 'Partner found / no longer looking: role off, partner posts closed')] },
