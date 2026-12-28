@@ -80,7 +80,9 @@ async function replyContext(msg) {
 }
 
 async function process(msg, ctx, translationPromise) {
-  const translation = await translationPromise.catch(() => null);
+  let translation = await translationPromise.catch(() => null);
+  if (!translation) translation = await limited(() => translator(msg.content)).catch(() => null); // one retry, never cooldown-skip
+  if (!translation) seen.delete(msg.id);
   if (!translation || translation.trim().toLowerCase() === msg.content.trim().toLowerCase()) return;
   const hook = await webhookFor(msg.channel, ctx.client).catch(() => null);
   if (!hook) return; // no webhook permission: leave original alone
@@ -89,7 +91,11 @@ async function process(msg, ctx, translationPromise) {
   if (pingUserId) userIds.add(pingUserId);
   userIds.delete(msg.author.id);
   const payload = {
-    ...buildTranslatedPayload(msg.content, translation, { replyHeader: header }),
+    ...buildTranslatedPayload(msg.content, translation, {
+      replyHeader: header,
+      mentionTokens: [...[...msg.mentions.users.keys()].filter(id => id !== msg.author.id).map(id => `<@${id}>`),
+        ...[...msg.mentions.roles.keys()].map(id => `<@&${id}>`)],
+    }),
     username: (msg.member?.displayName || msg.author.username).slice(0, 80),
     avatarURL: msg.author.displayAvatarURL(),
     files: [...msg.attachments.values()].map(a => ({ attachment: a.url, name: a.name || undefined })),
@@ -123,7 +129,8 @@ export default {
   onMessage(msg, ctx) {
     if (msg.author.bot || msg.webhookId || !msg.guild) return true;
     if (msg.channel.id !== ctx.channelId(msg.guild, 'chat')) return true;
-    if (!msg.content?.trim() || !needsTranslation(msg.content)) return true;
+    const context = Boolean(msg.reference?.messageId || msg.mentions?.users?.size || msg.mentions?.roles?.size);
+    if (!msg.content?.trim() || !needsTranslation(msg.content, { context })) return true;
     if (msg.stickers?.size || msg.poll) return true; // cannot repost faithfully
     if (seen.has(msg.id)) return true;
     seen.add(msg.id);
@@ -131,7 +138,10 @@ export default {
     // Start translating now (parallel + cached), send in arrival order.
     const translationPromise = limited(() => translator(msg.content));
     const prev = chains.get(msg.channel.id) || Promise.resolve();
-    const job = prev.then(() => process(msg, ctx, translationPromise)).catch(() => {});
+    const job = prev.then(() => Promise.race([
+      process(msg, ctx, translationPromise),
+      new Promise(r => setTimeout(r, 45_000)),
+    ])).catch(() => {});
     chains.set(msg.channel.id, job);
     return true;
   },
