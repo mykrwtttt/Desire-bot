@@ -81,7 +81,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (interaction.isRepliable()) return deny('commands', 'Commands only work in the Desire server.');
       return;
     }
-    if (interaction.isButton()) {
+    if (interaction.isButton() || interaction.isStringSelectMenu()) {
       // Anti-double-click per user+button+channel; forum Yes -> need Yes
       // uses different customIds, so legit sequential answers still work.
       const wait = ctx.checkButtonCooldown(
