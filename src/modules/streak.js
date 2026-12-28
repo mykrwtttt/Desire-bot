@@ -2,28 +2,19 @@ import { nextProgressStreak, streakFlame, effectiveStreak, streakNoticeKind, mar
 import { istDateString } from '../lib/social.js';
 import { isMeaningful, contentHash } from '../lib/anticheat.js';
 
-// Activity streak: real activity only — #progress posts, #help/#resources/
-// #partner forum posts+replies. Normal #chat does NOT count, /daily does
-// NOT count. Consecutive IST days, unlimited. /streak, /streak leaderboard.
-const ACTIVITY_CHANNELS = ['progress', 'help', 'resources', 'partner'];
+// Progress streak: ONLY #progress posts count (da order) — #help,
+// #partner, #resources, #chat and /daily never count and never get a
+// streak message. Consecutive IST days, unlimited.
 export default {
   name: 'streak',
   commands: ['streak'],
   async onMessage(msg, ctx) {
     const parentId = msg.channel.parentId || msg.channel.id;
     const inProgress = parentId === ctx.channelId(msg.guild, 'progress');
-    const counts = ACTIVITY_CHANNELS.some(k => parentId === ctx.channelId(msg.guild, k));
-    if (!counts) return true;
+    if (!inProgress) return true;
     if (msg.webhookId || msg.system) return true;
-    const isThread = msg.channel.id !== parentId;
-    const threadOwner = msg.channel.ownerId;
-    // Forum reply farming: replying in your own help/partner thread is not activity.
-    // Creating the thread (first message, owner) counts; progress posts count.
-    const ownThreadReply = isThread && threadOwner === msg.author.id &&
-      msg.id !== msg.channel.id && !inProgress;
-    if (ownThreadReply) return true;
     const hasAtt = (msg.attachments?.size || 0) > 0;
-    if (!isMeaningful(msg.content, { minWords: inProgress ? 1 : 3, hasAttachment: hasAtt, allowAttachment: inProgress })) return true;
+    if (!isMeaningful(msg.content, { minWords: 1, hasAttachment: hasAtt, allowAttachment: true })) return true;
     const rec = ctx.user(msg.author.id);
     // Copy-paste / delete-repost same content on a later day does not count.
     const hash = contentHash(msg.content) || [...(msg.attachments?.values()||[])].map(a=>a.name+a.size).join(',');
@@ -35,7 +26,6 @@ export default {
     ctx.save();
     // Confirmation only in #progress: first progress post of the day shows
     // the streak started, one repeat shows already-counted, then silence.
-    // #help/#partner/#resources activity counts but never gets this message.
     const kind = streakNoticeKind(rec, today, inProgress);
     if (!kind) return true;
     const sent = await msg.reply({ embeds: [ctx.embed(`Day ${r.count}`,
@@ -57,7 +47,7 @@ export default {
         return `${medals[i] || `**${i + 1}.**`} ${u ? u.username : `<@${x.uid}>`} — ${streakFlame(x.eff)} Day ${x.eff} · best ${x.s.best}`;
       }));
       return interaction.reply({ embeds: [ctx.embed('streak leaderboard',
-        lines.join('\n') || 'No streaks yet. Post in #progress, #help, #resources or #partner to start Day 1.')] });
+        lines.join('\n') || 'No streaks yet. Post in #progress to start Day 1.')] });
     }
     const target = interaction.options.getUser?.('user') || interaction.user;
     const raw = ctx.user(target.id).progressStreak || { count: 0, best: 0, lastDate: null };
@@ -65,7 +55,7 @@ export default {
     const s = { ...raw, count: effectiveStreak(raw, today) };
     return interaction.reply({ embeds: [ctx.embed(`${target.username} · streak`,
       s.count
-        ? `**Day ${s.count}** ${s.lastDate === today ? '(done for today ✅)' : '(be active today)'}\n\n» Best streak: **${s.best} days**\n\nBe active every day (#progress, #help, #resources, #partner) and the streak keeps growing — there is no limit.`
+        ? `**Day ${s.count}** ${s.lastDate === today ? '(done for today ✅)' : '(post in #progress today)'}\n\n» Best streak: **${s.best} days**\n\nPost in #progress every day and the streak keeps growing — there is no limit.`
         : 'Your streak has not started yet.\n\nPost today\'s win in #progress — that makes **Day 1**.',
       { thumbnail: target.displayAvatarURL() })] });
   },
