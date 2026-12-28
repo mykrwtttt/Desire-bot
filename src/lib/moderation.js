@@ -80,6 +80,7 @@ export const HELP_GROUPS = [
     '/untimeout <user> · /warn <user> [reason]',
     '/xp add|remove|set <user> <amount> — admin only',
     '/setlevel <user> <level> — admin only',
+    '/welcome-test [user] · /leave-test [user] — admin only, simulate join/leave message',
     '/slowmode <seconds> · /lock · /unlock',
     'prefix: !purge 100, !purge bots 100, !ban @user reason, !kick, !timeout @user 1h, !warn, !slowmode 5, !lock, !unlock',
   ]],
