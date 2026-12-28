@@ -72,3 +72,22 @@ export function rankMatches(members, ownerId, ownerRoles = [], n = 3) {
 export function pickHelpers(members, ownerId, ownerRoles = [], n = 3) {
   return rankMatches(members, ownerId, ownerRoles, n);
 }
+// One prompt definition shared by the timer sweep, staff force commands and
+// test previews, so wording/buttons/timers can never drift apart.
+export function promptSpec(forum) {
+  return forum === 'partner'
+    ? { stage: 'partner', kind: 'partner', title: 'are you still looking for a partner?',
+        lines: '» **Yes** — we will bring people who match you\n\n» **No** — you found a partner, or you are no longer looking. We close this post and remove your looking-for-partner role',
+        flow: '» **Yes** — looking-for-partner members are mentioned, online and best match first, offline only if nobody is online\n\n» **No** — looking-for-partner role removed, post closed\n\n» **No reply for 7 days** — post closes, role stays' }
+    : { stage: 'resolved', kind: 'resolved', title: 'is your issue resolved?',
+        lines: '» **Yes** — we close this post\n\n» **No** — tell us, and we will get help to you',
+        flow: '» **Yes** — post closes\n\n» **No** — bot asks if you still need help; **Yes** mentions 2–3 helpers, online and best match first, offline only if nobody is online; **No** waits 7 days and asks again\n\n» **No reply for 7 days** — post closes' };
+}
+// Staff force target check. Returns an error line, or null when forceable.
+export function forceTargetError(forum, target) {
+  if (!target?.isThread) return `Run this inside a #${forum} post, or pick one with the thread option.`;
+  if (target.parentForum !== forum) return `That post is not in #${forum}.`;
+  if (target.archived) return 'That post is archived. Reopen it first.';
+  if (target.locked) return 'That post is locked. Unlock it first.';
+  return null;
+}
