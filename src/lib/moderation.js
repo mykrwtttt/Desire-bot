@@ -50,7 +50,7 @@ export function purgeBatches(amount) {
 }
 
 export const HELP_GROUPS = [
-  ['🤍 Desire', [
+  ['Desire', [
     '/daily — daily check-in, streak + XP',
     '/level [user] · /rank [user] — level, XP, rank card',
     '/leaderboard — top members by XP',
@@ -88,5 +88,5 @@ export const helpText = (sep) =>
 
 export const helpFields = () => [
   ...HELP_GROUPS.map(([name, lines]) => ({ name, value: lines.join('\n') })),
-  { name: '🤍 Note', value: `Prefix is \`${PREFIX}\` · slash commands in #cmds, moderation commands in any channel.` },
+  { name: 'Note', value: `Prefix is \`${PREFIX}\` · slash commands in #cmds, moderation commands in any channel.` },
 ];
