@@ -3,7 +3,7 @@ import { Events } from 'discord.js';
 // Rules embed: the bot itself posts + pins it in #rules on boot if missing.
 // Idempotent: tracked message id in data, else history/pin scan for own
 // rules embed. Existing embed is edited to current text, never duplicated.
-export const RULES_TITLE = '🤍 Desire — read this first';
+export const RULES_TITLE = 'Desire — read this first';
 export const rulesText = (SEP) =>
   `Desire: a really clean and well-managed server, made so you can just focus on yourself and not worry about anything else.\n\n${SEP}\n\n` +
   `**What we offer**\n\n` +
@@ -21,7 +21,7 @@ export const rulesText = (SEP) =>
   `5. No NSFW. Keep it clean for everyone.\n\n` +
   `6. Need help or want to report? Use \`/report\` in #cmds.\n\n${SEP}\n\n` +
   `Small mistakes are fine. Repeated rule-breaking will get action.\n` +
-  `Get a little better every day. 🤍`;
+  `Get a little better every day.`;
 
 async function ensureRules(guild, ctx) {
   const ch = ctx.channelOf(guild, 'rules');
@@ -33,12 +33,12 @@ async function ensureRules(guild, ctx) {
   if (!msg) {
     const pins = await ch.messages.fetchPins().catch(() => null);
     msg = pins?.items?.map(i => i.message).find(m =>
-      m.author.id === ctx.client.user.id && m.embeds[0]?.title === RULES_TITLE) || null;
+      m.author.id === ctx.client.user.id && [RULES_TITLE, `🤍 ${RULES_TITLE}`].includes(m.embeds[0]?.title)) || null;
   }
   if (!msg) {
     const hist = await ch.messages.fetch({ limit: 50 }).catch(() => null);
     msg = hist?.find(m => m.author.id === ctx.client.user.id &&
-      m.embeds[0]?.title === RULES_TITLE) || null;
+      [RULES_TITLE, `🤍 ${RULES_TITLE}`].includes(m.embeds[0]?.title)) || null;
   }
   if (msg) {
     await msg.edit(payload).catch(() => {});

@@ -8,8 +8,8 @@ import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js
 // LOOP GUARD (solitary incident): ignore own/webhook/other-bot messages
 // except DISBOARD bump reply, plus per-channel cooldown.
 const TITLES = {
-  intro: '🤍 introduce yourself',
-  progress: '📸 your daily progress',
+  intro: 'introduce yourself',
+  progress: 'your daily progress',
 };
 export default {
   name: 'sticky',
@@ -54,7 +54,7 @@ export default {
       return { embeds: [embed(config.stickyBumpTitle, config.stickyBumpText)] };
     if (key === 'intro')
       return { embeds: [embed(TITLES.intro, config.stickyIntroText ||
-        `New here? Say hello properly. 🤍\n\n${SEP}\n\n` +
+        `New here? Say hello properly.\n\n${SEP}\n\n` +
         `👋 **Your name** — what should we call you?\n\n` +
         `🎯 **Your goal** — study, fitness, habits, anything\n\n` +
         `🧩 **Current problem** — where are you stuck right now?\n\n${SEP}\n\n` +
@@ -62,7 +62,7 @@ export default {
         `Small mistakes are fine. Repeated rule-breaking will get action.`)] };
     if (key === 'progress')
       return { embeds: [embed(TITLES.progress, config.stickyProgressText ||
-        `Post your win here, however small. 🤍\n\n${SEP}\n\n` +
+        `Post your win here, however small.\n\n${SEP}\n\n` +
         `📸 **Progress pics** — setup, food, workout, study desk\n\n` +
         `✅ **Daily wins** — goal done, streak kept, task finished\n\n` +
         `🤝 **Support others** — react and reply, small wins count too\n\n${SEP}\n\n` +
@@ -93,8 +93,10 @@ export default {
     if (!oldId) { // restart with lost data: find own sticky in history
       const title = payload.embeds[0].data.title;
       const hist = await channel.messages.fetch({ limit: 30 }).catch(() => null);
+      // Legacy emoji titles included so the old sticky is replaced,
+      // not duplicated, after the title-emoji cleanup.
       oldId = hist?.find(m => m.author.id === client.user.id &&
-        m.embeds[0]?.title === title)?.id;
+        [title, `🤍 ${title}`, `📸 ${title}`].includes(m.embeds[0]?.title))?.id;
     }
     const msg = await channel.send(payload).catch(() => null);
     if (!msg) return;

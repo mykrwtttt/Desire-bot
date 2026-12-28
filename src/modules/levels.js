@@ -32,7 +32,7 @@ async function seedFromRoles(guild, ctx) {
   if (seeded) {
     ctx.save();
     await ctx.log(guild, 'levels seeded from roles',
-      `» ${seeded} member(s) continued from their Lurkr level roles — nobody restarted from zero. 🤍`);
+      `» ${seeded} member(s) continued from their Lurkr level roles — nobody restarted from zero.`);
   }
   console.log(`levels: seeded ${seeded} member(s) from level roles`);
 }
@@ -69,8 +69,8 @@ export default {
       const ch = channelOf(msg.guild, 'lvl');
       if (ch?.isTextBased()) await ch.send({
         content: `${msg.author}`,
-        embeds: [embed('⭐ level up',
-          `**${msg.author.username}** reached **level ${after}** 🤍\n\n${SEP}\n\n` +
+        embeds: [embed('level up',
+          `**${msg.author.username}** reached **level ${after}**\n\n${SEP}\n\n` +
           `${progressBar(p.intoLevel, p.intoLevel + p.neededForNext)} ${pct(p.intoLevel, p.intoLevel + p.neededForNext)}%\n\n` +
           `» ${p.xp} XP total · ${p.neededForNext} XP to level ${after + 1}\n` +
           `» keep going. get a little better every day.`,
@@ -91,15 +91,15 @@ export default {
         const u = await ctx.client.users.fetch(x.uid).catch(() => null);
         return `${medals[i] || `**${i + 1}.**`} ${u ? u.username : `<@${x.uid}>`} — lvl ${levelFromXp(x.xp)} · ${x.xp} XP`;
       }));
-      return interaction.reply({ embeds: [ctx.embed('🏆 leaderboard',
-        (lines.join('\n') || 'No XP yet. Chat to start levelling up. 🤍') +
+      return interaction.reply({ embeds: [ctx.embed('leaderboard',
+        (lines.join('\n') || 'No XP yet. Chat to start levelling up.') +
         `\n\n${ctx.SEP}\n» your position: #${rankOf(db, interaction.user.id).position}`)] });
     }
     const target = interaction.options.getUser('user') || interaction.user;
     const p = levelProgress(ctx.user(target.id).xp);
     const { position, total } = rankOf(db, target.id);
     const span = p.intoLevel + p.neededForNext;
-    return interaction.reply({ embeds: [ctx.embed(`⭐ ${target.username} · level ${p.level}`,
+    return interaction.reply({ embeds: [ctx.embed(`${target.username} · level ${p.level}`,
       `${progressBar(p.intoLevel, span)} ${pct(p.intoLevel, span)}%\n\n${ctx.SEP}\n\n` +
       `» **Rank:** #${position} of ${total}\n\n` +
       `» **XP:** ${p.xp} total\n\n` +

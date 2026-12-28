@@ -78,7 +78,7 @@ function resolveOnce(config, parsed, requestedBy, client) {
 }
 
 // Professional now-playing card.
-function trackEmbed(ctx, s, title = '🎧 now playing') {
+function trackEmbed(ctx, s, title = 'Now playing') {
   const t = s.queue.current; if (!t) return ctx.embed(title, 'The queue is empty.');
   const elapsed = s.startedAt ? Math.floor((Date.now() - s.startedAt) / 1000) : 0;
   const bar = t.duration ? `${progressBar(Math.min(elapsed, t.duration), t.duration, 14)}` : '';
@@ -88,7 +88,7 @@ function trackEmbed(ctx, s, title = '🎧 now playing') {
       { name: '⏱️ Duration', value: formatDuration(t.duration), inline: true },
       { name: '🔊 Volume', value: `${Math.round(s.volume * 100)}%`, inline: true },
       { name: '📋 Queue', value: s.queue.tracks.length ? `${s.queue.tracks.length} song(s) next` : 'empty', inline: true },
-      { name: '🤍 Requested by', value: t.requestedBy ? `<@${t.requestedBy}>` : 'Desire', inline: true },
+      { name: 'Requested by', value: t.requestedBy ? `<@${t.requestedBy}>` : 'Desire', inline: true },
       { name: '🔁 Loop', value: s.queue.loop, inline: true },
       { name: '🎙️ Source', value: t.source || 'youtube', inline: true },
     ] });
@@ -157,7 +157,7 @@ function playCurrent(guildId, ctx) {
       s.streamError = why;
       console.error('music stream failed:', why);
       ctx.log?.(s.guild, '🎧 music stream failed', `» ${track.title}\n» ${why}`, 'bot').catch?.(() => {});
-      s.textChannel?.send({ embeds: [ctx.embed('🎧 could not play',
+      s.textChannel?.send({ embeds: [ctx.embed('could not play',
         `**${track.title}**\n\n${musicFailText(isBotCheck(why))}`)] }).catch(() => {});
     }
   });
@@ -265,7 +265,7 @@ export default {
         getInteger: (n) => n === 'percent' ? Math.max(0, Math.min(150, parseInt(rest[0]) || 100)) : null,
       },
       reply: (p) => msg.channel.send(typeof p === 'string' ? { content: p } : p),
-      deferReply: async () => { deferred = await msg.channel.send({ embeds: [ctx.embed('🎧 music', 'Searching YouTube…')] }).catch(() => null); },
+      deferReply: async () => { deferred = await msg.channel.send({ embeds: [ctx.embed('music', 'Searching YouTube…')] }).catch(() => null); },
       editReply: async (p) => {
         const payload = typeof p === 'string' ? { content: p } : p;
         if (deferred) return deferred.edit(payload).catch(() => msg.channel.send(payload));
@@ -282,13 +282,13 @@ export default {
     const guildId = interaction.guild.id;
     const s = getSession(guildId, ctx);
     const reply = (content) => interaction.reply({ ephemeral: true,
-      embeds: [ctx.embed('🎧 music', content)] });
+      embeds: [ctx.embed('music', content)] });
 
     if (sub === 'play') {
       const parsed = parseQuery(interaction.options.getString('query', true));
       if (parsed.kind === 'empty') return reply('Give me a song name or a YouTube link.');
       if (parsed.kind === 'unsupported')
-        return reply('Only YouTube links work here. Share a YouTube link or a song name. 🤍');
+        return reply('Only YouTube links work here. Share a YouTube link or a song name.');
       await interaction.deferReply();
       let tracks;
       try { tracks = await resolveTracks(ctx.config, parsed, interaction.user.id); }
@@ -296,19 +296,19 @@ export default {
         console.error('music resolve failed:', e.message);
         ctx.log?.(interaction.guild, '🎧 music search failed',
           `» ${parsed.target}\n» ${e.message}`, 'bot').catch?.(() => {});
-        return interaction.editReply({ embeds: [ctx.embed('🎧 could not play',
+        return interaction.editReply({ embeds: [ctx.embed('could not play',
           musicFailText(isBotCheck(e.message)))] });
       }
       // Search: play the first hit. URL/playlist: queue everything found.
       if (parsed.kind === 'search') tracks = tracks.slice(0, 1);
-      if (!tracks.length) return interaction.editReply({ embeds: [ctx.embed('🎧 music', 'Nothing found on YouTube. Try a different name.')] });
+      if (!tracks.length) return interaction.editReply({ embeds: [ctx.embed('music', 'Nothing found on YouTube. Try a different name.')] });
       const joined = await ensureConnection(interaction, ctx).catch(e => ({ error: e.message }));
-      if (joined.error) return interaction.editReply({ embeds: [ctx.embed('🎧 music', joined.error)] });
+      if (joined.error) return interaction.editReply({ embeds: [ctx.embed('music', joined.error)] });
       s.connection = joined.connection; s.textChannel = interaction.channel; s.guild = interaction.guild;
       joined.connection.subscribe(s.player);
       const wasPlaying = !!s.queue.current;
       const accepted = s.queue.add(tracks);
-      if (!accepted) return interaction.editReply({ embeds: [ctx.embed('🎧 music', 'The queue is full. Let some songs finish first.')] });
+      if (!accepted) return interaction.editReply({ embeds: [ctx.embed('music', 'The queue is full. Let some songs finish first.')] });
       if (!wasPlaying) {
         s.queue.next(); playCurrent(guildId, ctx);
         // Only claim 'playing' once audio actually starts / bytes flow.
@@ -319,14 +319,14 @@ export default {
         if (!started || s.streamError) {
           const why = s.streamError || 'audio did not start (stream timeout)';
           ctx.log?.(interaction.guild, '🎧 music failed', `» ${tracks[0].title}\n» ${why}`, 'bot').catch?.(() => {});
-          return interaction.editReply({ embeds: [ctx.embed('🎧 could not play',
+          return interaction.editReply({ embeds: [ctx.embed('could not play',
             musicFailText(isBotCheck(why)))] });
         }
       }
       if (!wasPlaying) { if (s.queue.current) s.queue.current.announced = true; return interaction.editReply({ embeds: [trackEmbed(ctx, s)] }); }
       const first = tracks[0];
       const pos = s.queue.tracks.length - accepted + 1;
-      return interaction.editReply({ embeds: [ctx.embed('🎧 queued',
+      return interaction.editReply({ embeds: [ctx.embed('queued',
         `**[${first.title}](${first.url})**\n\n${ctx.SEP}`,
         { thumbnail: first.thumbnail || undefined, fields: [
           { name: '⏱️ Duration', value: formatDuration(first.duration), inline: true },
@@ -340,7 +340,7 @@ export default {
       if (joined.error) return reply(joined.error);
       s.connection = joined.connection; s.textChannel = interaction.channel;
       joined.connection.subscribe(s.player);
-      return reply(`Joined ${joined.channel} 🎧\n\nUse \`/play <song>\`.`);
+      return reply(`Joined ${joined.channel}\n\nUse \`/play <song>\`.`);
     }
     if (sub === 'pause') {
       if (!s.queue.current) return reply('Nothing is playing right now.');
@@ -370,19 +370,19 @@ export default {
       const mode = interaction.options.getString('mode', true);
       s.queue.loop = mode; return reply(`🔁 Loop: **${mode}**`);
     }
-    if (sub === 'shuffle') { s.queue.shuffle(); return reply('🔀 Queue shuffled.'); }
+    if (sub === 'shuffle') { s.queue.shuffle(); return reply('Queue shuffled.'); }
     if (sub === 'remove') {
       const removed = s.queue.remove(interaction.options.getInteger('position', true));
       return reply(removed ? `🗑️ Removed: **${removed.title}**` : 'Nothing at that position.');
     }
     // queue / nowplaying
     const cur = s.queue.current;
-    if (!cur) return reply('The queue is empty. Use `/play <song>` 🎧');
+    if (!cur) return reply('The queue is empty. Use `/play <song>`');
     const lines = s.queue.tracks.slice(0, 10)
       .map((t, i) => `${i + 1}. ${t.title} · ${formatDuration(t.duration)}`);
     if (sub === 'nowplaying')
       return interaction.reply({ embeds: [trackEmbed(ctx, s)] });
-    return interaction.reply({ embeds: [ctx.embed('🎧 queue',
+    return interaction.reply({ embeds: [ctx.embed('queue',
       `**Now:** [${cur.title}](${cur.url}) · ${formatDuration(cur.duration)}\n\n${ctx.SEP}\n\n` +
       (lines.length ? lines.join('\n\n') : 'Nothing else in the queue.') +
       (s.queue.tracks.length > 10 ? `\n\n» +${s.queue.tracks.length - 10} more` : '') +

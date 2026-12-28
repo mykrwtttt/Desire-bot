@@ -37,6 +37,6 @@ export function ytArgs(client, opts = {}) {
 // #bot-logs only, never to members.
 export function musicFailText(botCheck) {
   return botCheck
-    ? 'YouTube blocked this server with a bot-check, and every client was tried. 🤍\n\nPlease try again in a little while, or share a different YouTube link.'
-    : 'This song could not be played from YouTube. 🤍\n\nTry a different song or YouTube link.';
+    ? 'YouTube blocked this server with a bot-check, and every client was tried.\n\nPlease try again in a little while, or share a different YouTube link.'
+    : 'This song could not be played from YouTube.\n\nTry a different song or YouTube link.';
 }

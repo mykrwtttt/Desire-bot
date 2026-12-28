@@ -80,19 +80,19 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (cmdsId && interaction.channel.id !== cmdsId &&
         !anywhere.includes(interaction.commandName) &&
         !interaction.channel.name?.startsWith('ticket-'))
-      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 commands', 'Commands only work in #cmds.')] });
+      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('commands', 'Commands only work in #cmds.')] });
     const mod = byCommand.get(interaction.commandName);
     if (!mod || !ctx.isEnabled(mod.name))
-      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 Desire', 'This feature is currently off.')] });
+      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('Desire', 'This feature is currently off.')] });
     await mod.onCommand(interaction, ctx);
   } catch (e) {
     console.error('interaction error:', e);
-    if (interaction.guild) ctx.log(interaction.guild, '🤖 command error',
+    if (interaction.guild) ctx.log(interaction.guild, 'command error',
       `» /${interaction.commandName || 'button'} by ${interaction.user?.tag}\n» ${e.message}`, 'bot').catch(() => {});
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred)
-      await interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 Desire', 'Something went wrong, please try again.')] }).catch(() => {});
+      await interaction.reply({ ephemeral: true, embeds: [ctx.embed('Desire', 'Something went wrong, please try again.')] }).catch(() => {});
     else if (interaction.deferred)
-      await interaction.editReply({ embeds: [ctx.embed('🤍 Desire', 'Something went wrong, please try again.')] }).catch(() => {});
+      await interaction.editReply({ embeds: [ctx.embed('Desire', 'Something went wrong, please try again.')] }).catch(() => {});
   }
 });
 
