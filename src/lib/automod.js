@@ -12,6 +12,10 @@ const NSFW_RE=/(?:https?:\/\/)?[^\s]*(?:pornhub|xvideos|xnxx|onlyfans)\.[^\s]*/i
 // Staff/owner and bot/webhook messages are exempt in the module layer.
 export function hasLink(content = '') {
   if (!content) return false;
+  // Cheap candidate gate: no dot / slash / obfuscated-dot word means no
+  // link shape is possible, so skip every normalisation replace.
+  if (!/[./]/.test(content) && !/\bdot\b/i.test(content) &&
+      !/hxxps?/i.test(content)) return false;
   let flat = String(content).normalize('NFKC')
     .replace(/[\u200b-\u200f\ufeff]/g, '')
     // Discord mentions / channel links / custom emoji are not web links.
@@ -28,14 +32,21 @@ export function hasLink(content = '') {
 
 export function checkContent(content, ownInviteCode = '', { channelKey = '' } = {}){
   const reasons=[]; if(!content) return reasons;
-  const flat=content.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g,'');
   if(channelKey !== 'promotion' && hasLink(content))
     reasons.push('link outside #promotion');
-  if(SCAM_RE.test(flat)) reasons.push('scam or fake giveaway');
-  if(NSFW_RE.test(flat)) reasons.push('nsfw link');
-  const mentions=content.match(/<@[!&]?\d+>|@everyone|@here/g)||[];
-  if(mentions.length>3) reasons.push(`mention spam (${mentions.length} mentions)`);
-  if(/(.)\1{19,}/s.test(content)) reasons.push('repeated characters');
+  // Keyword gates keep ordinary chat off the heavier regexes.
+  if(/nitro|robux|v-?bucks|crypto|bitcoin|ethereum|steam|giveaway|prize|reward/i.test(content)) {
+    const flat=content.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g,'');
+    if(SCAM_RE.test(flat)) reasons.push('scam or fake giveaway');
+  }
+  if(/pornhub|xvideos|xnxx|onlyfans/i.test(content) && NSFW_RE.test(content))
+    reasons.push('nsfw link');
+  if(content.includes('@')) {
+    const mentions=content.match(/<@[!&]?\d+>|@everyone|@here/g)||[];
+    if(mentions.length>3) reasons.push(`mention spam (${mentions.length} mentions)`);
+  }
+  if(content.length>=20 && /(.)\1{19,}/s.test(content))
+    reasons.push('repeated characters');
   // caps allowed — expression, not spam (da's rule)
   return reasons;
 }
