@@ -1,0 +1,37 @@
+name: unzip-bootstrap
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract zip into repo root and commit
+        run: |
+          set -e
+          unzip -l desire-bot-actions.zip
+          rm -rf .tmp-unzip
+          mkdir .tmp-unzip
+          unzip -o desire-bot-actions.zip -d .tmp-unzip
+          count=$(find .tmp-unzip -mindepth 1 -maxdepth 1 | wc -l)
+          first=$(find .tmp-unzip -mindepth 1 -maxdepth 1 | head -n 1)
+          if [ "$count" -eq 1 ] && [ -d "$first" ]; then
+            cp -a "$first"/. ./
+          else
+            cp -a .tmp-unzip/. ./
+          fi
+          rm -rf .tmp-unzip desire-bot-actions.zip
+          echo "--- status after extract ---"
+          git status --porcelain
+          echo "--- desire-bot.yml diff (if any) ---"
+          git diff -- .github/workflows/desire-bot.yml || true
+          git checkout -- .github/workflows/desire-bot.yml 2>/dev/null || true
+          find .github/workflows -type f ! -name 'desire-bot.yml' ! -name 'unzip-bootstrap.yml' -delete
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --porcelain
+          git commit -m "Upload Desire bot code (extracted from desire-bot-actions.zip) - moderation/music commands + sticky loop guard"
+          git push
