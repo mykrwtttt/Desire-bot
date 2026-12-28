@@ -50,12 +50,10 @@ test('supporter help50+learn3',()=>{
 });
 test('commands defined',()=>{
   assert.deepEqual(COMMANDS.map(c=>c.name),
-    ['ping','help','commands','stats','load','purge','ban','kick','timeout','untimeout','warn',
+    ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
-     'level','rank','leaderboard','xp','setlevel','daily','buddy','report','ticket','streak','supporter','setup','music']);
-  const music=COMMANDS.find(c=>c.name==='music');
-  assert.deepEqual(music.options.map(o=>o.name),
-    ['play','join','pause','resume','skip','queue','nowplaying','loop','shuffle','remove','stop','volume','leave']);
+     'rank','leaderboard','xp','setlevel','daily','buddy','report','streak','supporter',
+     'nowplaying','loop','shuffle']);
 });
 test('music queue',()=>{
   const q=new GuildQueue(3), t=n=>({title:n,url:'https://youtu.be/'+n});
@@ -96,7 +94,7 @@ test('yt-dlp ladder + PO token args',()=>{
   assert.ok(a.join(' ').includes('youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416'));
   assert.ok(a.join(' ').includes('--plugin-dirs bin/yt-dlp-plugins'));
   assert.ok(a.join(' ').includes('--impersonate chrome'));
-  assert.deepEqual(ytArgs('mweb'),['--js-runtimes','node','--extractor-args','youtube:player_client=mweb']);
+  assert.deepEqual(ytArgs('mweb'),['--js-runtimes','node','--extractor-args','youtube:player_client=mweb;player_skip=webpage,configs']);
   assert.ok(isBotCheck("Sign in to confirm you're not a bot"));
   assert.ok(isBotCheck('HTTP Error 403: Forbidden'));
   assert.ok(!isBotCheck('Video unavailable'));
@@ -104,7 +102,7 @@ test('yt-dlp ladder + PO token args',()=>{
   assert.doesNotMatch(musicFailText(true)+musicFailText(false),/soundcloud/i);
 });
 
-test('setup settings (hardcoded Desire defaults, /setup overrides)',()=>{
+test('internal settings (hardcoded Desire defaults)',()=>{
   const cfg={channels:{cmds:{id:'',name:'cmds'},logs:{id:'',name:'logs'}},
     roles:{member:{id:'',name:'member'}},disabledFeatures:[],xpExcludeIds:['9'],
     automodDelete:false,invite:'',ownerId:'',musicMaxQueue:100,musicIdleLeaveSec:120,
@@ -262,15 +260,10 @@ test('admin xp commands + settings',()=>{
   assert.deepEqual(xp.options.map(o=>o.name),['add','remove','set']);
   assert.equal(xp.default_member_permissions,'8');
   assert.equal(sl.default_member_permissions,'8');
-  const setup=COMMANDS.find(c=>c.name==='setup');
-  const keys=setup.options.find(o=>o.name==='value').options[0].choices.map(c=>c.value);
-  for(const k of ['xp-min','xp-max','daily-hour','welcome-text']) assert.ok(keys.includes(k),k);
-  assert.ok(keys.length<=25);
+  assert.equal(COMMANDS.find(c=>c.name==='setup'),undefined); // removed, hardcoded defaults
 });
 test('247 command + music-247 setting',()=>{
   const c=COMMANDS.find(x=>x.name==='247');
   assert.ok(c); assert.equal(c.default_member_permissions,'16');
-  const setup=COMMANDS.find(x=>x.name==='setup');
-  const keys=setup.options.find(o=>o.name==='value').options[0].choices.map(x=>x.value);
-  assert.ok(keys.includes('music-247'));
+  assert.equal(COMMANDS.find(x=>x.name==='setup'),undefined);
 });
