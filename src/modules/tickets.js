@@ -6,9 +6,19 @@ import { Events } from 'discord.js';
 import { isTicketChannel, ticketOwnerFromChannel } from '../lib/stateless.js';
 import { dailyCap } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
+import { ticketEmbedText, cleanTicketReason } from '../lib/ticket.js';
+import { styledCategory, normalizeName } from '../lib/structure.js';
 
-// Tickets: /report [reason] -> private channel (user + mod/admin), grey close
-// button, no public panel. One open ticket per user.
+// Tickets: /report [reason] -> private channel under the last category
+// 《 tickets 》 (owner + staff + bot only), polished embed with rules,
+// Claim (staff) + Close (owner/staff) buttons, no public panel.
+// One open ticket per user, 10-minute cooldown, max 3 per day.
+const ticketButtons = (claimed) => [new ActionRowBuilder().addComponents(
+  new ButtonBuilder().setCustomId('ticket_claim')
+    .setLabel(claimed ? 'Claimed' : 'Claim ticket')
+    .setStyle(ButtonStyle.Secondary).setDisabled(!!claimed),
+  new ButtonBuilder().setCustomId('ticket_close')
+    .setLabel('Close ticket').setStyle(ButtonStyle.Secondary))];
 export default {
   name: 'tickets',
   commands: ['report'],
@@ -63,22 +73,41 @@ export default {
     for (const k of ['mod', 'admin']) { const r = roleOf(guild, k); if (r) overwrites.push({ id: r.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }); }
     // Owner (da) always sees tickets: guild owner + OWNER_ID env if set.
     for (const oid of new Set([guild.ownerId, config.ownerId].filter(Boolean))) overwrites.push({ id: oid, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] });
+    // Dedicated last category 《 tickets 》 — find it, or create it private
+    // if bootsetup has not run yet. Only ticket channels go inside.
+    let parent = ctx.channelOf(guild, 'ticket-category');
+    if (!parent || parent.type !== ChannelType.GuildCategory)
+      parent = guild.channels.cache.find(c =>
+        c.type === ChannelType.GuildCategory && normalizeName(c.name) === 'tickets');
+    if (!parent) {
+      const catOverwrites = [
+        { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+        { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels] },
+      ];
+      for (const k of ['mod', 'admin']) { const r = roleOf(guild, k); if (r) catOverwrites.push({ id: r.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }); }
+      parent = await guild.channels.create({
+        name: styledCategory('tickets'), type: ChannelType.GuildCategory,
+        permissionOverwrites: catOverwrites, reason: 'Desire bot: ticket category',
+      }).catch(() => null);
+    }
+    const reason = cleanTicketReason(interaction.options.getString('reason'));
     const ch = await guild.channels.create({
       name: `ticket-${interaction.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 90),
       type: ChannelType.GuildText,
-      parent: ctx.channelId(guild, 'ticket-category') || undefined,
+      parent: parent?.id || undefined,
       topic: `ticket-owner:${interaction.user.id}`,
       permissionOverwrites: overwrites,
     });
-    db.tickets[ch.id] = { userId: interaction.user.id, open: true, createdAt: Date.now() };
+    db.tickets[ch.id] = { userId: interaction.user.id, open: true, createdAt: Date.now(), reason, claimedBy: null };
     trec.lastTicketAt = Date.now(); dailyCap(trec, 'ticketDay', istDateString(), 3); save();
-    const reason = (interaction.options.getString('reason') || 'no reason given').slice(0, 500);
-    await ch.send({ allowedMentions: { parse: [], users: [interaction.user.id] },
+    // Single outside mention for the owner ping; none inside the embed.
+    const first = await ch.send({ allowedMentions: { parse: [], users: [interaction.user.id] },
       content: `${interaction.user}`,
-      embeds: [embed('ticket', `${SEP}\n» ${reason}\n» staff will reply here. close with the button below.`)],
-      components: [new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('ticket_close').setLabel('close ticket').setStyle(ButtonStyle.Secondary))],
-    });
+      embeds: [embed('Support ticket', ticketEmbedText({
+        SEP, reason, ownerName: interaction.user.username, status: 'Open' }))],
+      components: ticketButtons(false),
+    }).catch(() => null);
+    if (first) { db.tickets[ch.id].messageId = first.id; save(); }
     const reportCh = ctx.channelOf(guild, 'report');
     if (reportCh?.isTextBased()) await reportCh.send({ allowedMentions: { parse: [] }, embeds: [embed('new ticket',
       `» ${interaction.user.tag} · ${reason}\n\n» Ticket: <#${ch.id}>`)] }).catch(() => {});
@@ -86,7 +115,7 @@ export default {
     return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [embed('ticket opened', `Staff will reply soon: ${ch}`)] });
   },
   async onButton(interaction, ctx) {
-    if (interaction.customId !== 'ticket_close') return false;
+    if (!['ticket_close', 'ticket_claim'].includes(interaction.customId)) return false;
     const db = ctx.getDb();
     let t = db.tickets[interaction.channel.id];
     if (!t && isTicketChannel(interaction.channel)) { // data lost: rediscover
@@ -95,6 +124,30 @@ export default {
       if (owner) t = db.tickets[interaction.channel.id] = { userId: owner, open: true };
     }
     if (!t) { await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'This is not a ticket channel.')] }); return true; }
+    if (interaction.customId === 'ticket_claim') {
+      if (!ctx.isStaff(interaction.member)) {
+        await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'Only staff can claim a ticket.')] });
+        return true;
+      }
+      if (t.claimedBy && t.claimedBy !== interaction.user.id) {
+        await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'This ticket is already claimed by another staff member.')] });
+        return true;
+      }
+      t.claimedBy = interaction.user.id; ctx.save();
+      const owner = interaction.guild.members.cache.get(t.userId);
+      await ctx.log(interaction.guild, 'ticket claimed', `» <#${interaction.channel.id}> claimed by ${interaction.user.tag}`, 'mod');
+      // Update the first embed in place: status Claimed, no duplicate mention.
+      await interaction.update({ allowedMentions: { parse: [] },
+        embeds: [ctx.embed('Support ticket', ticketEmbedText({
+          SEP: ctx.SEP, reason: t.reason, status: 'Claimed',
+          ownerName: owner?.user.username || 'member',
+          claimedByName: interaction.user.username }))],
+        components: ticketButtons(true) }).catch(async () => {
+        await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
+          embeds: [ctx.embed('ticket', 'Ticket claimed. Support will reach out here.')] }).catch(() => {});
+      });
+      return true;
+    }
     if (interaction.user.id !== t.userId && !ctx.isStaff(interaction.member)) {
       await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'Only the ticket owner or staff can close this.')] });
       return true;
