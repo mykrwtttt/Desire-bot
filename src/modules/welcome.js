@@ -1,7 +1,8 @@
 import { Events, PermissionFlagsBits } from 'discord.js';
+import { WELCOME_DELETE_MS, cleanWelcomeText } from '../lib/welcomeText.js';
 
-// Welcome/leave: ONE beautiful embed in #chat (auto-delete 30s),
-// ONE DM embed, autorole (member + updates), join/leave log.
+// Welcome: ONE beautiful embed in #chat (auto-delete 30 minutes) + DM.
+// Leave: DM embed only, never in #chat. Autorole + join/leave log.
 // No plain-text message beside the embed, no title emoji, no timestamp.
 // Discord's own system join message is suppressed in bootsetup.
 // Admin /welcome-test and /leave-test simulate the same messages for the
@@ -17,45 +18,42 @@ export default {
       const ch = channelOf(guild, key);
       return ch ? `<#${ch.id}>` : `#${key}`;
     };
-    const stepsFor = (g) =>
-      `📜 Read the rules in ${mention(g, 'rules')}\n\n` +
-      `👋 Introduce yourself in ${mention(g, 'intro')}\n\n` +
-      `🎯 Set today's one small goal in ${mention(g, 'chat')}`;
+    // DM: short guide to the major features — scannable, not a wall.
+    const guideFor = (g) =>
+      `📜 Start with the rules in ${mention(g, 'rules')}, then say hi in ${mention(g, 'intro')}.\n\n` +
+      `🎯 **Daily goals** — one small goal every morning in ${mention(g, 'daily')}, honest check-in at night.\n\n` +
+      `🎧 **Silent focus** — sit in the focus voice channel and work quietly together.\n\n` +
+      `📸 **Progress** — post your wins and streak in ${mention(g, 'progress')}.\n\n` +
+      `🆘 **Help** — stuck on something? Ask in ${mention(g, 'help')}; helpers will guide you.\n\n` +
+      `📚 **Resources** — free guides, courses and useful links in ${mention(g, 'resources')}.\n\n` +
+      `🤝 **Partner** — find an accountability buddy in ${mention(g, 'partner')}.\n\n` +
+      `⭐ **Levels** — stay active, earn XP and roles. Commands live in ${mention(g, 'cmds')}; try \`/help\`.`;
 
     async function sendWelcome(member) {
       const g = member.guild;
-      const steps = stepsFor(g);
       await member.send({ embeds: [embed('Welcome to Desire',
-        `${SEP}\n\n${steps}\n\n` +
-        `🆘 Need help? Ask in ${mention(g, 'help')} or use \`/report\` in ${mention(g, 'cmds')}\n\n` +
-        `${SEP}\n\n${config.invite ? `Save this link · ${config.invite}` : 'Get a little better every day.'}`,
+        `${SEP}\n\n${guideFor(g)}\n\n${SEP}\n\nGet a little better every day.`,
         { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {}); // DMs may be closed
       const ch = channelOf(g, 'welcome');
       if (ch?.isTextBased()) {
-        const m = await ch.send({ embeds: [embed('Welcome to Desire',
-          config.welcomeText ||
-          `${member}, you are member **#${g.memberCount}**.\n\n${SEP}\n\n${steps}\n\n${SEP}\n\nA small, real community. People here actually know each other.`,
-          { thumbnail: member.user.displayAvatarURL() })] }).catch(() => null);
-        if (m) setTimeout(() => m.delete().catch(() => {}), 30_000);
+        // Server: one simple embed — welcome + intro ask, nothing more.
+        const m = await ch.send({ content: `${member}`,
+          embeds: [embed('Welcome to the server',
+            cleanWelcomeText(config.welcomeText) ||
+            `Welcome ${member}, you are member **#${g.memberCount}**.\n\n` +
+            `👋 Give us your intro in ${mention(g, 'intro')}.`,
+            { thumbnail: member.user.displayAvatarURL() })] }).catch(() => null);
+        if (m) setTimeout(() => m.delete().catch(() => {}), WELCOME_DELETE_MS);
       }
     }
 
     async function sendLeave(member) {
-      const g = member.guild;
+      // DM only — nothing is posted in #chat when someone leaves.
       await member.send({ embeds: [embed('See you again',
         `${SEP}\n\nSad to see you go. The door stays open.\n\n` +
         `🌱 Whenever you are ready to get a little better again, come back.\n\n${SEP}\n\n` +
-        `${config.invite ? `Rejoin · ${config.invite}` : 'The door stays open.'}`,
+        `${config.invite ? `[Click here to join again](${config.invite})` : 'The door stays open.'}`,
         { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {}); // DMs may be closed
-      const ch = channelOf(g, 'welcome');
-      if (ch?.isTextBased()) {
-        const m = await ch.send({ embeds: [embed('See you again',
-          `**${member.user.username}** has left Desire.\n\n${SEP}\n\n` +
-          `🌱 The door stays open. Whenever you are ready, come back and keep going.\n\n` +
-          `👥 **${g.memberCount}** members remain.\n\n${SEP}\n\nA small, real community. People here actually know each other.`,
-          { thumbnail: member.user.displayAvatarURL() })] }).catch(() => null);
-        if (m) setTimeout(() => m.delete().catch(() => {}), 30_000);
-      }
     }
 
     sendWelcomeFn = sendWelcome;
@@ -99,6 +97,8 @@ export default {
       `» simulated for ${target.user.tag} by ${interaction.user.tag}`, 'bot');
     return interaction.editReply({ embeds: [embed('Desire',
       `${isWelcome ? 'Welcome' : 'Leave'} test sent for ${target}. ` +
-      'The channel embed deletes itself in 30 seconds.')] });
+      (isWelcome
+        ? 'The channel embed deletes itself in 30 minutes.'
+        : 'The leave embed goes to DM only.'))] });
   },
 };
