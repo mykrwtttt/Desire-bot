@@ -25,8 +25,8 @@ export const COMMANDS = [
     { name: 'seconds', description: 'Seconds (0-21600)', type: 4, required: true, min_value: 0, max_value: 21600 }] },
   { name: 'lock', description: 'Mod only: lock this channel' },
   { name: 'unlock', description: 'Mod only: unlock this channel' },
-  { name: 'play', description: 'Play music (song name or link, in lounge)', options: [
-    { name: 'query', description: 'Song name (pick a suggestion) or link', type: 3, required: true, autocomplete: true }] },
+  { name: 'play', description: 'Play music from YouTube (song name or link, in lounge)', options: [
+    { name: 'query', description: 'Song name (pick a suggestion) or YouTube link', type: 3, required: true, autocomplete: true }] },
   { name: 'skip', description: 'Skip the current song' },
   { name: 'stop', description: 'Stop music and clear the queue' },
   { name: 'queue', description: 'Show the music queue' },
@@ -49,7 +49,7 @@ export const COMMANDS = [
     sub('show', 'Show your current buddy'),
     sub('remove', 'Remove your buddy pairing')] },
   { name: 'report', description: 'Open a private ticket / report', options: [{ name: 'reason', description: 'What is it about?', type: 3, required: false, max_length: 500 }] },
-  { name: 'streak', description: 'Progress streak (post in #progress daily)', options: [
+  { name: 'streak', description: 'Activity streak (#progress, #help, #resources, #partner)', options: [
     sub('show', 'Your streak', [{ name: 'user', description: 'Whose streak', type: 6, required: false }]),
     sub('leaderboard', 'Top streaks')] },
   { name: 'supporter', description: 'Show your supporter progress (help 50 + resources 3)' },
