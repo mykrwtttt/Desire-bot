@@ -1,6 +1,7 @@
 import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { findOwnEmbed } from '../lib/stateless.js';
 import { RULES_BANNER_B64 } from '../lib/rulesBanner.js';
+import { RULES_BUTTONS, serverMapText, guideText } from '../lib/rulesGuide.js';
 
 // Rules embed: the bot itself posts + pins it in #rules on boot if missing.
 // Idempotent: tracked message id in data, else history/pin scan for own
@@ -36,16 +37,17 @@ async function ensureRules(guild, ctx) {
   if (!ch?.isTextBased()) return;
   const db = ctx.getDb(); db.rules ??= {};
   // No author line (server name). Banner image at BOTTOM of embed,
-  // server map / guide link buttons below. Same tracked message is
-  // edited in place on every boot — never delete + repost, so text,
-  // banner and buttons stay changeable without reposting.
-  const chUrl = (key) => `https://discord.com/channels/${guild.id}/${ctx.channelId(guild, key)}`;
+  // server map / guide buttons below — real interaction buttons that
+  // open an ephemeral map/guide embed (link buttons to #news/#intro
+  // showed nothing useful). Same tracked message is edited in place
+  // on every boot — never delete + repost, so text, banner and
+  // buttons stay changeable without reposting.
   const payload = {
     embeds: [ctx.embed(RULES_TITLE, rulesText(ctx.SEP),
       { author: false, image: 'attachment://rules-banner.jpg' })],
     components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setLabel('server map').setStyle(ButtonStyle.Link).setURL(chUrl('news')),
-      new ButtonBuilder().setLabel('guide').setStyle(ButtonStyle.Link).setURL(chUrl('intro')))],
+      new ButtonBuilder().setCustomId(RULES_BUTTONS.map).setLabel('server map').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(RULES_BUTTONS.guide).setLabel('guide').setStyle(ButtonStyle.Secondary))],
     files: [{ attachment: Buffer.from(RULES_BANNER_B64, 'base64'), name: 'rules-banner.jpg' }],
   };
   // Server is source of truth (stateless boot): scan pins + history
@@ -92,5 +94,21 @@ export default {
     });
     ctx.client.on(Events.GuildCreate, (g) =>
       setTimeout(() => ensureRules(g, ctx).catch(() => {}), 12_000));
+  },
+  async onButton(interaction, ctx) {
+    if (interaction.customId !== RULES_BUTTONS.map &&
+        interaction.customId !== RULES_BUTTONS.guide) return false;
+    const guild = interaction.guild;
+    const mention = (key) => {
+      const ch = guild ? ctx.channelOf(guild, key) : null;
+      return ch ? `<#${ch.id}>` : `#${key}`;
+    };
+    const isMap = interaction.customId === RULES_BUTTONS.map;
+    await interaction.reply({
+      ephemeral: true,
+      embeds: [ctx.embed(isMap ? 'Server map' : 'Guide',
+        isMap ? serverMapText(mention, ctx.SEP) : guideText(mention, ctx.SEP))],
+    });
+    return true;
   },
 };
