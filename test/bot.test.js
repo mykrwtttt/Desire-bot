@@ -546,3 +546,20 @@ test('corrupt yt-dlp guard: magic, sha sums, command pick',()=>{
   assert.equal(pickYtdlpCommand({}).kind,'path');
   assert.equal(pickYtdlpCommand({configPath:'/usr/bin/yt-dlp'}).cmd,'/usr/bin/yt-dlp');
 });
+
+import {needsTranslation,buildTranslatedContent,translateToEnglish} from '../src/lib/translate.js';
+test('auto-translate: english ignored, hinglish/other translated',async()=>{
+  assert.equal(needsTranslation('hello guys how are you today'),false);
+  assert.equal(needsTranslation('good morning everyone, lets study'),false);
+  assert.equal(needsTranslation('https://example.com <@123> 😂'),false);
+  assert.equal(needsTranslation('bhai aaj padhai nahi ho rahi hai'),true);
+  assert.equal(needsTranslation('mera goal hai kal se daily padhna'),true);
+  assert.equal(needsTranslation('आज मैं बहुत थका हुआ हूँ'),true);
+  assert.equal(needsTranslation('我今天很累 hello'),true);
+  assert.equal(needsTranslation('hola amigos cómo estás'),true);
+  assert.match(buildTranslatedContent('bhai kya haal hai','bro how are you'),/bhai kya haal hai[\s\S]*English[\s\S]*> bro how are you/);
+  const fake=async()=>[[['bro how are you','bhai kya haal hai']]];
+  assert.equal(await translateToEnglish('bhai kya haal hai',fake),'bro how are you');
+  const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
+  assert.match(idx,/translate/);
+});
