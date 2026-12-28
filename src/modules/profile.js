@@ -109,8 +109,8 @@ export default {
     const best = effectiveBest(raw, today);
     await reply(`${target.username} · streak`,
       count
-        ? `${ctx.SEP}\n\n**Day ${count}** ${raw.lastDate === today ? '(done for today)' : '(post in #progress today)'}\n\n» Best streak: **${best} days**\n\n${ctx.SEP}`
-        : `${ctx.SEP}\n\nYour streak has not started yet.\n\nPost today's win in #progress — that makes **Day 1**.\n\n${ctx.SEP}`,
+        ? `${ctx.SEP}\n\n**Day ${count}** ${raw.lastDate === today ? '(done for today)' : '(post a photo in #progress today)'}\n\n» Best streak: **${best} days**\n\n${ctx.SEP}`
+        : `${ctx.SEP}\n\nYour streak has not started yet.\n\nPost today's progress photo in #progress — that makes **Day 1**.\n\n${ctx.SEP}`,
       { components: ctx.buttons ? ctx.buttons([
           actionButton(UI_BUTTONS.profile(target.id), 'Profile'),
           actionButton(UI_BUTTONS.leaderboard, 'Leaderboard'),

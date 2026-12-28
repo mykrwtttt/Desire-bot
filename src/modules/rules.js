@@ -14,6 +14,7 @@ export const rulesText = (SEP) =>
   `**Chat:**\n\n` +
   `Respect everyone. No hate, no mocking someone who is trying.\n` +
   `No spam, no self-promo, no NSFW.\n` +
+  `No links anywhere except #promotion — every other channel removes them.\n` +
   `Keep it clean. No drama, no fighting in chat.\n` +
   `Be honest. Fake progress helps no one.\n` +
   `Help when you can. Everyone here is fixing something.\n` +

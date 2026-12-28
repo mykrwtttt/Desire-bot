@@ -51,7 +51,7 @@ export const COMMANDS = [
     sub('looking', 'Get the looking-for-partner role'),
     sub('found', 'Partner found / no longer looking: role off, partner posts closed')] },
   { name: 'report', description: 'Open a private ticket / report', options: [{ name: 'reason', description: 'What is it about?', type: 3, required: false, max_length: 500 }] },
-  { name: 'streak', description: 'Progress streak (#progress only)', options: [
+  { name: 'streak', description: 'Progress streak (photo in #progress only)', options: [
     sub('show', 'Your streak', [{ name: 'user', description: 'Whose streak', type: 6, required: false }]),
     sub('leaderboard', 'Top streaks')] },
   { name: 'supporter', description: 'Show your supporter progress (help 50 + resources 3)' },

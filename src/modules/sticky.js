@@ -75,21 +75,21 @@ export default {
         `👋 **Your name** — what should we call you?\n\n` +
         `🎯 **Your goal** — study, fitness, habits, anything\n\n` +
         `🧩 **Current problem** — where are you stuck right now?\n\n${SEP}\n\n` +
-        `Intros only here. hi/hello and discussion → #chat.\n` +
+        `Intros only here. hi/hello and discussion → #chat. No links — links only in #promotion.\n` +
         `Small mistakes are fine. Repeated rule-breaking will get action.\n\n${SEP}`)] };
     if (key === 'promotion')
       return { allowedMentions: { parse: [] }, embeds: [embed(TITLES.promotion,
         `${SEP}\n\nShare your server, social or project link here.\n\n${SEP}\n\n` +
-        `📣 **Links belong here only** — invite and promotion links in other channels are removed.\n\n` +
+        `📣 **Links belong here only** — links in every other channel are removed.\n\n` +
         `🕐 **One post every 24 hours** — edit your post if something changes.\n\n` +
         `🤝 **One post per project** — no repeat spam, scams, NSFW or fake giveaways.\n\n` +
         `🔕 **No mass mentions** — do not ping everyone, here or roles.\n\n${SEP}\n\n` +
         `Staff may remove posts that break these rules.`)] };
     if (key === 'progress')
       return { allowedMentions: { parse: [] }, embeds: [embed(TITLES.progress, cleanProgressText(config.stickyProgressText) ||
-        `${SEP}\n\nPost your win here, however small.\n\n${SEP}\n\n` +
-        `📸 **Progress pics** — setup, food, workout, study desk\n\n` +
-        `✅ **Daily wins** — goal done, streak kept, task finished\n\n` +
+        `${SEP}\n\nPost your progress photo here, however small.\n\n${SEP}\n\n` +
+        `📸 **Only photos count** — a photo keeps your streak, text messages do not\n\n` +
+        `✅ **Daily wins** — setup, food, workout, study desk, goal done\n\n` +
         `🤝 **Support others** — react and reply, small wins count too\n\n${SEP}\n\n` +
         `${PROGRESS_STICKY_LAST_LINE}`)] };
     return null;

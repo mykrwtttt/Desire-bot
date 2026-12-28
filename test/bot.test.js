@@ -629,7 +629,7 @@ test('streak epoch: launch day cannot be Day 2',()=>{
 });
 
 test('automod: own invite allowed, others blocked; app commands usable in chat',()=>{
-  assert.deepEqual(checkContent('join us discord.gg/ZUUQAH487w','ZUUQAH487w'),[]);
+  assert.ok(checkContent('join us discord.gg/ZUUQAH487w','ZUUQAH487w').length); // own invite also blocked outside promotion
   assert.ok(checkContent('join discord.gg/abc123','ZUUQAH487w').length);
   const chat=STRUCTURE.flatMap(g=>g.channels).find(c=>c.name==='chat');
   const progress=STRUCTURE.flatMap(g=>g.channels).find(c=>c.name==='progress');
@@ -1294,7 +1294,7 @@ test('advice forum + promotion replace daily, link rules, 24h cooldown',()=>{
   assert.equal(advice.type,'forum');
   assert.deepEqual(advice.tags,['study','fitness','habits','life','second opinion']);
   assert.match(advice.guidelines,/second opinions/);
-  assert.match(advice.guidelines,/No self-promotion links/);
+  assert.match(advice.guidelines,/No links here/);
   assert.match(advice.guidelines,/medical, legal or emergency/);
   assert.equal(advice.perms.send,true); assert.equal(advice.perms.threads,true);
   assert.equal(promotion.type,'text'); assert.equal(promotion.slowmode,30);
@@ -1318,14 +1318,13 @@ test('advice forum + promotion replace daily, link rules, 24h cooldown',()=>{
   const sticky=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
   assert.match(sticky,/One post every 24 hours/);
   assert.match(sticky,/'promotion'/);
-  // Link policy: invite/self-promo only promotion; resource links preserved.
+  // Strict link policy: ANY link only in #promotion.
   assert.ok(checkContent('join discord.gg/abc123','',{channelKey:'chat'}).length);
   assert.deepEqual(checkContent('join discord.gg/abc123','',{channelKey:'promotion'}),[]);
-  assert.deepEqual(checkContent('free course https://example.com/course','',{channelKey:'resources'}),[]);
-  assert.deepEqual(checkContent('this helped me https://example.com/guide','',{channelKey:'advice'}),[]);
-  assert.ok(checkContent('check out my channel https://youtube.com/@me','',{channelKey:'advice'}).length);
+  assert.ok(checkContent('free course https://example.com/course','',{channelKey:'resources'}).length);
+  assert.ok(checkContent('this helped me https://example.com/guide','',{channelKey:'advice'}).length);
   assert.ok(checkContent('free nitro giveaway https://example.com','',{channelKey:'promotion'}).length);
-  assert.deepEqual(checkContent('join https://discord.gg/ZUUQAH487w','ZUUQAH487w',{channelKey:'chat'}),[]);
+  assert.ok(checkContent('join https://discord.gg/ZUUQAH487w','ZUUQAH487w',{channelKey:'chat'}).length);
   // 24h cooldown: first allowed, rapid second blocked, expiry allowed.
   const db={}, now=1_800_000_000_000;
   assert.equal(promotionCheck(db,'u1',now).allowed,true);
@@ -1397,4 +1396,63 @@ test('colored console logger: clean, secret-safe, plain fallback',()=>{
     const src=readFileSync(new URL('../'+f,import.meta.url),'utf8');
     assert.doesNotMatch(src,/console\.(log|warn|error)/,f);
   }
+});
+
+
+import {hasLink} from '../src/lib/automod.js';
+import {hasProgressPhoto,isProgressPhoto} from '../src/lib/streak.js';
+test('strict links: every channel except promotion, photo-only streak',()=>{
+  const linkSamples=[
+    'see https://example.com/course','see http://example.com','www.example.com/x',
+    'join discord.gg/abc123','join discord dot gg/abc123',
+    '[click here](https://example.com)','<https://example.com>',
+    'youtube.com/@me','bit.ly/abc123','example.com','hxxps://example.com',
+    'example dot com','check instagram.com/desire',
+  ];
+  for(const ch of ['chat','resources','help','advice','progress','intro','partner','cmds','bump','rules','news','lvl',''])
+    for(const sample of linkSamples)
+      assert.ok(checkContent(sample,'ZUUQAH487w',{channelKey:ch})
+        .includes('link outside #promotion'),`${ch}: ${sample}`);
+  for(const sample of linkSamples)
+    assert.deepEqual(checkContent(sample,'',{channelKey:'promotion'}),[],sample);
+  // Plain text, mentions, channel links, file names, decimals stay.
+  for(const ok of ['hello bhai, aaj padhai hui','<@123456> <#1586045687546646541> dekho',
+    'photo.jpg bhej diya','version 1.2 hai','notes.txt padh liya','Day 1 done'])
+    assert.deepEqual(checkContent(ok,'',{channelKey:'chat'}),[],ok);
+  assert.equal(hasLink('https://example.com'),true);
+  assert.equal(hasLink('koi link ni hai'),false);
+  // Wiring: edit check, staff exempt, notice, mod-log once.
+  const auto=readFileSync(new URL('../src/modules/automod.js',import.meta.url),'utf8');
+  assert.match(auto,/MessageUpdate/);
+  assert.match(auto,/link outside #promotion/);
+  assert.match(auto,/Links are allowed only in #promotion/);
+  assert.match(auto,/isStaff\(msg\.member\)/);
+  // No contradictory wording left.
+  for(const f of ['src/lib/structure.js','src/lib/rulesGuide.js','src/lib/help.js','src/modules/sticky.js','src/modules/welcome.js','src/modules/rules.js']){
+    const src=readFileSync(new URL('../'+f,import.meta.url),'utf8');
+    assert.doesNotMatch(src,/useful links|educational\/context|self-promotion links/,f);
+    assert.match(src,/only in (?:#promotion|\$\{mention)|except #promotion|Links belong here only/,f);
+  }
+  // Photo-only streak matrix.
+  const att=(name,contentType,size=100)=>({name,contentType,size});
+  assert.equal(isProgressPhoto(att('a.png','image/png')),true);
+  assert.equal(isProgressPhoto(att('a.jpg','image/jpeg')),true);
+  assert.equal(isProgressPhoto(att('a.webp','image/webp')),true);
+  assert.equal(isProgressPhoto(att('a.gif','image/gif')),true);
+  assert.equal(isProgressPhoto(att('a.mp4','video/mp4')),false);
+  assert.equal(isProgressPhoto(att('a.pdf','application/pdf')),false);
+  assert.equal(isProgressPhoto(att('a.png','')),true); // extension fallback
+  assert.equal(hasProgressPhoto({attachments:new Map([['1',att('a.mp4','video/mp4')]])}),false);
+  assert.equal(hasProgressPhoto({attachments:new Map([['1',att('a.jpg','image/jpeg')]])}),true);
+  assert.equal(hasProgressPhoto({content:'Day 1 done',attachments:new Map()}),false);
+  const streakSrc=readFileSync(new URL('../src/modules/streak.js',import.meta.url),'utf8');
+  assert.match(streakSrc,/hasProgressPhoto\(msg\)/);
+  assert.match(streakSrc,/Only a photo counts for the streak/);
+  assert.doesNotMatch(streakSrc,/isMeaningful/);
+  const catchSrc=readFileSync(new URL('../src/modules/catchup.js',import.meta.url),'utf8');
+  assert.match(catchSrc,/hasProgressPhoto\(m\)/);
+  assert.match(catchSrc,/streakPhotoOnlyMigrated/);
+  const stickySrc=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
+  assert.match(stickySrc,/Only photos count/);
+  assert.match(stickySrc,/Check \/streak to show your streak and \/leaderboard to see the leaderboard\./);
 });

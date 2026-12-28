@@ -1,4 +1,5 @@
-// Progress streak: consecutive IST days posting in #progress. Unlimited —
+// Progress streak: consecutive IST days posting a PHOTO in #progress.
+// Text-only messages never count. Unlimited —
 // Day 1, 2, 3, 4, 5... unlimited. Missed day = reset
 // to Day 1 with a kind message, best streak remembered.
 //
@@ -57,8 +58,26 @@ export function nextProgressStreak(rec = {}, today) {
   return { count, lastDate: today, best: Math.max(prevBest, count),
     alreadyToday: false, reset: diff !== null && diff > 1 && prevCount > 0 };
 }
+// Photo-only streak: an image attachment (png/jpg/jpeg/webp/gif/avif).
+// Video, audio, files, stickers, embeds and image links do not count.
+const PHOTO_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg',
+  'image/webp', 'image/gif', 'image/avif']);
+const PHOTO_EXT = /\.(?:png|jpe?g|webp|gif|avif)$/i;
+export function isProgressPhoto(att) {
+  if (!att) return false;
+  const type = String(att.contentType || '').toLowerCase().split(';')[0].trim();
+  if (type) return PHOTO_TYPES.has(type);
+  return PHOTO_EXT.test(String(att.name || att.url || '').split(/[?#]/)[0]);
+}
+export function hasProgressPhoto(msgOrAttachments) {
+  const atts = msgOrAttachments?.attachments ?? msgOrAttachments;
+  if (!atts) return false;
+  const list = typeof atts.values === 'function' ? [...atts.values()]
+    : Array.isArray(atts) ? atts : [];
+  return list.some(isProgressPhoto);
+}
 export const streakFlame = (n) => n >= 30 ? '🔥🔥🔥' : n >= 7 ? '🔥🔥' : '🔥';
-// Streak confirmation is shown only in #progress. The first progress post
+// Streak confirmation is shown only in #progress. The first progress photo
 // of the day confirms the streak. Only #progress counts. One
 // repeat progress post the same day gets the already-counted note; further
 // posts stay silent so the channel does not fill with bot replies.
@@ -78,11 +97,11 @@ export function markStreakNotice(rec, today, kind) {
 }
 export function streakNoticeText(kind, r, author) {
   if (kind === 'already')
-    return `Already counted for today\n\nYour streak is on **Day ${r.count}**. Post tomorrow and it becomes **Day ${r.count + 1}**.\n\n» Best streak: **${r.best} days**`;
+    return `Already counted for today\n\nYour streak is on **Day ${r.count}**. Post a photo tomorrow and it becomes **Day ${r.count + 1}**.\n\n» Best streak: **${r.best} days**`;
   if (r.reset)
-    return `Your streak has started again\n\nStarting again from **Day 1** — post tomorrow to reach Day 2.\n\n» Best streak: **${r.best} days**`;
+    return `Your streak has started again\n\nStarting again from **Day 1** — post a photo tomorrow to reach Day 2.\n\n» Best streak: **${r.best} days**`;
   if (r.count === 1)
-    return `Your streak has started — **Day 1**\n\nPost your progress again tomorrow — that makes **Day 2**.\n\n» Best streak: **${r.best} days**`;
+    return `Your streak has started — **Day 1**\n\nPost a progress photo again tomorrow — that makes **Day 2**.\n\n» Best streak: **${r.best} days**`;
   return `Your streak has started for today — **Day ${r.count}** ${streakFlame(r.count)}\n\nCome back tomorrow — Day ${r.count + 1} is waiting for you.\n\n» Best streak: **${r.best} days**`;
 }
 export function effectiveStreak(s = {}, today) {
