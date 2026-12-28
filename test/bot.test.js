@@ -255,7 +255,7 @@ test('presence streaming custom status',()=>{
 
 test('app description bio',()=>{assert.match(APP_DESCRIPTION,/^Serving at Desire/);assert.match(APP_DESCRIPTION,/discord\.gg\/ZUUQAH487w$/);});
 
-import {attemptPlan,YT_FORMATS,SELF_TEST_URL} from '../src/lib/ytdlp.js';
+import {attemptPlan,nextAttemptIndex,jsRuntimeArg,YT_FORMATS,SELF_TEST_URL} from '../src/lib/ytdlp.js';
 import {findOwnEmbed,ticketOwnerFromChannel,isTicketChannel,mergeSupporterCounts} from '../src/lib/stateless.js';
 test('music attempt plan clients x formats',()=>{
   const plan=attemptPlan();
@@ -264,6 +264,17 @@ test('music attempt plan clients x formats',()=>{
   assert.deepEqual(plan.at(-1),{client:'web_embedded',format:'worstaudio/worst'});
   assert.ok(YT_FORMATS.includes('best'));
   assert.match(SELF_TEST_URL,/youtube\.com\/watch\?v=/);
+  // bot-check skips remaining formats on that client; format errors rotate
+  assert.equal(nextAttemptIndex(plan,0,"Sign in to confirm you're not a bot"),3);
+  assert.equal(nextAttemptIndex(plan,0,'Requested format is not available'),1);
+  assert.equal(nextAttemptIndex(plan,plan.length-1,'HTTP Error 403: Forbidden'),plan.length);
+  // bundled Deno is the JS runtime (Node 20 < yt-dlp's Node 22 floor)
+  assert.equal(jsRuntimeArg({denoPath:'/x/bin/deno',nodePath:'/usr/bin/node'}),'deno:/x/bin/deno');
+  assert.equal(jsRuntimeArg({nodePath:'/usr/bin/node'}),'node:/usr/bin/node');
+  assert.ok(ytArgs('mweb',{jsRuntime:'deno:/x/bin/deno'}).join(' ').includes('--js-runtimes deno:/x/bin/deno'));
+  const fetchScript=readFileSync(new URL('../scripts/fetch-ytdlp.mjs',import.meta.url),'utf8');
+  assert.match(fetchScript,/deno-\$\{arch\}-unknown-linux-gnu\.zip/);
+  assert.match(fetchScript,/sha256sum/);
 });
 test('stateless rediscovery helpers',()=>{
   const msgs=[{author:{id:'b1'},embeds:[{title:'Rules'}]},{author:{id:'x'},embeds:[{title:'Rules'}]}];
@@ -557,9 +568,27 @@ test('auto-translate: english ignored, hinglish/other translated',async()=>{
   assert.equal(needsTranslation('आज मैं बहुत थका हुआ हूँ'),true);
   assert.equal(needsTranslation('我今天很累 hello'),true);
   assert.equal(needsTranslation('hola amigos cómo estás'),true);
+  // regression: clipped Hinglish with no classic marker words was skipped
+  assert.equal(needsTranslation('aaj padhai ni hui kal pakka karunga'),true);
+  assert.equal(needsTranslation('aajjj padhai ni huiii kal pakkaaa karungaaa'),true);
+  assert.equal(needsTranslation('hnnn kal kr lunga'),true);
+  assert.equal(needsTranslation('subah uthke padhna hai'),true);
+  // pure English stays ignored, incl. words that look like collapsed Hinglish
+  assert.equal(needsTranslation('come to me please'),false);
+  assert.equal(needsTranslation('lets grind today no excuses'),false);
+  assert.equal(needsTranslation('main goal is to study today'),false);
+  assert.equal(needsTranslation('mere words are not enough'),false);
   assert.match(buildTranslatedContent('bhai kya haal hai','bro how are you'),/bhai kya haal hai[\s\S]*English[\s\S]*> bro how are you/);
   const fake=async()=>[[['bro how are you','bhai kya haal hai']]];
   assert.equal(await translateToEnglish('bhai kya haal hai',fake),'bro how are you');
+  // Hinglish forces sl=hi; an unchanged echo is not accepted as a translation
+  const urls=[]; let calls=0;
+  const echoThenReal=async(url)=>{urls.push(url); calls++;
+    return calls===1 ? [[['aaj padhai ni hui kal pakka karunga','x']]]
+                     : [[['I did not study today, I will definitely do it tomorrow','x']]];};
+  assert.equal(await translateToEnglish('aaj padhai ni hui kal pakka karunga',echoThenReal),
+    'I did not study today, I will definitely do it tomorrow');
+  assert.match(urls[0],/sl=hi/);
   const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
   assert.match(idx,/translate/);
 });
