@@ -1,4 +1,4 @@
-import { EmbedBuilder, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import { EmbedBuilder, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } from 'discord.js';
 import { SEP, EMBED_COLOR, AUTHOR, cleanTitle, polishedBody, channelButton, buttonRow } from '../lib/ui.js';
 import { AutomodDeleteGuard } from '../lib/logs.js';
 import { Cooldowns, NO_MENTIONS, canUseCommand, accessFor, cooldownKey } from '../lib/access.js';
@@ -13,8 +13,10 @@ export const embed = (title, description, opts = {}) => {
   if (opts.author !== false)
     e.setAuthor({ name: opts.author || AUTHOR, iconURL: opts.authorIcon || undefined });
   // Footer only when useful, never the bot name (author already says it).
-  if (opts.footer && opts.footer !== true && !/desire/i.test(opts.footer))
-    e.setFooter({ text: cleanTitle(opts.footer) });
+  // One exception: paginated help's "Page X of Y • Desire".
+  if (opts.footer && opts.footer !== true &&
+      (!/desire/i.test(opts.footer) || /^Page \d+ of \d+ • Desire$/.test(opts.footer)))
+    e.setFooter({ text: /^Page \d+ of \d+ • Desire$/.test(opts.footer) ? opts.footer : cleanTitle(opts.footer) });
   if (title) e.setTitle(cleanTitle(title));
   if (opts.thumbnail) e.setThumbnail(opts.thumbnail);
   if (opts.image) e.setImage(opts.image);
@@ -57,7 +59,13 @@ export function makeContext(client, config, store, extra = {}) {
     .map(row => buttonRow(row))
     .filter(row => row.length)
     .map(row => new ActionRowBuilder().addComponents(row.map(spec =>
-      spec.kind === 'link'
+      spec.kind === 'select'
+        ? new StringSelectMenuBuilder().setCustomId(spec.customId)
+            .setPlaceholder(spec.placeholder || 'Choose')
+            .addOptions((spec.options || []).slice(0, 25).map(o => ({
+              label: o.label, value: o.value,
+              description: o.description || undefined, default: !!o.default })))
+        : spec.kind === 'link'
         ? new ButtonBuilder().setLabel(spec.label).setStyle(ButtonStyle.Link).setURL(spec.url)
         : new ButtonBuilder().setCustomId(spec.customId).setLabel(spec.label)
             .setStyle(ButtonStyle[spec.style] || ButtonStyle.Secondary)

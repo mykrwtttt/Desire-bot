@@ -54,8 +54,11 @@ export const UI_BUTTONS = {
   leaderboard: 'ui:leaderboard',
   profile: (userId) => `ui:profile:${userId}`,
 };
-export const actionButton = (customId, label, style = 'Secondary') =>
-  ({ kind: 'action', customId, label, style });
+export const actionButton = (customId, label, style = 'Secondary', disabled = false) =>
+  ({ kind: 'action', customId, label, style, disabled: !!disabled });
+// Select-menu spec: one menu per row, options capped at Discord's 25.
+export const selectMenu = (customId, placeholder, options) =>
+  ({ kind: 'select', customId, placeholder, options: (options || []).slice(0, 25) });
 export const linkButton = (label, url) =>
   url ? { kind: 'link', label, url } : null;
 // Channel link button from a resolved channel id; null when unknown so
