@@ -1,18 +1,24 @@
 import { Events } from 'discord.js';
+import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js';
 
 // Sticky embeds in #intro, #progress and #bump, reposted (debounced) as
 // the channel moves so they always sit at the bottom. #bump sticky has
 // heart emojis, spacing, blue masked links and NO footer.
-// Listens to bot messages too (DISBOARD bump replies) — index.js onMessage
-// chain skips bots, so this module hooks MessageCreate itself.
+// LOOP GUARD (solitary incident): ignore own messages, webhooks and ALL
+// other bots except DISBOARD's bump reply, plus a per-channel cooldown —
+// two sticky bots can never bounce each other forever.
 export default {
   name: 'sticky',
   register(ctx) {
     this.ctx = ctx;
     this.timers = {};
+    this.lastRefreshAt = {};
     ctx.client.on(Events.MessageCreate, (msg) => {
-      if (!msg.guild || msg.author.id === ctx.client.user?.id) return;
+      if (!msg.guild) return;
       if (!ctx.isEnabled('sticky')) return;
+      if (!stickyShouldRepost(
+        { authorId: msg.author.id, authorBot: msg.author.bot, webhookId: msg.webhookId },
+        ctx.client.user?.id, this.lastRefreshAt[msg.channel.id] || 0)) return;
       if (!this.payloadFor(msg.channel)) return;
       this.schedule(msg.channel);
     });
@@ -38,12 +44,17 @@ export default {
     return null;
   },
   schedule(channel, delay = 3_000) {
+    // Cooldown: never repost more than once per STICKY_MIN_INTERVAL_MS.
+    const wait = Math.max(delay,
+      STICKY_MIN_INTERVAL_MS - (Date.now() - (this.lastRefreshAt?.[channel.id] || 0)));
     clearTimeout(this.timers[channel.id]);
-    this.timers[channel.id] = setTimeout(() => this.refresh(channel), delay);
+    this.timers[channel.id] = setTimeout(() => this.refresh(channel), wait);
   },
   async refresh(channel) {
     const { getDb, save } = this.ctx;
     const payload = this.payloadFor(channel); if (!payload) return;
+    this.lastRefreshAt ??= {};
+    this.lastRefreshAt[channel.id] = Date.now();
     const db = getDb(), oldId = db.sticky[channel.id];
     const msg = await channel.send(payload).catch(() => null);
     if (!msg) return;

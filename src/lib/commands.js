@@ -4,10 +4,45 @@ const sub = (name, description, options) => ({ name, description, type: 1, ...(o
 const choices = (arr) => arr.map(v => ({ name: v, value: v }));
 const CHANNEL_KEYS = ['cmds','logs','lvl','help','resources','intro','progress','daily','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category'];
 const ROLE_KEYS = ['member','updates','supporter','lvl5','lvl10','mod','admin','bump'];
-const FEATURE_KEYS = ['welcome','automod','supporter','levels','sticky','social','tickets','music','daily'];
+const FEATURE_KEYS = ['welcome','automod','supporter','levels','sticky','social','tickets','music','daily','moderation'];
 const VALUE_KEYS = ['automod-delete','invite','owner-id','music-max-queue','music-idle-leave-sec','supporter-help','supporter-learn','daily-xp','xp-cooldown-sec','sticky-intro','sticky-progress','sticky-bump'];
+const userOpt = (required = true) => ({ name: 'user', description: 'User', type: 6, required });
+const reasonOpt = { name: 'reason', description: 'Reason', type: 3, required: false };
 export const COMMANDS = [
   { name: 'ping', description: 'Check Desire bot is alive' },
+  { name: 'help', description: 'Saari commands ki list' },
+  { name: 'commands', description: 'Saari commands ki list' },
+  { name: 'stats', description: 'Bot uptime, memory, CPU load, members' },
+  { name: 'load', description: 'Bot uptime, memory, CPU load, members' },
+  { name: 'purge', description: 'Mod only: messages saaf karo (max 1000)', options: [
+    { name: 'amount', description: 'Kitne messages (1-1000)', type: 4, required: true, min_value: 1, max_value: 1000 },
+    userOpt(false),
+    { name: 'bots', description: 'Sirf bot messages', type: 5, required: false }] },
+  { name: 'ban', description: 'Mod only: user ban karo', options: [
+    userOpt(), reasonOpt,
+    { name: 'delete-days', description: 'Kitne din ke messages delete (0-7)', type: 4, required: false, min_value: 0, max_value: 7 }] },
+  { name: 'kick', description: 'Mod only: user kick karo', options: [userOpt(), reasonOpt] },
+  { name: 'timeout', description: 'Mod only: timeout do (10m, 1h, 7d)', options: [
+    userOpt(),
+    { name: 'duration', description: '10m / 1h / 7d (max 28d)', type: 3, required: true },
+    reasonOpt] },
+  { name: 'untimeout', description: 'Mod only: timeout hatao', options: [userOpt()] },
+  { name: 'warn', description: 'Mod only: warning do', options: [userOpt(), reasonOpt] },
+  { name: 'slowmode', description: 'Mod only: is channel ka slowmode (seconds, 0 = band)', options: [
+    { name: 'seconds', description: 'Seconds (0-21600)', type: 4, required: true, min_value: 0, max_value: 21600 }] },
+  { name: 'lock', description: 'Mod only: channel lock karo' },
+  { name: 'unlock', description: 'Mod only: channel unlock karo' },
+  { name: 'play', description: 'Music chalao (YouTube link ya song naam, lounge me)', options: [
+    { name: 'query', description: 'Song naam ya YouTube/SoundCloud link', type: 3, required: true },
+    { name: 'source', description: 'Search source (default YouTube)', type: 3, required: false,
+      choices: [{ name: 'youtube', value: 'youtube' }, { name: 'soundcloud', value: 'soundcloud' }] }] },
+  { name: 'skip', description: 'Current song skip karo' },
+  { name: 'stop', description: 'Music band, queue clear' },
+  { name: 'queue', description: 'Music queue dekho' },
+  { name: 'pause', description: 'Music pause karo' },
+  { name: 'resume', description: 'Music resume karo' },
+  { name: 'volume', description: 'Music volume (0-150)', options: [
+    { name: 'percent', description: 'Volume percent', type: 4, required: true, min_value: 0, max_value: 150 }] },
   { name: 'level', description: 'Show your level and XP', options: [{ name: 'user', description: 'Whose level to show', type: 6, required: false }] },
   { name: 'daily', description: 'Claim your daily check-in and grow your streak' },
   { name: 'buddy', description: 'Accountability buddy', options: [
@@ -52,5 +87,6 @@ export const COMMANDS = [
     sub('shuffle', 'Shuffle the queue'),
     sub('remove', 'Remove a queued song', [{ name: 'position', description: 'Position in queue (1 = next)', type: 4, required: true, min_value: 1 }]),
     sub('stop', 'Stop music and clear queue'),
+    sub('volume', 'Volume (0-150)', [{ name: 'percent', description: 'Volume percent', type: 4, required: true, min_value: 0, max_value: 150 }]),
     sub('leave', 'Leave voice channel')] },
 ];

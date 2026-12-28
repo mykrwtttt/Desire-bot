@@ -50,10 +50,13 @@ test('supporter help50+learn3',()=>{
   assert.equal(bumpSupporter(rec,'help').justCompleted,false);
 });
 test('commands defined',()=>{
-  assert.deepEqual(COMMANDS.map(c=>c.name),['ping','level','daily','buddy','report','supporter','setup','music']);
+  assert.deepEqual(COMMANDS.map(c=>c.name),
+    ['ping','help','commands','stats','load','purge','ban','kick','timeout','untimeout','warn',
+     'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','volume',
+     'level','daily','buddy','report','supporter','setup','music']);
   const music=COMMANDS.find(c=>c.name==='music');
   assert.deepEqual(music.options.map(o=>o.name),
-    ['play','join','pause','resume','skip','queue','nowplaying','loop','shuffle','remove','stop','leave']);
+    ['play','join','pause','resume','skip','queue','nowplaying','loop','shuffle','remove','stop','volume','leave']);
 });
 test('music queue',()=>{
   const q=new GuildQueue(3), t=n=>({title:n,url:'https://youtu.be/'+n});
@@ -143,4 +146,28 @@ test('structure hardcoded Desire',()=>{
 });
 test('caps allowed automod',()=>{
   assert.deepEqual(checkContent('BHAI AAJ TO PADHAI KARLI FULL JOSH ME HAI SAB'),[]);
+});
+
+import {stickyShouldRepost,parseDuration,formatUptime,purgeBatches,helpText,DISBOARD_BOT_ID} from '../src/lib/moderation.js';
+test('sticky loop guard',()=>{
+  const now=1_000_000;
+  assert.equal(stickyShouldRepost({authorId:'me',authorBot:true},'me',0,now),false); // own
+  assert.equal(stickyShouldRepost({authorId:'otherbot',authorBot:true},'me',0,now),false); // other bot (solitary)
+  assert.equal(stickyShouldRepost({authorId:'x',authorBot:false,webhookId:'w'},'me',0,now),false); // webhook
+  assert.equal(stickyShouldRepost({authorId:DISBOARD_BOT_ID,authorBot:true},'me',0,now),true); // DISBOARD bump reply
+  assert.equal(stickyShouldRepost({authorId:'human',authorBot:false},'me',0,now),true);
+  assert.equal(stickyShouldRepost({authorId:'human',authorBot:false},'me',now-1000,now),false); // cooldown
+  assert.equal(stickyShouldRepost({authorId:DISBOARD_BOT_ID,authorBot:true},'me',now-1000,now),false); // cooldown applies to DISBOARD too
+});
+test('moderation helpers',()=>{
+  assert.equal(parseDuration('10m'),600_000);
+  assert.equal(parseDuration('1h'),3600_000);
+  assert.equal(parseDuration('7d'),604800_000);
+  assert.equal(parseDuration('30'),1800_000);
+  assert.equal(parseDuration('abc'),null);
+  assert.equal(formatUptime(90061),'1d 1h 1m 1s');
+  assert.deepEqual(purgeBatches(250),[100,100,50]);
+  assert.deepEqual(purgeBatches(5000),Array(10).fill(100)); // cap 1000
+  const h=helpText('---');
+  for(const k of ['/purge','/ban','/play','/volume','/stats','!purge']) assert.ok(h.includes(k),k);
 });

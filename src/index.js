@@ -74,8 +74,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
     // Commands only in the /setup cmds channel (tickets exempt, owner
     // /setup exempt taaki galat set ho to fix kar sake).
     const cmdsId = ctx.channelId(interaction.guild, 'cmds');
+    // Moderation/utility act on the current channel, so they run anywhere.
+    const anywhere = ['setup', 'help', 'commands', 'stats', 'load', 'ping',
+      'purge', 'ban', 'kick', 'timeout', 'untimeout', 'warn', 'slowmode', 'lock', 'unlock'];
     if (cmdsId && interaction.channel.id !== cmdsId &&
-        interaction.commandName !== 'setup' &&
+        !anywhere.includes(interaction.commandName) &&
         !interaction.channel.name?.startsWith('ticket-'))
       return interaction.reply({ ephemeral: true, content: 'commands sirf cmds channel me chalte hai' });
     const mod = byCommand.get(interaction.commandName);

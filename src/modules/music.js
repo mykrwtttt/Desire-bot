@@ -28,7 +28,7 @@ function ytdlpBin(config) {
 // Resolve a query/URL to tracks via yt-dlp JSON (search or playlist, capped).
 function resolveTracks(config, parsed, requestedBy) {
   return new Promise((resolve, reject) => {
-    const args = ['--dump-single-json', '--flat-playlist', '--playlist-end', '50',
+    const args = ['--dump-single-json', '--flat-playlist', '--playlist-end', '50', '--retries', '3',
       '--no-warnings', '--quiet', ytdlpTarget(parsed)];
     const proc = spawn(ytdlpBin(config), args);
     let out = '', err = '';
@@ -52,7 +52,7 @@ function getSession(guildId, ctx) {
     s = {
       queue: new GuildQueue(ctx.config.musicMaxQueue),
       player: createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause } }),
-      connection: null, textChannel: null, proc: null,
+      connection: null, textChannel: null, proc: null, volume: 1, resource: null,
       idleTimer: null, emptyTimer: null, stopping: false,
     };
     s.player.on(AudioPlayerStatus.Idle, () => advance(guildId, ctx));
@@ -84,15 +84,17 @@ function playCurrent(guildId, ctx) {
   }
   clearTimeout(s.idleTimer); killProc(s);
   const proc = spawn(ytdlpBin(ctx.config),
-    ['-f', 'bestaudio/best', '-o', '-', '--no-playlist', '--no-warnings', '--quiet', track.url]);
+    ['-f', 'bestaudio/best', '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3', track.url]);
   s.proc = proc;
   let err = '';
   proc.stderr.on('data', d => { err = (err + d).slice(-500); });
   proc.on('error', e => { console.error('yt-dlp spawn failed:', e.message); });
   proc.stdout.on('error', () => {});
   const resource = createAudioResource(proc.stdout, {
-    inputType: StreamType.Arbitrary, metadata: track,
+    inputType: StreamType.Arbitrary, metadata: track, inlineVolume: true,
   });
+  resource.volume?.setVolume(s.volume);
+  s.resource = resource;
   resource.playStream.on('error', e => console.error('music stream error:', e.message, err));
   s.player.play(resource);
   s.textChannel?.send({ embeds: [ctx.embed('now playing',
@@ -142,7 +144,7 @@ async function ensureConnection(interaction, ctx) {
 
 export default {
   name: 'music',
-  commands: ['music'],
+  commands: ['music', 'play', 'skip', 'stop', 'queue', 'pause', 'resume', 'volume'],
   // Leave when the voice channel empties of humans (60s grace).
   async onVoiceState(oldState, newState, ctx) {
     const guildId = (newState.guild || oldState.guild).id;
@@ -153,8 +155,37 @@ export default {
     clearTimeout(s.emptyTimer);
     if (humans === 0) s.emptyTimer = setTimeout(() => destroySession(guildId), 60_000);
   },
+  // Prefix: !play <song/link> · !skip · !stop · !queue · !pause · !resume · !volume 80
+  async onMessage(msg, ctx) {
+    if (!msg.content.startsWith('!')) return true;
+    const [raw, ...rest] = msg.content.slice(1).trim().split(/\s+/);
+    const cmd = (raw || '').toLowerCase();
+    if (!['play', 'skip', 'stop', 'queue', 'pause', 'resume', 'volume'].includes(cmd)) return true;
+    const query = rest.join(' ');
+    let deferred = null;
+    const shim = {
+      commandName: cmd, guild: msg.guild, member: msg.member,
+      channel: msg.channel, user: msg.author,
+      options: {
+        getSubcommand: () => cmd,
+        getString: (n) => n === 'query' ? query : null,
+        getInteger: (n) => n === 'percent' ? Math.max(0, Math.min(150, parseInt(rest[0]) || 100)) : null,
+      },
+      reply: (p) => msg.channel.send(typeof p === 'string' ? { content: p } : p),
+      deferReply: async () => { deferred = await msg.channel.send('dhoondh rha hu…').catch(() => null); },
+      editReply: async (p) => {
+        const payload = typeof p === 'string' ? { content: p } : p;
+        if (deferred) return deferred.edit(payload).catch(() => msg.channel.send(payload));
+        return msg.channel.send(payload);
+      },
+    };
+    try { await this.onCommand(shim, ctx); }
+    catch (e) { console.error('music prefix:', e.message); }
+    return false;
+  },
   async onCommand(interaction, ctx) {
-    const sub = interaction.options.getSubcommand();
+    const sub = interaction.commandName === 'music'
+      ? interaction.options.getSubcommand() : interaction.commandName;
     const guildId = interaction.guild.id;
     const s = getSession(guildId, ctx);
     const reply = (content) => interaction.reply({ ephemeral: true, content });
@@ -211,6 +242,12 @@ export default {
     if (sub === 'stop' || sub === 'leave') {
       destroySession(guildId);
       return reply(sub === 'stop' ? 'music band, queue clear' : 'voice se nikal gaya');
+    }
+    if (sub === 'volume') {
+      const percent = interaction.options.getInteger('percent', true);
+      s.volume = percent / 100;
+      s.resource?.volume?.setVolume(s.volume);
+      return reply(`volume: ${percent}%`);
     }
     if (sub === 'loop') {
       const mode = interaction.options.getString('mode', true);
