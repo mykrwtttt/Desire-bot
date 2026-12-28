@@ -11,6 +11,8 @@ export function parseQuery(input) {
       return { kind: 'unsupported', source: 'soundcloud', target: q };
     if (/(soundcloud\.com|snd\.sc)/i.test(q))
       return { kind: 'url', source: 'soundcloud', target: q };
+    if (/(audius\.co|bandcamp\.com|mixcloud\.com)/i.test(q))
+      return { kind: 'url', source: 'soundcloud', target: q };
     return { kind: 'unsupported', source: 'soundcloud', target: q };
   }
   if (/^(yt|youtube)\s*:/i.test(q)) return { kind: 'unsupported', source: 'soundcloud', target: q };
@@ -38,7 +40,9 @@ export function trackFromEntry(entry, requestedBy) {
   const url = entry.webpage_url || entry.original_url ||
     (entry.url && /^https?:/.test(entry.url) ? entry.url : null);
   if (!url) return null;
-  const source = /(soundcloud\.com|snd\.sc)/i.test(url) ? 'soundcloud' : null;
+  const source = /(soundcloud\.com|snd\.sc)/i.test(url) ? 'soundcloud'
+    : /audius\.co/i.test(url) ? 'audius' : /bandcamp\.com/i.test(url) ? 'bandcamp'
+    : /mixcloud\.com/i.test(url) ? 'mixcloud' : null;
   if (!source) return null;
   return {
     title: (entry.title || 'unknown track').slice(0, 200),
@@ -63,12 +67,37 @@ export function autocompleteChoices(tracks) {
     if (!t?.title || seen.has(t.url)) continue;
     seen.add(t.url);
     const mins = t.duration ? ` · ${Math.floor(t.duration / 60)}:${String(Math.floor(t.duration % 60)).padStart(2, '0')}` : '';
-    const tag = 'SoundCloud';
+    const tag = { soundcloud: 'SoundCloud', audius: 'Audius', bandcamp: 'Bandcamp', mixcloud: 'Mixcloud' }[t.source] || 'SoundCloud';
     let name = `${t.title}${mins} · ${tag}`;
     if (name.length > 100) name = name.slice(0, 97) + '…';
     const value = t.url.length <= 100 ? t.url : `sc:${t.title}`.slice(0, 100);
     out.push({ name, value });
     if (out.length >= 10) break;
+  }
+  return out;
+}
+
+// Audius public API track -> queue track. Free/legal catalog that widens
+// search beyond SoundCloud; stream endpoint needs no key.
+export function audiusTrack(t, requestedBy) {
+  if (!t?.id || !t?.title) return null;
+  const artist = t.user?.name || t.user?.handle || '';
+  return {
+    title: (artist ? `${t.title} · ${artist}` : t.title).slice(0, 200),
+    url: `https://audius.co/tracks/${t.id}`,
+    streamUrl: `https://api.audius.co/v1/tracks/${t.id}/stream?app_name=Desire`,
+    duration: t.duration || 0, source: 'audius',
+    thumbnail: t.artwork?.['480x480'] || t.artwork?.['150x150'] || null,
+    requestedBy,
+  };
+}
+export function mergeTracks(primary, extra, max = 15) {
+  const seen = new Set(); const out = [];
+  for (const t of [...(primary || []), ...(extra || [])]) {
+    const k = (t.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!t?.url || seen.has(t.url) || seen.has(k)) continue;
+    seen.add(t.url); seen.add(k); out.push(t);
+    if (out.length >= max) break;
   }
   return out;
 }

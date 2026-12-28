@@ -7,14 +7,15 @@ import {
   getVoiceConnection,
 } from '@discordjs/voice';
 import { GuildQueue, formatDuration } from '../lib/queue.js';
-import { parseQuery, ytdlpTarget, tracksFromInfo, searchVariants, autocompleteChoices } from '../lib/musicQuery.js';
+import { parseQuery, ytdlpTarget, tracksFromInfo, searchVariants, autocompleteChoices, audiusTrack, mergeTracks } from '../lib/musicQuery.js';
+import { Readable } from 'node:stream';
 import { musicFailText } from '../lib/ytdlp.js';
 import { ytdlpCommand, pipEnv } from '../lib/ytdlpBin.js';
 import { progressBar } from '../lib/ui.js';
 
-// Music is SoundCloud only (YouTube removed): song-name search +
-// autocomplete use SoundCloud's full public catalog (scsearch), and
-// SoundCloud links/sets play directly. yt-dlp is only the extractor
+// Music sources (YouTube removed): SoundCloud full public catalog +
+// Audius public API merged for search/autocomplete (broader library),
+// SoundCloud/Audius/Bandcamp/Mixcloud links play directly. yt-dlp extractor
 // engine. One queue per guild; focus stays silent.
 // Verified resolver: standalone (smoke-checked) > pip module >
 // bundled zipapp. A corrupt standalone is quarantined, never retried.
@@ -25,7 +26,21 @@ const ytdlpSpawn = (config, args) => {
 };
 // Resolve a query/URL to tracks via yt-dlp JSON (search or playlist, capped).
 async function resolveTracks(config, parsed, requestedBy) {
-  return resolveSoundCloud(config, parsed, requestedBy);
+  if (parsed.kind === 'url') return resolveSoundCloud(config, parsed, requestedBy);
+  const [sc, au] = await Promise.all([
+    resolveSoundCloud(config, parsed, requestedBy).catch(() => []),
+    resolveAudius(parsed.target, requestedBy).catch(() => []),
+  ]);
+  const out = mergeTracks(sc, au);
+  if (!out.length) throw new Error('nothing found');
+  return out;
+}
+async function resolveAudius(query, requestedBy) {
+  const r = await fetch(`https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=Desire`,
+    { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) return [];
+  const j = await r.json();
+  return (j.data || []).map(t => audiusTrack(t, requestedBy)).filter(Boolean);
 }
 function resolveOnce(config, parsed, requestedBy) {
   return new Promise((resolve, reject) => {
@@ -69,8 +84,11 @@ async function autocompleteSearch(config, query) {
   const key = query.toLowerCase();
   const hit = acCache.get(key);
   if (hit && Date.now() - hit.at < 60_000) return hit.choices;
-  const tracks = await resolveOnce(config,
-    { kind: 'search', source: 'soundcloud', target: query }, null);
+  const [sc, au] = await Promise.all([
+    resolveOnce(config, { kind: 'search', source: 'soundcloud', target: query }, null).catch(() => []),
+    resolveAudius(query, null).catch(() => []),
+  ]);
+  const tracks = mergeTracks(sc, au);
   const choices = autocompleteChoices(tracks);
   acCache.set(key, { at: Date.now(), choices });
   if (acCache.size > 100) acCache.delete(acCache.keys().next().value);
@@ -90,7 +108,7 @@ function trackEmbed(ctx, s, title = 'Now playing') {
       { name: '📋 Queue', value: s.queue.tracks.length ? `${s.queue.tracks.length} song(s) next` : 'empty', inline: true },
       { name: 'Requested by', value: t.requestedBy ? `<@${t.requestedBy}>` : 'Desire', inline: true },
       { name: '🔁 Loop', value: s.queue.loop, inline: true },
-      { name: '🎙️ Source', value: 'SoundCloud', inline: true },
+      { name: '🎙️ Source', value: { soundcloud: 'SoundCloud', audius: 'Audius', bandcamp: 'Bandcamp', mixcloud: 'Mixcloud' }[t.source] || 'SoundCloud', inline: true },
     ] });
 }
 const sessions = new Map(); // guildId -> session
@@ -132,6 +150,7 @@ function playCurrent(guildId, ctx) {
     return;
   }
   clearTimeout(s.idleTimer); killProc(s);
+  if (track.streamUrl) return playDirect(guildId, ctx, track);
   const proc = ytdlpSpawn(ctx.config,
     ['-f', 'bestaudio/best', '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3', track.url]);
   s.proc = proc;
@@ -143,6 +162,7 @@ function playCurrent(guildId, ctx) {
   proc.on('close', code => {
     if (code !== 0 && s.streamBytes === 0) {
       const why = err.trim().split('\n').pop() || `yt-dlp exit ${code}`;
+      if (tryAlternate(guildId, ctx, why)) return;
       s.streamError = why;
       console.error('music stream failed:', why);
       ctx.log?.(s.guild, '🎧 music stream failed', `» ${track.title}
@@ -167,6 +187,46 @@ ${musicFailText()}`)] }).catch(() => {});
     track.announced = true;
     s.textChannel?.send({ embeds: [trackEmbed(ctx, s)] }).catch(() => {});
   }).catch(() => {});
+}
+// Stream failed with 0 bytes (Go+ preview, dead upload): swap in the
+// next search hit instead of dying silent. Max 3 alternates.
+function tryAlternate(guildId, ctx, why) {
+  const s = sessions.get(guildId);
+  const alt = s?.alternates?.shift();
+  if (!alt || !s.queue.current) return false;
+  console.error(`music stream failed (${why}), trying alternate: ${alt.title}`);
+  ctx.log?.(s.guild, '🎧 music alternate', `» ${why}\n» trying: ${alt.title}`, 'bot').catch?.(() => {});
+  s.queue.current = alt; s.streamError = null;
+  playCurrent(guildId, ctx);
+  return true;
+}
+async function playDirect(guildId, ctx, track) {
+  const s = sessions.get(guildId); if (!s) return;
+  s.streamError = null; s.streamBytes = 0;
+  try {
+    const r = await fetch(track.streamUrl, { signal: AbortSignal.timeout(20000) });
+    if (!r.ok || !r.body) throw new Error(`stream HTTP ${r.status}`);
+    const stream = Readable.fromWeb(r.body);
+    stream.on('data', d => { s.streamBytes += d.length; });
+    stream.on('error', e => { if (!s.streamBytes) tryAlternate(guildId, ctx, e.message); });
+    const resource = createAudioResource(stream, {
+      inputType: StreamType.Arbitrary, metadata: track, inlineVolume: true });
+    resource.volume?.setVolume(s.volume);
+    s.resource = resource; s.startedAt = Date.now();
+    resource.playStream.on('error', e => console.error('music stream error:', e.message));
+    s.player.play(resource);
+    entersState(s.player, AudioPlayerStatus.Playing, 60_000).then(() => {
+      if (track.announced || s.queue.current !== track) return;
+      track.announced = true;
+      s.textChannel?.send({ embeds: [trackEmbed(ctx, s)] }).catch(() => {});
+    }).catch(() => {});
+  } catch (e) {
+    if (!tryAlternate(guildId, ctx, e.message)) {
+      s.streamError = e.message;
+      s.textChannel?.send({ embeds: [ctx.embed('could not play',
+        `**${track.title}**\n\n${musicFailText()}`)] }).catch(() => {});
+    }
+  }
 }
 function advance(guildId, ctx) {
   const s = sessions.get(guildId); if (!s || s.stopping) return;
@@ -219,12 +279,23 @@ async function ensureConnection(interaction, ctx) {
 // Startup self-test: SoundCloud catalog search must return tracks.
 async function selfTest(ctx, log) {
   try {
-    const tracks = await resolveSoundCloud(ctx.config,
+    const tracks = await resolveTracks(ctx.config,
       { kind: 'search', source: 'soundcloud', target: 'lofi' }, null);
-    log('music self-test passed', `» SoundCloud search OK · ${tracks.length} track(s) found`);
+    // Real stream check: first track must actually deliver audio bytes.
+    const bytes = await new Promise((resolve) => {
+      const proc = ytdlpSpawn(ctx.config, ['-f', 'bestaudio/best', '-o', '-',
+        '--no-playlist', '--no-warnings', '--quiet', tracks[0].url]);
+      let n = 0; const done = () => { try { proc.kill('SIGKILL'); } catch {} resolve(n); };
+      const t = setTimeout(done, 30_000);
+      proc.stdout.on('data', d => { n += d.length; if (n >= 65536) { clearTimeout(t); done(); } });
+      proc.on('error', () => { clearTimeout(t); resolve(0); });
+      proc.on('close', () => { clearTimeout(t); resolve(n); });
+    });
+    if (!bytes) throw new Error('search OK but stream delivered 0 bytes');
+    log('music self-test passed', `» search OK · ${tracks.length} track(s) · stream OK (${bytes} bytes)`);
     return true;
   } catch (e) {
-    log('music self-test failed', `» SoundCloud search failed: ${e.message}`);
+    log('music self-test failed', `» ${e.message}`);
     return false;
   }
 }
@@ -332,9 +403,9 @@ export default {
     }
     if (sub === 'play') {
       const parsed = parseQuery(interaction.options.getString('query', true));
-      if (parsed.kind === 'empty') return reply('Give me a song name or a SoundCloud link.');
+      if (parsed.kind === 'empty') return reply('Give me a song name or a SoundCloud / Audius link.');
       if (parsed.kind === 'unsupported')
-        return reply('Music is SoundCloud only now. Share a song name or a SoundCloud link.');
+        return reply('Share a song name, or a SoundCloud / Audius / Bandcamp link.');
       await interaction.deferReply();
       let tracks;
       try { tracks = await resolveTracks(ctx.config, parsed, interaction.user.id); }
@@ -346,7 +417,7 @@ export default {
           musicFailText())] });
       }
       // Search: play the first hit. URL/playlist: queue everything found.
-      if (parsed.kind === 'search') tracks = tracks.slice(0, 1);
+      if (parsed.kind === 'search') { s.alternates = tracks.slice(1, 4); tracks = tracks.slice(0, 1); }
       if (!tracks.length) return interaction.editReply({ embeds: [ctx.embed('music', 'Nothing found. Try a different name, or pick from the suggestions while typing.')] });
       const joined = await ensureConnection(interaction, ctx).catch(e => ({ error: e.message }));
       if (joined.error) return interaction.editReply({ embeds: [ctx.embed('music', joined.error)] });

@@ -15,8 +15,7 @@ export function nextProgressStreak(rec = {}, today) {
 }
 export const streakFlame = (n) => n >= 30 ? '🔥🔥🔥' : n >= 7 ? '🔥🔥' : '🔥';
 // Streak confirmation is shown only in #progress. The first progress post
-// of the day confirms the streak (even if today's streak was already earned
-// in #help/#partner/#resources, where no streak message is ever sent). One
+// of the day confirms the streak. Only #progress counts. One
 // repeat progress post the same day gets the already-counted note; further
 // posts stay silent so the channel does not fill with bot replies.
 export function streakNoticeKind(rec = {}, today, inProgress) {

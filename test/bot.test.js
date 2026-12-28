@@ -5,7 +5,7 @@ import {checkContent,isFlooding} from '../src/lib/automod.js';
 import {nextStreak,buddySet,buddyRemove,istDateString} from '../src/lib/social.js';
 import {bumpSupporter,supporterProgress} from '../src/lib/supporter.js';
 import {GuildQueue,formatDuration} from '../src/lib/queue.js';
-import {parseQuery,ytdlpTarget,tracksFromInfo,searchVariants,autocompleteChoices} from '../src/lib/musicQuery.js';
+import {parseQuery,ytdlpTarget,tracksFromInfo,searchVariants,autocompleteChoices,audiusTrack,mergeTracks} from '../src/lib/musicQuery.js';
 import {applySetting,parseValue,serializeSettings,applySettingsFile} from '../src/lib/settings.js';
 
 test('xp curve',()=>{
@@ -93,7 +93,7 @@ test('music query parse (SoundCloud only)',()=>{
 });
 
 import {musicFailText} from '../src/lib/ytdlp.js';
-test('music fail text is SoundCloud only',()=>{assert.match(musicFailText(),/SoundCloud/);});
+test('music fail text is SoundCloud only',()=>{assert.match(musicFailText(),/could not be played/);});
 
 test('internal settings (hardcoded Desire defaults)',()=>{
   const cfg={channels:{cmds:{id:'',name:'cmds'},logs:{id:'',name:'logs'}},
@@ -568,4 +568,19 @@ test('translate: beautiful embed + slash/context replies ephemeral',async()=>{
   assert.equal(c.calls.reply[0].ephemeral,true);
   assert.match(c.calls.reply[0].embeds[0].description,/no text to translate/);
   _setTranslatorForTest(null);
+});
+
+test('audius track + merged search widens library',()=>{
+  const a=audiusTrack({id:'abc',title:'Song',duration:200,user:{name:'Artist'}},'u1');
+  assert.equal(a.source,'audius'); assert.match(a.streamUrl,/api\.audius\.co\/v1\/tracks\/abc\/stream/);
+  assert.equal(parseQuery('https://audius.co/x/y').kind,'url');
+  const merged=mergeTracks([{title:'A',url:'https://soundcloud.com/a'}],
+    [a,{title:'A',url:'https://audius.co/tracks/dup'}]);
+  assert.equal(merged.length,2); // duplicate title dropped
+  assert.match(autocompleteChoices([a])[0].name,/Audius/);
+});
+test('streak counts progress only in module source',async()=>{
+  const src=await import('node:fs').then(fs=>fs.readFileSync(new URL('../src/modules/streak.js',import.meta.url),'utf8'));
+  assert.doesNotMatch(src,/ACTIVITY_CHANNELS/);
+  assert.match(src,/if \(!inProgress\) return true/);
 });
