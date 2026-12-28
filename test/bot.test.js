@@ -70,77 +70,30 @@ test('music queue',()=>{
   assert.equal(formatDuration(0),'live'); assert.equal(formatDuration(65),'1:05');
   assert.equal(formatDuration(3661),'1:01:01');
 });
-test('music query parse (SoundCloud search + YouTube links)',()=>{
+test('music query parse (SoundCloud only)',()=>{
   assert.deepEqual(parseQuery('lofi beats'),{kind:'search',source:'soundcloud',target:'lofi beats'});
-  assert.deepEqual(parseQuery('yt: lofi'),{kind:'search',source:'youtube',target:'lofi'});
+  assert.equal(parseQuery('yt: lofi').kind,'unsupported');
   assert.deepEqual(parseQuery('sc: lofi'),{kind:'search',source:'soundcloud',target:'lofi'});
-  assert.equal(parseQuery('https://www.youtube.com/watch?v=abc').source,'youtube');
+  assert.equal(parseQuery('https://www.youtube.com/watch?v=abc').kind,'unsupported');
   assert.equal(parseQuery('https://soundcloud.com/a/b').source,'soundcloud');
   assert.equal(parseQuery('https://example.com/x').kind,'unsupported');
   assert.equal(ytdlpTarget(parseQuery('lofi')),'scsearch15:lofi');
-  assert.equal(ytdlpTarget(parseQuery('yt: lofi')),'ytsearch15:lofi');
-  assert.deepEqual(searchVariants('Song (Official Audio) feat. X'),['Song (Official Audio) feat. X','Song X']);
+    assert.deepEqual(searchVariants('Song (Official Audio) feat. X'),['Song (Official Audio) feat. X','Song X']);
   const tracks=tracksFromInfo({entries:[
-    {title:'A',id:'abc',ie_key:'Youtube',duration:10},
+    {title:'A',webpage_url:'https://www.youtube.com/watch?v=abc',duration:10},
     {title:'B',webpage_url:'https://soundcloud.com/a/b',duration:125},
     {title:'bad'}]},'u1');
-  assert.equal(tracks.length,2);
-  assert.equal(tracks[1].source,'soundcloud');
+  assert.equal(tracks.length,1); // YouTube entry dropped
+  assert.equal(tracks[0].source,'soundcloud');
   const choices=autocompleteChoices(tracks);
-  assert.equal(choices.length,2);
-  assert.match(choices[1].name,/B · 2:05 · SoundCloud/);
-  assert.equal(choices[1].value,'https://soundcloud.com/a/b');
+  assert.equal(choices.length,1);
+  assert.match(choices[0].name,/B · 2:05 · SoundCloud/);
+  assert.equal(choices[0].value,'https://soundcloud.com/a/b');
   assert.ok(choices.every(c=>c.name.length<=100&&c.value.length<=100));
 });
 
-import {YT_CLIENTS,ytArgs,isBotCheck,isClientDead,musicFailText,verboseTailChunks,potObtainedFrom,redactVerbose} from '../src/lib/ytdlp.js';
-test('yt-dlp ladder + PO token args',()=>{
-  assert.deepEqual(YT_CLIENTS,['visionos','tv_samsung','mweb','web_safari','android_vr','tv_downgraded','web_embedded','ios_producer']);
-  assert.ok(!YT_CLIENTS.includes('web')); // SABR-only, no direct URLs
-  assert.ok(!YT_CLIENTS.includes('tv_embedded')); // not a current yt-dlp client
-  assert.match(YT_FORMATS[0],/protocol\^=http/); // direct https audio first
-  // web_safari is WebPO: gets fetch_pot too; trailing slash stripped
-  const s=ytArgs('web_safari',{potUrl:'http://127.0.0.1:4416/'});
-  assert.ok(s.join(' ').includes('player_client=web_safari;player_skip=webpage;fetch_pot=always'));
-  assert.ok(!s.join(' ').includes('configs')); // config needed for format URLs
-  assert.ok(!s.join(' ').includes('missing_pot')); // broken formats stay skipped
-  assert.ok(s.join(' ').includes('base_url=http://127.0.0.1:4416'));
-  assert.ok(!s.join(' ').includes('4416/'));
-  // verbose tail: redacted, chunked, last chunks kept
-  const chunks=verboseTailChunks(('[debug] line\n'.repeat(600))+' po_token='+('A'.repeat(60))+' Generating a player PO Token',3,3200);
-  assert.equal(chunks.length,3);
-  assert.ok(!chunks.join('').includes('A'.repeat(60)));
-  assert.ok(chunks.join('').includes('<redacted>'));
-  assert.ok(!redactVerbose('visitor_data='+'B'.repeat(50)).includes('B'.repeat(50)));
-  assert.equal(potObtainedFrom('[youtube] [pot:bgutil:http] Generating a gvs PO Token for mweb client'),true);
-  assert.equal(potObtainedFrom('PO Token Providers: bgutil:http (external)'),false);
-  const a=ytArgs('web',{potUrl:'http://127.0.0.1:4416',pluginDir:'bin/yt-dlp-plugins',impersonate:true});
-  assert.ok(a.join(' ').includes('--js-runtimes node'));
-  assert.ok(a.join(' ').includes('youtube:player_client=web'));
-  assert.ok(a.join(' ').includes('youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416'));
-  // player_skip=webpage only + fetch_pot=always (GVS), http only
-  assert.ok(a.join(' ').includes('player_client=web;player_skip=webpage;fetch_pot=always'));
-  assert.ok(!a.join(' ').includes('pot_trace'));
-  assert.ok(!a.join(' ').includes('bgutilcli'));
-  const c=ytArgs('mweb',{potUrl:'http://127.0.0.1:4416'});
-  assert.ok(c.join(' ').includes('player_client=mweb;player_skip=webpage;fetch_pot=always'));
-  const t=ytArgs('mweb',{potUrl:'http://127.0.0.1:4416',potTrace:true});
-  assert.ok(t.join(' ').includes('pot_trace=true'));
-  assert.ok(a.join(' ').includes('--plugin-dirs bin/yt-dlp-plugins'));
-  assert.ok(a.join(' ').includes('--impersonate chrome'));
-  assert.deepEqual(ytArgs('mweb'),['--js-runtimes','node','--extractor-args','youtube:player_client=mweb']);
-  // SABR/no-format = dead client: skip its formats, rotate client
-  assert.ok(isClientDead('Requested format is not available'));
-  assert.ok(isClientDead('Some mweb client https formats have been skipped as they are missing a URL. SABR'));
-  const plan=attemptPlan(['visionos','mweb'],['f1','f2']);
-  assert.equal(nextAttemptIndex(plan,0,'Requested format is not available'),2);
-  assert.equal(nextAttemptIndex(plan,0,'some format error'),1);
-  assert.ok(isBotCheck("Sign in to confirm you're not a bot"));
-  assert.ok(isBotCheck('HTTP Error 403: Forbidden'));
-  assert.ok(!isBotCheck('Video unavailable'));
-  assert.match(musicFailText(true),/bot-check/);
-  assert.doesNotMatch(musicFailText(true)+musicFailText(false),/soundcloud/i);
-});
+import {musicFailText} from '../src/lib/ytdlp.js';
+test('music fail text is SoundCloud only',()=>{assert.match(musicFailText(),/SoundCloud/);});
 
 test('internal settings (hardcoded Desire defaults)',()=>{
   const cfg={channels:{cmds:{id:'',name:'cmds'},logs:{id:'',name:'logs'}},
@@ -235,8 +188,8 @@ test('ui + help fields',()=>{
   assert.ok(fields.some(x=>x.value.includes('/leaderboard')));
 });
 test('track thumbnail kept',()=>{
-  const t=tracksFromInfo({entries:[{title:'A',id:'abc',ie_key:'Youtube',thumbnail:'https://i.ytimg.com/x.jpg'}]},'u1');
-  assert.equal(t[0].thumbnail,'https://i.ytimg.com/x.jpg');
+  const t=tracksFromInfo({entries:[{title:'A',webpage_url:'https://soundcloud.com/a/b',thumbnail:'https://i1.sndcdn.com/x.jpg'}]},'u1');
+  assert.equal(t[0].thumbnail,'https://i1.sndcdn.com/x.jpg');
 });
 
 import {nextProgressStreak} from '../src/lib/streak.js';
@@ -274,27 +227,7 @@ test('presence streaming custom status',()=>{
 
 test('app description bio',()=>{assert.match(APP_DESCRIPTION,/^Serving at Desire/);assert.match(APP_DESCRIPTION,/discord\.gg\/ZUUQAH487w$/);});
 
-import {attemptPlan,nextAttemptIndex,jsRuntimeArg,YT_FORMATS,SELF_TEST_URL} from '../src/lib/ytdlp.js';
 import {findOwnEmbed,ticketOwnerFromChannel,isTicketChannel,mergeSupporterCounts} from '../src/lib/stateless.js';
-test('music attempt plan clients x formats',()=>{
-  const plan=attemptPlan();
-  assert.equal(plan.length,24);
-  assert.deepEqual(plan[0],{client:'visionos',format:YT_FORMATS[0]});
-  assert.deepEqual(plan.at(-1),{client:'ios_producer',format:'worstaudio/worst'});
-  assert.ok(YT_FORMATS.some(f=>f.includes('best')));
-  assert.match(SELF_TEST_URL,/youtube\.com\/watch\?v=/);
-  // bot-check skips remaining formats on that client; format errors rotate
-  assert.equal(nextAttemptIndex(plan,0,"Sign in to confirm you're not a bot"),3);
-  assert.equal(nextAttemptIndex(plan,0,'Requested format is not available'),3); // dead client: skip formats
-  assert.equal(nextAttemptIndex(plan,plan.length-1,'HTTP Error 403: Forbidden'),plan.length);
-  // bundled Deno is the JS runtime (Node 20 < yt-dlp's Node 22 floor)
-  assert.equal(jsRuntimeArg({denoPath:'/x/bin/deno',nodePath:'/usr/bin/node'}),'deno:/x/bin/deno');
-  assert.equal(jsRuntimeArg({nodePath:'/usr/bin/node'}),'node:/usr/bin/node');
-  assert.ok(ytArgs('mweb',{jsRuntime:'deno:/x/bin/deno'}).join(' ').includes('--js-runtimes deno:/x/bin/deno'));
-  const fetchScript=readFileSync(new URL('../scripts/fetch-ytdlp.mjs',import.meta.url),'utf8');
-  assert.match(fetchScript,/deno-\$\{arch\}-unknown-linux-gnu\.zip/);
-  assert.match(fetchScript,/sha256sum/);
-});
 test('stateless rediscovery helpers',()=>{
   const msgs=[{author:{id:'b1'},embeds:[{title:'Rules'}]},{author:{id:'x'},embeds:[{title:'Rules'}]}];
   assert.equal(findOwnEmbed(msgs,'b1',['Rules']).author.id,'b1');
@@ -341,39 +274,6 @@ test('anticheat: meaningful, hash, caps, automod bypass, command validation',()=
   assert.ok(validateCommands([{name:'x',description:'a'},{name:'x',description:'b'}]).length);
 });
 
-import {probePot,potProbeBody,potTokenFrom,stderrTail,potEnv,PROBE_CONTENT_BINDING} from '../src/lib/potProvider.js';
-test('PO probe: ready only when /get_pot returns a token', async () => {
-  assert.deepEqual(potProbeBody(), {content_binding: PROBE_CONTENT_BINDING});
-  assert.equal(potTokenFrom({po_token:'x'.repeat(30)}).length, 30);
-  assert.equal(potTokenFrom({po_token:'short'}), null);
-  assert.equal(potTokenFrom({}), null);
-  assert.equal(potTokenFrom(null), null);
-  const calls=[];
-  const okFetch = async (url, opts) => { calls.push([url, JSON.parse(opts.body)]);
-    return { ok:true, status:200, json: async () => ({po_token:'t'.repeat(40)}) }; };
-  const ok = await probePot('http://127.0.0.1:4416', okFetch, 3);
-  assert.equal(ok.ok, true); assert.equal(ok.attempts, 1);
-  assert.deepEqual(calls, [['http://127.0.0.1:4416/get_pot', {content_binding: PROBE_CONTENT_BINDING}]]);
-  // ping-style success without a token is NOT ready; retries then fails
-  let n=0;
-  const noToken = async () => { n++; return { ok:true, status:200, json: async () => ({}) }; };
-  const bad = await probePot('http://127.0.0.1:4416', noToken, 2);
-  assert.equal(bad.ok, false); assert.equal(n, 2); assert.match(bad.error, /no po_token/);
-  const errFetch = async () => ({ ok:false, status:503, json: async () => ({error:'mint failed'}) });
-  const err = await probePot('http://127.0.0.1:4416', errFetch, 1);
-  assert.equal(err.ok, false); assert.match(err.error, /503.*mint failed/);
-});
-test('potEnv always prepends bin to PATH once', () => {
-  const e=potEnv({PATH:'/usr/bin:/bin'});
-  assert.ok(e.PATH.endsWith('/bin:/usr/bin:/bin') || e.PATH.includes('desire-bot-node/bin:'));
-  assert.equal(potEnv(e).PATH, e.PATH);
-  assert.ok(potEnv({}).PATH.length > 0);
-});
-test('stderr tail keeps last lines', () => {
-  assert.equal(stderrTail('a\nb\nc\nd', 2), 'c\nd');
-  assert.equal(stderrTail('', 5), '');
-  assert.equal(stderrTail('only\n\n', 5), 'only');
-});
 
 import {countContribution,countBump,isBumpSuccess,nextStage,dueAction,pickHelpers,rankMatches,isChoiceRole,LIFECYCLE_FORUMS,WAIT_MS,FIRST_PROMPT_MS} from '../src/lib/forum.js';
 test('forum roles + lifecycle', () => {
