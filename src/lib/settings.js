@@ -3,9 +3,9 @@
 // IDs start empty and are set by the owner with /setup, then saved to
 // data/config.json. Name matching is only a convenience fallback until the
 // owner picks the real channel/role in /setup.
-export const CHANNEL_KEYS = ['cmds', 'logs', 'mod-logs', 'join-logs', 'message-logs', 'voice-logs', 'lvl', 'help', 'resources', 'intro', 'progress', 'daily', 'bump', 'partner', 'chat', 'news', 'rules', 'welcome', 'lounge', 'focus', 'ticket-category'];
+export const CHANNEL_KEYS = ['cmds', 'logs', 'mod-logs', 'join-logs', 'message-logs', 'voice-logs', 'bot-logs', 'report', 'lvl', 'help', 'resources', 'intro', 'progress', 'daily', 'bump', 'partner', 'chat', 'news', 'rules', 'welcome', 'lounge', 'focus', 'ticket-category'];
 export const ROLE_KEYS = ['member', 'updates', 'supporter', 'lvl5', 'lvl10', 'mod', 'admin', 'bump'];
-export const FEATURE_KEYS = ['welcome', 'logs', 'rules', 'automod', 'supporter', 'levels', 'sticky', 'social', 'tickets', 'music', 'daily', 'moderation'];
+export const FEATURE_KEYS = ['welcome', 'logs', 'rules', 'streak', 'automod', 'supporter', 'levels', 'sticky', 'social', 'tickets', 'music', 'daily', 'moderation'];
 // value key -> { config field, type, min/max for ints }
 export const VALUE_DEFS = {
   'automod-delete': { field: 'automodDelete', type: 'bool' },
