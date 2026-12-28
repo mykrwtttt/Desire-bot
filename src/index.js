@@ -16,7 +16,7 @@ import { applyPresence, applyAppDescription } from './lib/presence.js';
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers,
   GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent,
-  GatewayIntentBits.GuildVoiceStates, // music: who is in voice
+  GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildPresences, // music: who is in voice
 ]});
 loadSettings(config); // saved internal settings (data/config.json)
 const ctx = makeContext(client, config, store, { saveSettings: () => persistSettings(config) });
