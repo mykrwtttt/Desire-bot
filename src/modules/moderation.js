@@ -9,6 +9,7 @@ import { addWarning, warningsToShow, clearWarnings } from '../lib/warnings.js';
 import { announceTargetError } from '../lib/announce.js';
 import { NO_MENTIONS, denialText, cooldownText, withNoMentions } from '../lib/access.js';
 import { UI_BUTTONS, actionButton, linkButton } from '../lib/ui.js';
+import { logger } from '../lib/logger.js';
 
 // Moderation + utility, slash AND prefix (!). Hardcoded Desire behaviour:
 // mod/admin role OR the matching Discord permission; guild owner bypasses.
@@ -213,7 +214,7 @@ export default {
       return ok('slowmode', sec ? `**${sec}s** slowmode set in <#${channel.id}>.` : `Slowmode turned off in <#${channel.id}>.`);
     }
     if (cmd === 'lock' || cmd === 'unlock') {
-      const readOnly = ['rules', 'news', 'lvl', 'daily'].some(k => channel.id === ctx.channelId(guild, k));
+      const readOnly = ['rules', 'news', 'lvl'].some(k => channel.id === ctx.channelId(guild, k));
       if (readOnly || channel.permissionOverwrites.cache.get(guild.roles.everyone.id)?.deny.has('ViewChannel'))
         return err('That channel is read-only or staff-only — lock/unlock does not apply there.');
       const everyone = guild.roles.everyone;
@@ -369,7 +370,7 @@ export default {
     try {
       await this.run(cmd, a, { guild: msg.guild, member: msg.member, channel: msg.channel, reply }, ctx);
     } catch (e) {
-      console.error('moderation prefix:', e.message);
+      logger.error('moderation-prefix', 'moderation prefix', e.message);
       await reply({ embeds: [ctx.embed('error', 'Something went wrong, please check permissions.')] }).catch(() => {});
     }
     return false;

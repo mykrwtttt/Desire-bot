@@ -1,3 +1,4 @@
+import { logger } from './logger.js';
 // Bot presence: streaming activity (purple streaming badge) with a
 // custom status line. Streaming requires a valid Twitch/YouTube URL.
 export const PRESENCE = {
@@ -16,7 +17,7 @@ export function applyPresence(client) {
 // Bot profile bio (application description), set on boot via API.
 export const APP_DESCRIPTION =
   'Serving at Desire | Self Improvement\n' +
-  'Daily goals, silent focus and help.\n' +
+  'Silent focus, advice, help and progress.\n' +
   'https://discord.gg/ZUUQAH487w';
 
 export async function applyAppDescription(client) {
@@ -24,5 +25,5 @@ export async function applyAppDescription(client) {
     const app = await client.application?.fetch();
     if (app && app.description !== APP_DESCRIPTION)
       await app.edit({ description: APP_DESCRIPTION });
-  } catch (e) { console.error('app description edit failed:', e.message); }
+  } catch (e) { logger.error('bot', 'app description edit failed:', e.message); }
 }

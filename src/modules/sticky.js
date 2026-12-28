@@ -2,7 +2,7 @@ import { Events } from 'discord.js';
 import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js';
 import { BUMP_STICKY_TEXT, BUMP_STICKY_TITLE } from '../config.js';
 
-// Sticky embeds in #intro, #progress and #bump. Posted on boot (all three,
+// Sticky embeds in #intro, #progress, #bump and #promotion. Posted on boot,
 // after setup-on-boot has had time to create/fix channels) and reposted at
 // the bottom as the channel moves. Old sticky is deleted, never duplicated:
 // tracked id in data + history scan for own sticky title on boot.
@@ -25,6 +25,7 @@ export const cleanProgressText = (t) => {
 const TITLES = {
   intro: 'introduce yourself',
   progress: 'your daily progress',
+  promotion: 'promotion',
 };
 export default {
   name: 'sticky',
@@ -48,7 +49,7 @@ export default {
           const guild = c.guilds.cache.get(ctx.config.guildId);
           if (!guild) return;
           await guild.channels.fetch().catch(() => {});
-          for (const key of ['intro', 'progress', 'bump']) {
+          for (const key of ['intro', 'progress', 'bump', 'promotion']) {
             const ch = ctx.channelOf(guild, key);
             if (ch?.isTextBased()) this.schedule(ch, 1_000);
           }
@@ -58,7 +59,7 @@ export default {
   },
   keyFor(channel) {
     const { channelId } = this.ctx;
-    for (const key of ['intro', 'progress', 'bump'])
+    for (const key of ['intro', 'progress', 'bump', 'promotion'])
       if (channel.id === channelId(channel.guild, key)) return key;
     return null;
   },
@@ -76,6 +77,14 @@ export default {
         `🧩 **Current problem** — where are you stuck right now?\n\n${SEP}\n\n` +
         `Intros only here. hi/hello and discussion → #chat.\n` +
         `Small mistakes are fine. Repeated rule-breaking will get action.\n\n${SEP}`)] };
+    if (key === 'promotion')
+      return { allowedMentions: { parse: [] }, embeds: [embed(TITLES.promotion,
+        `${SEP}\n\nShare your server, social or project link here.\n\n${SEP}\n\n` +
+        `📣 **Links belong here only** — invite and promotion links in other channels are removed.\n\n` +
+        `🕐 **One post every 24 hours** — edit your post if something changes.\n\n` +
+        `🤝 **One post per project** — no repeat spam, scams, NSFW or fake giveaways.\n\n` +
+        `🔕 **No mass mentions** — do not ping everyone, here or roles.\n\n${SEP}\n\n` +
+        `Staff may remove posts that break these rules.`)] };
     if (key === 'progress')
       return { allowedMentions: { parse: [] }, embeds: [embed(TITLES.progress, cleanProgressText(config.stickyProgressText) ||
         `${SEP}\n\nPost your win here, however small.\n\n${SEP}\n\n` +

@@ -4,7 +4,7 @@ import { isMeaningful, contentHash } from '../lib/anticheat.js';
 import { UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 
 // Progress streak: ONLY #progress posts count (da order) — #help,
-// #partner, #resources, #chat and /daily never count and never get a
+// #partner, #resources, #advice, #promotion and #chat never count and never get a
 // streak message. Consecutive IST days, unlimited.
 export default {
   name: 'streak',

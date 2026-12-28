@@ -6,6 +6,7 @@ import { istDateString } from '../lib/social.js';
 import { forumPromptState } from '../lib/catchup.js';
 import { lookingRole, addLooking, partnerDone } from '../lib/partner.js';
 import { NO_MENTIONS, userMentions, denialText } from '../lib/access.js';
+import { logger } from '../lib/logger.js';
 
 const forumOf = (ctx, guild, parentId) => FORUMS.find(f => ctx.channelId(guild, f) === parentId) || null;
 const buttons = (kind) => [new ActionRowBuilder().addComponents(
@@ -148,7 +149,7 @@ export default {
   },
   register(ctx) {
     ctx.client.once(Events.ClientReady, () => {
-      setTimeout(() => sweep(ctx).catch(e => console.error('forum sweep:', e.message)), 25_000);
+      setTimeout(() => sweep(ctx).catch(e => logger.error('forum-sweep', 'forum sweep', e.message)), 25_000);
       setInterval(() => sweep(ctx).catch(() => {}), 6 * 60 * 60 * 1000);
     });
     // DISBOARD bump tracking: bot messages never reach onMessage, listen raw.
@@ -171,7 +172,7 @@ export default {
         const { count, earned } = countBump(rec); ctx.save();
         const member = await msg.guild.members.fetch(user.id).catch(() => null);
         if (member && earned) await grantRole(member, 'supporter', ctx, `${count} bumps for Desire`);
-      } catch (e) { console.error('bump track:', e.message); }
+      } catch (e) { logger.error('bump-track', 'bump track', e.message); }
     });
   },
   async onThreadCreate(thread, ctx) {

@@ -1,8 +1,9 @@
 import { Events, ChannelType, PermissionFlagsBits as P, SystemChannelFlagsBitField } from 'discord.js';
-import { STRUCTURE, ROLES, styledCategory, normalizeName } from '../lib/structure.js';
+import { STRUCTURE, ROLES, styledCategory, normalizeName, isRemovedDailyChannel } from '../lib/structure.js';
 import { syncMemberRole } from '../lib/autorole.js';
 import { isTicketChannel } from '../lib/stateless.js';
 import { isObsoleteStaffChannel } from '../lib/logs.js';
+import { logger } from '../lib/logger.js';
 
 // Setup-on-boot: the Desire bot ALONE sets the whole server up.
 // Finds channels/roles by name, creates missing categories (《 name 》),
@@ -115,7 +116,7 @@ async function setupGuild(guild, ctx) {
       if (!ch) await step(`channel ${spec.name}`, async () => {
         ch = await guild.channels.create({
           name: spec.name, type: TYPE[spec.type], parent: cat?.id,
-          topic: spec.topic, reason: 'Desire bot setup-on-boot',
+          topic: spec.guidelines || spec.topic, reason: 'Desire bot setup-on-boot',
         });
         done.push(`#${spec.name} created`);
       });
@@ -123,8 +124,9 @@ async function setupGuild(guild, ctx) {
       ordered.push(ch);
       if (cat && ch.parentId !== cat.id)
         await step(`move #${spec.name}`, async () => { await ch.setParent(cat.id, { lockPermissions: false }); done.push(`#${spec.name} moved to ${styledCategory(group.category)}`); });
-      if (spec.topic && 'topic' in ch && ch.topic !== spec.topic)
-        await step(`topic #${spec.name}`, async () => { await ch.setTopic(spec.topic); done.push(`#${spec.name} topic set`); });
+      const topic = spec.guidelines || spec.topic;
+      if (topic && 'topic' in ch && ch.topic !== topic)
+        await step(`topic #${spec.name}`, async () => { await ch.setTopic(topic); done.push(`#${spec.name} topic set`); });
       if (spec.slowmode != null && 'rateLimitPerUser' in ch && ch.rateLimitPerUser !== spec.slowmode)
         await step(`slowmode #${spec.name}`, async () => { await ch.setRateLimitPerUser(spec.slowmode); done.push(`#${spec.name} slowmode ${spec.slowmode}s`); });
       // Permission overwrites: diff first — an unchanged server must cost
@@ -139,7 +141,7 @@ async function setupGuild(guild, ctx) {
           await ch.permissionOverwrites.edit(target, desired, { reason: 'Desire bot setup-on-boot' });
       };
       await step(`perms #${spec.name}`, () => ensureOverwrite(everyone, permObj(spec.perms)));
-      // Bot itself can always work here (sticky/automod/daily)
+      // Bot itself can always work here (sticky/automod)
       await step(`bot perms #${spec.name}`, () => ensureOverwrite(guild.members.me, {
         [P.ViewChannel]: true, [P.SendMessages]: true, [P.EmbedLinks]: true,
         [P.AttachFiles]: true, [P.ReadMessageHistory]: true, [P.ManageMessages]: true,
@@ -202,6 +204,19 @@ async function setupGuild(guild, ctx) {
     }
   });
 
+  // 2e. Delete removed #daily — exact name, self improvement only.
+  // #advice (forum) and #promotion were created above in its place.
+  const selfCat = guild.channels.cache.find(c =>
+    c.type === ChannelType.GuildCategory &&
+    normalizeName(c.name) === 'self improvement');
+  if (selfCat) await step('removed daily cleanup', async () => {
+    for (const ch of [...guild.channels.cache.values()]) {
+      if (!isRemovedDailyChannel(ch, selfCat.id)) continue;
+      await ch.delete('Desire bot: daily feature removed');
+      done.push('#daily deleted (removed)');
+    }
+  });
+
   // 3. Order managed categories/channels as in STRUCTURE
   await step('channel order', async () => {
     const current = [...ordered].sort((a, b) => a.position - b.position);
@@ -209,7 +224,7 @@ async function setupGuild(guild, ctx) {
       await guild.channels.setPositions(ordered.map((channel, position) => ({ channel, position })));
   });
 
-  console.log(`setup-on-boot ${guild.name}: ${done.length} changes`, done, errors);
+  logger.success('setup', `${guild.name}: ${done.length} change${done.length === 1 ? '' : 's'}`, done, errors);
   const logs = byName('bot-logs');
   if (logs?.isTextBased()) await logs.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('bot setup',
     `${ctx.SEP}\n\n» **Setup:** complete\n\n` +
@@ -222,7 +237,7 @@ async function setupGuild(guild, ctx) {
 export default {
   name: 'bootsetup',
   register(ctx) {
-    const run = (guild) => setupGuild(guild, ctx).catch(e => console.error('setup-on-boot:', e.message));
+    const run = (guild) => setupGuild(guild, ctx).catch(e => logger.error('setup-on-boot', 'setup-on-boot', e.message));
     ctx.client.once(Events.ClientReady, async (c) => {
       const g = c.guilds.cache.get(ctx.config.guildId);
       if (g) await run(g);

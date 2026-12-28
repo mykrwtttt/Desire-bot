@@ -2,7 +2,6 @@
 // reconciles work missed while offline from server history. Every merge
 // here is idempotent — running it twice changes nothing the second time.
 import { HELPER_TARGET } from './forum.js';
-import { istParts } from './daily.js';
 import { STREAK_EPOCH, migrateStreakEpoch } from './streak.js';
 
 const dayNum = (d) => Math.round(Date.parse(d) / 86_400_000);
@@ -71,14 +70,6 @@ export function missedJoins(members, lastSeenAt, welcomedIds = []) {
   const welcomed = new Set(welcomedIds);
   return (members || []).filter(m => m && !m.user?.bot && !m.pending &&
     m.joinedTimestamp && m.joinedTimestamp > lastSeenAt && !welcomed.has(m.id));
-}
-
-// Daily duplicate guard from history (data lost / fresh host): the bot's
-// own 'daily' embed already posted today (IST) means do not post again.
-export function dailyAlreadyPosted(messages, botId, today) {
-  return (messages || []).some(m => m.author?.id === botId &&
-    m.embeds?.[0]?.title === 'daily' &&
-    istParts(new Date(m.createdTimestamp)).date === today);
 }
 
 // Forum prompt restore from history: latest bot prompt in a thread maps

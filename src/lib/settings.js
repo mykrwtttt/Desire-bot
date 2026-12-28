@@ -3,9 +3,9 @@
 // IDs start empty and are set by the owner with /setup, then saved to
 // data/config.json. Name matching is only a convenience fallback until the
 // owner picks the real channel/role in /setup.
-export const CHANNEL_KEYS = ['cmds', 'mod-logs', 'join-logs', 'message-logs', 'voice-logs', 'bot-logs', 'transcripts', 'storage', 'lvl', 'help', 'resources', 'intro', 'progress', 'daily', 'bump', 'partner', 'chat', 'news', 'rules', 'welcome', 'lounge', 'focus', 'ticket-category'];
+export const CHANNEL_KEYS = ['cmds', 'mod-logs', 'join-logs', 'message-logs', 'voice-logs', 'bot-logs', 'transcripts', 'storage', 'lvl', 'help', 'resources', 'intro', 'progress', 'advice', 'promotion', 'bump', 'partner', 'chat', 'news', 'rules', 'welcome', 'lounge', 'focus', 'ticket-category'];
 export const ROLE_KEYS = ['member', 'updates', 'supporter', 'lvl5', 'lvl10', 'mod', 'admin', 'bump'];
-export const FEATURE_KEYS = ['welcome', 'logs', 'rules', 'streak', 'automod', 'supporter', 'levels', 'sticky', 'social', 'tickets', 'music', 'daily', 'moderation'];
+export const FEATURE_KEYS = ['welcome', 'logs', 'rules', 'streak', 'automod', 'supporter', 'levels', 'sticky', 'social', 'tickets', 'music', 'moderation'];
 // value key -> { config field, type, min/max for ints }
 export const VALUE_DEFS = {
   'automod-delete': { field: 'automodDelete', type: 'bool' },
@@ -16,11 +16,9 @@ export const VALUE_DEFS = {
   'music-247': { field: 'music247', type: 'bool' },
   'supporter-help': { field: 'supporterHelpTarget', type: 'int', min: 1, max: 10000 },
   'supporter-learn': { field: 'supporterLearnTarget', type: 'int', min: 1, max: 1000 },
-  'daily-xp': { field: 'dailyXp', type: 'int', min: 0, max: 1000 },
   'xp-cooldown-sec': { field: 'xpCooldownSec', type: 'int', min: 0, max: 3600 },
   'xp-min': { field: 'xpMin', type: 'int', min: 0, max: 1000 },
   'xp-max': { field: 'xpMax', type: 'int', min: 0, max: 1000 },
-  'daily-hour': { field: 'dailyPostHourIST', type: 'int', min: 0, max: 23 },
   'welcome-text': { field: 'welcomeText', type: 'string' },
   'sticky-intro': { field: 'stickyIntroText', type: 'string' },
   'sticky-progress': { field: 'stickyProgressText', type: 'string' },

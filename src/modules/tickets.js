@@ -10,6 +10,7 @@ import { ticketEmbedText, cleanTicketReason } from '../lib/ticket.js';
 import { styledCategory, normalizeName } from '../lib/structure.js';
 import { transcriptHeader, transcriptPlan, transcriptFileName } from '../lib/logs.js';
 import { linkButton } from '../lib/ui.js';
+import { logger } from '../lib/logger.js';
 
 // Tickets: /report [reason] -> private channel under the last category
 // 《 tickets 》 (owner + staff + bot only), polished embed with rules,
@@ -97,7 +98,7 @@ export default {
           found++;
         }
       }
-      if (found) { ctx.save(); console.log(`tickets: rediscovered ${found} open ticket(s)`); }
+      if (found) { ctx.save(); logger.info('tickets', `rediscovered ${found} open ticket(s)`); }
     });
   },
   async onCommand(interaction, ctx) {

@@ -3,6 +3,7 @@ import { NO_MENTIONS, withNoMentions, denialText, cooldownText } from '../lib/ac
 import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, autocompleteChoices, MUSIC_PAUSED, MUSIC_PAUSED_TEXT } from '../lib/musicQuery.js';
 import { progressBar } from '../lib/ui.js';
+import { logger } from '../lib/logger.js';
 
 // Heavy music stack (@discordjs/voice + youtubei.js) is lazy-loaded only
 // when music is unpaused — while paused it costs zero boot time/RSS on
@@ -68,7 +69,7 @@ function getSession(guildId, ctx) {
     };
     s.player.on(AudioPlayerStatus.Idle, () => advance(guildId, ctx));
     s.player.on('error', e => {
-      console.error('music player error:', e.message);
+      logger.error('music-player-error', 'music player error', e.message);
       advance(guildId, ctx);
     });
     sessions.set(guildId, s);
@@ -100,13 +101,13 @@ function playCurrent(guildId, ctx) {
     if (s.queue.current !== track) { stream.destroy(); return; }
     s.proc = stream;
     stream.on('data', d => { s.streamBytes += d.length; });
-    stream.on('error', e => console.error('music stream error:', e.message));
+    stream.on('error', e => logger.error('music-stream-error', 'music stream error', e.message));
     const resource = createAudioResource(stream, {
       inputType: StreamType.Arbitrary, metadata: track, inlineVolume: true,
     });
     resource.volume?.setVolume(s.volume);
     s.resource = resource; s.startedAt = Date.now();
-    resource.playStream.on('error', e => console.error('music stream error:', e.message));
+    resource.playStream.on('error', e => logger.error('music-stream-error', 'music stream error', e.message));
   s.player.play(resource);
   // Announce once per track, only when audio actually starts.
   entersState(s.player, AudioPlayerStatus.Playing, 60_000).then(() => {
@@ -117,7 +118,7 @@ function playCurrent(guildId, ctx) {
   }).catch(e => {
     if (s.queue.current !== track) return;
     s.streamError = e.message;
-    console.error('music stream failed:', e.message);
+    logger.error('music-stream-failed', 'music stream failed', e.message);
     ctx.log?.(s.guild, 'music stream failed', `» **Track:** ${track.title}\n\n» **Error:** ${e.message}`, 'bot').catch?.(() => {});
     s.textChannel?.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('could not play',
       `**${track.title}**\n\n${musicFailText()}`)] }).catch(() => {});
@@ -213,7 +214,7 @@ export default {
   register(ctx) {
     if (MUSIC_PAUSED) return;
     const log = (title, desc) => {
-      console.error(title, desc);
+      logger.error('music', title, desc);
       const guild = ctx.client.guilds?.cache.get(ctx.config.guildId);
       if (guild) ctx.log(guild, title, desc, 'bot').catch(() => {});
     };
@@ -281,7 +282,7 @@ export default {
       },
     };
     try { await this.onCommand(shim, ctx); }
-    catch (e) { console.error('music prefix:', e.message); }
+    catch (e) { logger.error('music-prefix', 'music prefix', e.message); }
     return false;
   },
   async onCommand(interaction, ctx) {
@@ -322,7 +323,7 @@ export default {
       let tracks;
       try { tracks = await resolveTracks(ctx.config, parsed, interaction.user.id); }
       catch (e) {
-        console.error('music resolve failed:', e.message);
+        logger.error('music-resolve-failed', 'music resolve failed', e.message);
         ctx.log?.(interaction.guild, 'music search failed',
           `» **Search:** ${parsed.target}\n\n» **Error:** ${e.message}`, 'bot').catch?.(() => {});
         return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('could not play',

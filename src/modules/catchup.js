@@ -9,14 +9,15 @@ import { isMeaningful } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
 import { DISBOARD_BOT_ID } from '../lib/moderation.js';
 import { welcomeApi } from './welcome.js';
+import { logger } from '../lib/logger.js';
 
 // Offline catch-up: bot offline gaya, phir online aaya -> jo kaam miss
 // hua woh khud kar le. Runs once on boot (after bootsetup/levels/
-// supporter/forum/sticky/daily have had their turn) and reconciles from
+// supporter/forum/sticky have had their turn) and reconciles from
 // server history: @member + level roles, helper counts/roles, DISBOARD
 // bump supporter count, streaks, missed-join welcomes. Forum timers,
-// stickies and daily already reconcile on boot in their own modules
-// (forum sweep, sticky repost, daily history guard). Everything here
+// stickies already reconcile on boot in their own module
+// (forum sweep, sticky repost). Everything here
 // is idempotent: max-merges + seen-id lists, never duplicates.
 // A 5-minute heartbeat records lastSeenAt while online, so "missed
 // joins" = joined after the bot was last alive, not after last boot.
@@ -186,7 +187,7 @@ async function reconcile(ctx) {
 
     db.catchup.lastSeenAt = Date.now();
     ctx.save();
-    console.log(`catch-up: ${done.length ? done.join(' · ') : 'nothing missed'}`, errors);
+    logger.success('catch-up', `${done.length ? done.join(' · ') : 'nothing missed'}`, errors);
     if (done.length || errors.length)
       await ctx.log(guild, 'offline catch-up',
         `» ${done.length ? done.join('\n\n» ') : 'nothing missed'}` +
@@ -198,8 +199,8 @@ export default {
   name: 'catchup',
   register(ctx) {
     ctx.client.once(Events.ClientReady, () => {
-      // After bootsetup/levels/supporter/forum/sticky/daily boot work.
-      setTimeout(() => reconcile(ctx).catch(e => console.error('catch-up:', e.message)), 40_000);
+      // After bootsetup/levels/supporter/forum/sticky boot work.
+      setTimeout(() => reconcile(ctx).catch(e => logger.error('catch-up', 'catch-up', e.message)), 40_000);
       // Heartbeat: while online, lastSeenAt keeps moving.
       setInterval(() => {
         if (!ctx.client.isReady()) return; // disconnected time is offline time

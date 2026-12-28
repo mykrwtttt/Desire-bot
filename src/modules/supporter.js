@@ -4,6 +4,7 @@ import { progressBar } from '../lib/ui.js';
 import { mergeSupporterCounts } from '../lib/stateless.js';
 import { isMeaningful, contentHash, dailyCap, threadCap } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
+import { logger } from '../lib/logger.js';
 const threadCounts = new Map();
 
 // Supporter auto-role: 50 help contributions + 3 resources posts (targets
@@ -67,8 +68,8 @@ export default {
           }
           for (const [id, c] of Object.entries(counts)) mergeSupporterCounts(ctx.user(id), c);
           ctx.save();
-          console.log(`supporter: forum scan rebuilt counts for ${Object.keys(counts).length} member(s)`);
-        } catch (e) { console.error('supporter forum scan:', e.message); }
+          logger.info('supporter', `forum scan rebuilt counts for ${Object.keys(counts).length} member(s)`);
+        } catch (e) { logger.error('supporter-forum-scan', 'supporter forum scan', e.message); }
         for (const member of guild.members.cache.values()) {
           if (member.user.bot) continue;
           const rec = ctx.user(member.id);

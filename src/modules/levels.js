@@ -3,6 +3,7 @@ import { xpGain, canGainXp, levelFromXp, levelProgress, xpForLevel, LEVEL_REWARD
 import { progressBar, pct, UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 import { isMeaningful, contentHash, dailyCap } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
+import { logger } from '../lib/logger.js';
 
 // XP levels continuing from Lurkr, NOT scratch: on boot, members holding
 // lvl 5 / lvl 10 / mod(lvl 25) roles are seeded to that level's XP if
@@ -61,7 +62,7 @@ async function seedFromRoles(guild, ctx) {
     await ctx.log(guild, 'levels seeded from roles',
       `» ${seeded} member(s) continued from their Lurkr level roles — nobody restarted from zero.`);
   }
-  console.log(`levels: seeded ${seeded} member(s) from level roles`);
+  logger.info('levels', `seeded ${seeded} member(s) from level roles`);
 }
 function rankOf(db, id) {
   const sorted = Object.entries(db.users)
@@ -78,7 +79,7 @@ export default {
       setTimeout(async () => {
         const guild = c.guilds.cache.get(ctx.config.guildId);
         if (guild && ctx.isEnabled('levels'))
-          await seedFromRoles(guild, ctx).catch(e => console.error('level seed:', e.message));
+          await seedFromRoles(guild, ctx).catch(e => logger.error('level-seed', 'level seed', e.message));
       }, 6_000); // seed before catch-up role sync (40s)
     });
   },

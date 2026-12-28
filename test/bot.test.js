@@ -43,7 +43,7 @@ test('commands defined',()=>{
   assert.deepEqual(COMMANDS.map(c=>c.name),
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
-     'rank','profile','leaderboard','xp','setlevel','daily','partner','report','streak','supporter',
+     'rank','profile','leaderboard','xp','setlevel','partner','report','streak','supporter',
      'nowplaying','loop','shuffle','translate','Translate to English','welcome-test','leave-test','partner-test','support-test','warnings','announce']);
 });
 test('music queue',()=>{
@@ -116,10 +116,10 @@ test('internal settings (hardcoded Desire defaults)',()=>{
   const cfg={channels:{cmds:{id:'',name:'cmds'}},
     roles:{member:{id:'',name:'member'}},disabledFeatures:[],xpExcludeIds:['9'],
     automodDelete:false,invite:'',ownerId:'',musicMaxQueue:100,musicIdleLeaveSec:120,
-    supporterHelpTarget:50,supporterLearnTarget:3,dailyXp:25,xpCooldownSec:60,
+    supporterHelpTarget:50,supporterLearnTarget:3,xpCooldownSec:60,
     stickyIntroText:'',stickyProgressText:'',stickyBumpText:'x'};
   // fill rest of channel/role keys like real config
-  for(const k of ['lvl','help','resources','intro','progress','daily','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage']) cfg.channels[k]={id:'',name:k};
+  for(const k of ['lvl','help','resources','intro','progress','advice','promotion','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage']) cfg.channels[k]={id:'',name:k};
   for(const k of ['updates','supporter','lvl5','lvl10','mod','admin','bump']) cfg.roles[k]={id:'',name:k};
   assert.equal(applySetting(cfg,'channel','cmds','111').ok,true);
   assert.equal(cfg.channels.cmds.id,'111');
@@ -143,22 +143,13 @@ test('internal settings (hardcoded Desire defaults)',()=>{
   assert.equal(cfg2.supporterHelpTarget,10);
 });
 
-import {dailyForDate,shouldPostDaily,istParts} from '../src/lib/daily.js';
-import {STRUCTURE,ROLES,styledCategory,normalizeName} from '../src/lib/structure.js';
-test('daily post IST 7am',()=>{
-  assert.equal(istParts(new Date('2026-12-28T01:30:00Z')).hour,7);
-  assert.equal(shouldPostDaily(null,new Date('2026-12-28T01:30:00Z')),true);
-  assert.equal(shouldPostDaily('2026-12-28',new Date('2026-12-28T01:30:00Z')),false);
-  assert.equal(shouldPostDaily(null,new Date('2026-12-27T20:00:00Z')),false); // 1:30 AM IST
-  const d=dailyForDate('2026-12-28'); assert.ok(d.quote && d.task);
-  assert.notDeepEqual(dailyForDate('2026-12-29'),d);
-});
+import {STRUCTURE,ROLES,styledCategory,normalizeName,isRemovedDailyChannel} from '../src/lib/structure.js';
 test('structure hardcoded Desire',()=>{
   assert.deepEqual(STRUCTURE.map(g=>g.category),['start','social','self improvement','voice','staff','tickets']);
   const ticketsCat=STRUCTURE.at(-1);
   assert.equal(ticketsCat.private,true); assert.deepEqual(ticketsCat.channels,[]); // only tickets go here
   const names=STRUCTURE.flatMap(g=>g.channels.map(c=>c.name));
-  for(const n of ['rules','news','intro','lvl','bump','chat','cmds','daily','progress','help','resources','partner','lounge','focus','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage'])
+  for(const n of ['rules','news','intro','lvl','bump','chat','cmds','advice','progress','help','resources','partner','promotion','lounge','focus','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage'])
     assert.ok(names.includes(n),n);
   const bump=STRUCTURE[0].channels.find(c=>c.name==='bump');
   assert.equal(bump.slowmode,5); assert.equal(bump.perms.appCommands,true); assert.equal(bump.perms.send,true); assert.equal(bump.perms.reactions,true);
@@ -376,7 +367,7 @@ test('welcome 30min, leave DM only, no tagline, blue rejoin link',()=>{
   assert.doesNotMatch(welcome,/Welcome \$\{member\}/);
   assert.match(welcome,/content: `\$\{member\}`/);
   assert.match(welcome,/Welcome to Desire/);
-  for(const f of ['Daily goals','Silent focus','Progress','Help','Resources','Partner','Levels'])
+  for(const f of ['Advice','Silent focus','Progress','Help','Resources','Partner','Promotion','Levels'])
     assert.ok(welcome.includes(f),f);
   assert.match(welcome,/member\.send\(\{ allowedMentions: \{ parse: \[\] \}/);
   assert.match(src,/Welcome to the server/);
@@ -387,20 +378,20 @@ import {RULES_BUTTONS,serverMapText,guideText} from '../src/lib/rulesGuide.js';
 test('rules map/guide buttons open accurate ephemeral content',()=>{
   const mention=(k)=>`<#${k}>`;
   const map=serverMapText(mention,'---');
-  for(const ch of ['rules','news','intro','lvl','bump','chat','cmds','daily','progress','help','resources','partner','lounge','focus'])
+  for(const ch of ['rules','news','intro','lvl','bump','chat','cmds','advice','progress','help','resources','partner','promotion','lounge','focus'])
     assert.match(map,new RegExp(`<#${ch}>`));
   assert.doesNotMatch(map,/bot-logs|mod-logs|storage|#learn|#pic/); // no staff, no old names
   const guide=guideText(mention,'---');
-  for(const f of ['features & commands','what posting earns you','roles & perks','Partner','Daily','Streak','Levels','Music','Report','Translate'])
+  for(const f of ['features & commands','what posting earns you','roles & perks','Partner','Advice','Promotion','Streak','Levels','Music','Report','Translate'])
     assert.match(guide,new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
   for(const c of ['help, partner, bump and mentions','After 2 days, the bot asks if it is resolved','mentions 2–3 helpers, online first, best match first','No reply for 7 days — the post closes','selected looking for a partner in onboarding','your role is removed and the post closes','the post closes, but your role stays','Bump 5 times and the bot gives you supporter','Vote on Top.gg'])
     assert.ok(guide.includes(c),c);
   assert.doesNotMatch(guide,/buddy/i);
-  for(const c of ['/partner found','/daily','/streak show','/rank','/leaderboard','/play','/report','/supporter','/help','/translate'])
+  for(const c of ['/partner found','/streak show','/rank','/leaderboard','/play','/report','/supporter','/help','/translate'])
     assert.ok(guide.includes(c),c);
   for(const r of ['@help helper','@resources helper','@partner helper','@supporter','@lvl 5','@lvl 10','@member','@looking for partner','5 successful bumps','10 helpful replies'])
     assert.ok(guide.includes(r),r);
-  for(const ch of ['progress','help','resources','partner','bump','chat','intro','daily','cmds','lounge','lvl'])
+  for(const ch of ['progress','help','resources','partner','promotion','advice','bump','chat','intro','cmds','lounge','lvl'])
     assert.match(guide,new RegExp(`<#${ch}>`));
   assert.ok(guide.length<4096,'guide fits one embed');
   assert.doesNotMatch(guide,/Start here|Silent focus/); // map explains channels, guide explains features
@@ -459,7 +450,7 @@ test('auto member role join + boot sync, bots excluded',async()=>{
   assert.match(bs,/@member granted to/);
 });
 
-import {streakFromDates,mergeStreak,mergeHelperCounts,unseenBumps,missedJoins,dailyAlreadyPosted,forumPromptState} from '../src/lib/catchup.js';
+import {streakFromDates,mergeStreak,mergeHelperCounts,unseenBumps,missedJoins,forumPromptState} from '../src/lib/catchup.js';
 test('offline catch-up merges are idempotent, no duplicates',()=>{
   // Streak rebuilt from history dates
   assert.deepEqual(streakFromDates(['2026-12-26','2026-12-27','2026-12-28'],'2026-12-28'),
@@ -482,11 +473,6 @@ test('offline catch-up merges are idempotent, no duplicates',()=>{
   const mk=(id,joined,bot=false,pending=false)=>({id,joinedTimestamp:joined,pending,user:{bot}});
   assert.deepEqual(missedJoins([mk('a',2000)],null,[]),[]);
   assert.deepEqual(missedJoins([mk('a',2000),mk('b',500),mk('c',3000,true),mk('d',3000,false,true),mk('e',3000)],1000,['e']).map(m=>m.id),['a']);
-  // Daily history guard
-  const noonIST=Date.parse('2026-12-28T06:30:00Z');
-  assert.equal(dailyAlreadyPosted([{author:{id:'bot'},embeds:[{title:'daily'}],createdTimestamp:noonIST}],'bot','2026-12-28'),true);
-  assert.equal(dailyAlreadyPosted([{author:{id:'bot'},embeds:[{title:'daily'}],createdTimestamp:noonIST}],'bot','2026-12-29'),false);
-  assert.equal(dailyAlreadyPosted([{author:{id:'x'},embeds:[{title:'daily'}],createdTimestamp:noonIST}],'bot','2026-12-28'),false);
   // Forum prompt restore from history
   assert.deepEqual(forumPromptState([
     {author:{id:'bot'},embeds:[{title:'is your issue resolved?'}],createdTimestamp:100},
@@ -500,8 +486,6 @@ test('offline catch-up merges are idempotent, no duplicates',()=>{
   const cu=readFileSync(new URL('../src/modules/catchup.js',import.meta.url),'utf8');
   for(const s of ['syncMemberRole','syncRewardRoles','missedJoins','mergeHelperCounts','mergeStreak','unseenBumps','lastSeenAt','offline catch-up'])
     assert.match(cu,new RegExp(s));
-  const d=readFileSync(new URL('../src/modules/daily.js',import.meta.url),'utf8');
-  assert.match(d,/dailyAlreadyPosted/);
   const f=readFileSync(new URL('../src/modules/forum.js',import.meta.url),'utf8');
   assert.match(f,/forumPromptState/);
 });
@@ -1298,4 +1282,119 @@ test('button spam guard: rapid clicks register once, latest select wins',async()
   const idx=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
   assert.match(idx,/buttonGuard\.acquire/);
   assert.match(idx,/acquireQueued/);
+});
+
+import {PROMOTION_COOLDOWN_MS,promotionCheck,recordPromotion,recordPromotionViolation,rebuildPromotionFromHistory,formatPromotionWait,isPromotionThreadStarter,markPromotionThreadStarter} from '../src/lib/promotion.js';
+import {FORUMS} from '../src/lib/forum.js';
+test('advice forum + promotion replace daily, link rules, 24h cooldown',()=>{
+  const self=STRUCTURE.find(g=>g.category==='self improvement');
+  assert.deepEqual(self.channels.map(c=>c.name),
+    ['advice','progress','help','resources','partner','promotion']);
+  const advice=self.channels[0], promotion=self.channels.at(-1);
+  assert.equal(advice.type,'forum');
+  assert.deepEqual(advice.tags,['study','fitness','habits','life','second opinion']);
+  assert.match(advice.guidelines,/second opinions/);
+  assert.match(advice.guidelines,/No self-promotion links/);
+  assert.match(advice.guidelines,/medical, legal or emergency/);
+  assert.equal(advice.perms.send,true); assert.equal(advice.perms.threads,true);
+  assert.equal(promotion.type,'text'); assert.equal(promotion.slowmode,30);
+  assert.match(promotion.topic,/One post every 24 hours/);
+  assert.equal(isRemovedDailyChannel({name:'daily',parentId:'self'},'self'),true);
+  assert.equal(isRemovedDailyChannel({name:'daily',parentId:'other'},'self'),false);
+  assert.equal(isRemovedDailyChannel({name:'advice',parentId:'self'},'self'),false);
+  // Advice is discussion only: no lifecycle prompt/helper mention system.
+  assert.equal(FORUMS.includes('advice'),false);
+  assert.equal(LIFECYCLE_FORUMS.includes('advice'),false);
+  // Daily command/module gone everywhere user-facing.
+  assert.equal(COMMANDS.some(c=>c.name==='daily'),false);
+  const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
+  assert.doesNotMatch(idx,/daily/);
+  for(let i=0;i<helpPagesFor(2).length;i++)
+    assert.doesNotMatch(helpPage(2,i).description,/\/daily|#daily/);
+  assert.match(helpPage(0,3).description,/#promotion — one post every 24 hours/);
+  const guide=guideText((k)=>`<#${k}>`,'---');
+  assert.doesNotMatch(guide,/\/daily|<#daily>/);
+  assert.match(guide,/One post every 24 hours/);
+  const sticky=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
+  assert.match(sticky,/One post every 24 hours/);
+  assert.match(sticky,/'promotion'/);
+  // Link policy: invite/self-promo only promotion; resource links preserved.
+  assert.ok(checkContent('join discord.gg/abc123','',{channelKey:'chat'}).length);
+  assert.deepEqual(checkContent('join discord.gg/abc123','',{channelKey:'promotion'}),[]);
+  assert.deepEqual(checkContent('free course https://example.com/course','',{channelKey:'resources'}),[]);
+  assert.deepEqual(checkContent('this helped me https://example.com/guide','',{channelKey:'advice'}),[]);
+  assert.ok(checkContent('check out my channel https://youtube.com/@me','',{channelKey:'advice'}).length);
+  assert.ok(checkContent('free nitro giveaway https://example.com','',{channelKey:'promotion'}).length);
+  assert.deepEqual(checkContent('join https://discord.gg/ZUUQAH487w','ZUUQAH487w',{channelKey:'chat'}),[]);
+  // 24h cooldown: first allowed, rapid second blocked, expiry allowed.
+  const db={}, now=1_800_000_000_000;
+  assert.equal(promotionCheck(db,'u1',now).allowed,true);
+  recordPromotion(db,'u1',now,'m1');
+  const second=promotionCheck(db,'u1',now+1000);
+  assert.equal(second.allowed,false);
+  assert.equal(second.remainingMs,PROMOTION_COOLDOWN_MS-1000);
+  assert.equal(promotionCheck(db,'u1',now+PROMOTION_COOLDOWN_MS).allowed,true);
+  assert.equal(formatPromotionWait(90*60_000),'1h 30m');
+  // Persistence shape survives JSON round-trip (restart-safe store).
+  const restored=JSON.parse(JSON.stringify(db));
+  assert.equal(promotionCheck(restored,'u1',now+1000).allowed,false);
+  // Repeat abuse logs only on second extra attempt in same window.
+  assert.equal(recordPromotionViolation(db,'u1',now+2000).shouldLog,false);
+  assert.equal(recordPromotionViolation(db,'u1',now+3000).shouldLog,true);
+  assert.equal(recordPromotionViolation(db,'u1',now+4000).shouldLog,false);
+  // History rebuild after data loss, latest wins, old posts ignored.
+  const db2={};
+  assert.equal(rebuildPromotionFromHistory(db2,[
+    {id:'a',authorId:'u2',createdTimestamp:now-1000},
+    {id:'b',authorId:'u2',createdTimestamp:now-500},
+    {id:'c',authorId:'u3',createdTimestamp:now-PROMOTION_COOLDOWN_MS-1},
+    {id:'d',author:{id:'bot',bot:true},createdTimestamp:now},
+  ],now),2);
+  assert.equal(promotionCheck(db2,'u2',now).allowed,false);
+  assert.equal(promotionCheck(db2,'u3',now).allowed,true);
+  // Thread starter allowed once, then cooldown applies in same thread.
+  const db3={}; recordPromotion(db3,'u4',now,'',{threadId:'t1',threadStarterUsed:false});
+  assert.equal(isPromotionThreadStarter(db3,'u4','t1'),true);
+  markPromotionThreadStarter(db3,'u4','m9');
+  assert.equal(isPromotionThreadStarter(db3,'u4','t1'),false);
+  assert.equal(promotionCheck(db3,'u4',now+1000).allowed,false);
+  // Wiring: staff exempt, notice, delete, thread handling, catch-up.
+  const auto=readFileSync(new URL('../src/modules/automod.js',import.meta.url),'utf8');
+  for(const s of ['promotionCheck','recordPromotion','rebuildPromotionFromHistory','onThreadCreate','isStaff(msg.member)','One post every 24 hours','promotion cooldown abuse'])
+    assert.ok(auto.includes(s),s);
+  const boot=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
+  assert.match(boot,/isRemovedDailyChannel/);
+  assert.match(boot,/#daily deleted \(removed\)/);
+});
+
+import {formatLog,formatBanner,redactSecrets,createLogger} from '../src/lib/logger.js';
+test('colored console logger: clean, secret-safe, plain fallback',()=>{
+  const now=new Date('2026-12-28T19:00:00Z'); // 12:30 AM IST
+  const plain=formatLog('success','online','Desire bot online as Desire#4226',[],{color:false,now});
+  assert.equal(plain,'[00:30:00 IST] ✓ ONLINE     Desire bot online as Desire#4226');
+  assert.doesNotMatch(plain,/\x1b\[/);
+  const colored=formatLog('warn','setup','check channels',[],{color:true,now});
+  assert.match(colored,/\x1b\[33m⚠\x1b\[0m/);
+  assert.match(colored,/\x1b\[35mSETUP/);
+  assert.match(formatBanner({color:false}),/DESIRE · self improvement bot/);
+  assert.doesNotMatch(formatBanner({color:false}),/\x1b\[/);
+  const secret='abcdefghijklmnopqrstuvwx.abcdef.abcdefghijklmnopqrstuvwxyz123';
+  const safe=formatLog('error','bot',`failed DISCORD_TOKEN=${secret}`,[new Error(`Bearer ${secret}`)],{color:false,now});
+  assert.doesNotMatch(safe,new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+  assert.match(safe,/\[redacted\]/);
+  assert.equal(redactSecrets('TOKEN=abc123'),'TOKEN=[redacted]');
+  // Non-TTY / NO_COLOR fallback writes plain readable lines.
+  let out=''; const stream={isTTY:true,write:s=>{out+=s;}};
+  createLogger({stream,errorStream:stream,env:{NO_COLOR:'1'},now:()=>now})
+    .info('features','automod, sticky');
+  assert.doesNotMatch(out,/\x1b\[/); assert.match(out,/FEATURES/);
+  out=''; const tty={isTTY:true,write:s=>{out+=s;}};
+  createLogger({stream:tty,errorStream:tty,env:{},now:()=>now})
+    .success('commands','registered');
+  assert.match(out,/\x1b\[32m✓\x1b\[0m/);
+  // No raw console.* left in bot code.
+  for(const f of ['src/index.js','src/modules/bootsetup.js','src/modules/catchup.js','src/modules/automod.js']){
+    const src=readFileSync(new URL('../'+f,import.meta.url),'utf8');
+    assert.doesNotMatch(src,/console\.(log|warn|error)/,f);
+  }
 });
