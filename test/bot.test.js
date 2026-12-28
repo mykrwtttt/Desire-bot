@@ -317,3 +317,21 @@ test('stderr tail keeps last lines', () => {
   assert.equal(stderrTail('', 5), '');
   assert.equal(stderrTail('only\n\n', 5), 'only');
 });
+
+import {countContribution,countBump,isBumpSuccess,nextStage,dueAction,pickHelpers,WAIT_MS} from '../src/lib/forum.js';
+test('forum roles + lifecycle', () => {
+  const rec={}; let r; for(let i=0;i<10;i++) r=countContribution(rec,'help');
+  assert.equal(r.earned,true); assert.equal(rec.forumHelp.help,10);
+  const b={}; for(let i=0;i<5;i++) r=countBump(b); assert.equal(r.earned,true);
+  assert.equal(isBumpSuccess('Bump done! Check it on DISBOARD'),true);
+  assert.equal(isBumpSuccess('Please wait 2 hours, cooldown'),false);
+  assert.equal(nextStage('resolved','yes'),'close');
+  assert.equal(nextStage('resolved','no'),'need');
+  assert.equal(nextStage('need','yes'),'helpers');
+  assert.equal(nextStage('need','no'),'wait');
+  assert.equal(dueAction({stage:'resolved',askedAt:0},WAIT_MS),'close');
+  assert.equal(dueAction({stage:'wait',askedAt:0},WAIT_MS),'ask-resolved');
+  assert.equal(dueAction({stage:'resolved',askedAt:0},1000),null);
+  const picked=pickHelpers([{id:'1',online:true},{id:'2',online:false},{id:'3',online:true,bot:true},{id:'4',online:true}],'1');
+  assert.deepEqual(picked.map(p=>p.id),['4']);
+});
