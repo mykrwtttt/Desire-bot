@@ -13,6 +13,7 @@ export const VALUE_DEFS = {
   'owner-id': { field: 'ownerId', type: 'string' },
   'music-max-queue': { field: 'musicMaxQueue', type: 'int', min: 1, max: 500 },
   'music-idle-leave-sec': { field: 'musicIdleLeaveSec', type: 'int', min: 10, max: 3600 },
+  'music-247': { field: 'music247', type: 'bool' },
   'supporter-help': { field: 'supporterHelpTarget', type: 'int', min: 1, max: 10000 },
   'supporter-learn': { field: 'supporterLearnTarget', type: 'int', min: 1, max: 1000 },
   'daily-xp': { field: 'dailyXp', type: 'int', min: 0, max: 1000 },
