@@ -194,6 +194,10 @@ export default {
         await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'Only staff can claim a ticket.')] });
         return true;
       }
+      if (t.claimedBy === interaction.user.id) {
+        await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'You have already claimed this ticket.')] });
+        return true;
+      }
       if (t.claimedBy && t.claimedBy !== interaction.user.id) {
         await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'This ticket is already claimed by another staff member.')] });
         return true;
@@ -212,6 +216,10 @@ export default {
         await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
           embeds: [ctx.embed('ticket', 'Ticket claimed. Support will reach out here.')] }).catch(() => {});
       });
+      return true;
+    }
+    if (t.open === false) {
+      await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'This ticket is already closing.')] });
       return true;
     }
     if (interaction.user.id !== t.userId && !ctx.isStaff(interaction.member)) {

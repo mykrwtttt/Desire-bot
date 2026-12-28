@@ -219,8 +219,12 @@ export default {
     await interaction.deferUpdate().catch(() => {});
     await interaction.message.edit({ components: [] }).catch(() => {});
     const next = nextStage(kind, answer);
-    if (next === 'close') { await closeThread(thread, ctx, 'Issue resolved.'); return true; }
+    if (next === 'close') {
+      db.forums[thread.id] = { ...st, stage: 'closed', askedAt: Date.now() }; ctx.save();
+      await closeThread(thread, ctx, 'Issue resolved.'); return true;
+    }
     if (next === 'partner-done') {
+      db.forums[thread.id] = { ...st, stage: 'closed', askedAt: Date.now() }; ctx.save();
       // Found / no longer looking: role off + every open partner post
       // closed, so mentions and prompts stop for good.
       await partnerDone(thread.guild, ctx, st.owner,

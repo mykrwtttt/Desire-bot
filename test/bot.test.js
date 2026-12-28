@@ -1154,7 +1154,7 @@ test('paginated help: pages, visibility, buttons, invoker-only, expiry',()=>{
   for(let i=0;i<helpPagesFor(0).length;i++){
     const v=helpPage(0,i);
     assert.doesNotMatch(v.description,/\/purge|\/ban|\/xp|\/welcome-test|Staff|Admin/,v.id);
-    assert.equal(v.footer,`Page ${i+1} of 6 • Desire`);
+    assert.equal(v.footer,`${i+1} of 6 • Desire`);
     assert.match(v.title,/^Help — /);
     assert.doesNotMatch(v.title,/[\p{Extended_Pictographic}]/u);
     assert.doesNotMatch(v.description,/<@[!&]?\d+>|@everyone|@here/);
@@ -1188,7 +1188,7 @@ test('paginated help: pages, visibility, buttons, invoker-only, expiry',()=>{
   assert.equal(resolveHelpPress(st('select',6),{userId:'111',currentLevel:0,selectValue:'staff',now:2000}).error,'expired');
   // Footer renders through the shared embed builder, still no timestamp.
   const e=buildEmbed(helpPage(0,0).title,helpPage(0,0).description,{footer:helpPage(0,0).footer});
-  assert.equal(e.data.footer.text,'Page 1 of 6 • Desire');
+  assert.equal(e.data.footer.text,'1 of 6 • Desire');
   assert.equal(e.data.timestamp,undefined);
   assert.equal(e.data.author.name,'Desire');
 });
@@ -1203,7 +1203,7 @@ test('paginated help module: invoker-only buttons edit same message',async()=>{
   let payload=null;
   await mod.run('help',{},{guild,member,channel:{id:'c1'},reply:async p=>{payload=p;}},ctx);
   assert.equal(payload.embeds[0].title,'Help — Overview');
-  assert.equal(payload.embeds[0].footer,'Page 1 of 6 • Desire');
+  assert.equal(payload.embeds[0].footer,'1 of 6 • Desire');
   assert.deepEqual(payload.allowedMentions,{parse:[]});
   assert.equal(payload.components[0][0].kind,'select');
   const nextId=payload.components[1][2].customId;
@@ -1213,7 +1213,7 @@ test('paginated help module: invoker-only buttons edit same message',async()=>{
     update:async p=>{updated=p;},reply:async()=>{throw new Error('should update');}};
   assert.equal(await mod.onButton(press,ctx),true);
   assert.equal(updated.embeds[0].title,'Help — Member');
-  assert.equal(updated.embeds[0].footer,'Page 2 of 6 • Desire');
+  assert.equal(updated.embeds[0].footer,'2 of 6 • Desire');
   // Someone else presses: ephemeral denial, no update.
   let denied=null;
   const other={...press,user:{id:'222'},member:{id:'222',staff:false,admin:false},
@@ -1226,7 +1226,76 @@ test('paginated help module: invoker-only buttons edit same message',async()=>{
   let staffPayload=null;
   await mod.run('help',{},{guild,member:{id:'333',staff:true,admin:false},
     channel:{id:'c1'},reply:async p=>{staffPayload=p;}},ctx);
-  assert.equal(staffPayload.embeds[0].footer,'Page 1 of 7 • Desire');
+  assert.equal(staffPayload.embeds[0].footer,'1 of 7 • Desire');
   assert.ok(staffPayload.components[0][0].options.some(o=>o.value==='staff'));
   assert.ok(!staffPayload.components[0][0].options.some(o=>o.value==='admin'));
+});
+test('no meta/instruction wording in user-visible bot text',async()=>{
+  const banned=/clean pages?|visually clean|clean showcase|showcase|like other bots|user asked|as requested|pagination|paginated|one clean|browse|this menu|help menu|announcement embed|welcome embed|leave embed|in one card|say hello properly|ask properly/i;
+  // Every help category at every visibility level, incl. select labels.
+  for(const level of [0,1,2]) for(let i=0;i<helpPagesFor(level).length;i++){
+    const v=helpPage(level,i);
+    assert.doesNotMatch(`${v.title}\n${v.description}\n${v.footer}`,banned,v.id);
+    assert.doesNotMatch(v.description,/\bpages?\b/i,v.id);
+  }
+  const comps=helpComponents({ownerId:'111',level:2,page:0,issuedAt:1000});
+  assert.equal(comps[0][0].placeholder,'Choose a category');
+  assert.doesNotMatch(JSON.stringify(comps),banned);
+  assert.match(helpPage(0,0).description,/Welcome to Desire/);
+  assert.match(helpPage(0,0).description,/Choose a category below to see its commands/);
+  // Source scan of shipped strings (comments and the translate/sticky
+  // Hinglish dictionaries are not user-visible copy).
+  const {readdirSync}=await import('node:fs');
+  const root=new URL('../src/',import.meta.url);
+  const files=readdirSync(root,{recursive:true}).filter(f=>String(f).endsWith('.js'));
+  for(const f of files){
+    if(String(f).endsWith('lib/translate.js')||String(f).endsWith('modules/sticky.js')) continue;
+    const src=readFileSync(new URL(f,root),'utf8')
+      .split('\n').filter(l=>!l.trim().startsWith('//')).join('\n');
+    assert.doesNotMatch(src,banned,String(f));
+  }
+});
+import {ButtonGuard,buttonKey} from '../src/lib/buttonGuard.js';
+test('button spam guard: rapid clicks register once, latest select wins',async()=>{
+  const g=new ButtonGuard();
+  const press=(interactionId,customId,extra={})=>g.acquire({interactionId,customId,
+    userId:'u1',messageId:'m1',channelId:'c1',now:1000,...extra});
+  // Same interaction delivered twice: second ignored.
+  const a=press('i1','ui:profile:u1'); assert.equal(a.ok,true);
+  assert.equal(press('i1','ui:profile:u1').reason,'duplicate');
+  // Alternating quick buttons on same message while busy: dropped.
+  assert.equal(press('i2','ui:leaderboard').reason,'busy');
+  assert.equal(press('i3','rules:map').reason,'busy');
+  a.release(1000);
+  // Cooldown after: rapid re-press dropped, later press allowed.
+  assert.equal(press('i4','ui:profile:u1').reason,'cooldown');
+  assert.equal(g.acquire({interactionId:'i5',customId:'ui:profile:u1',userId:'u1',
+    messageId:'m1',channelId:'c1',now:1000+3001}).ok,true);
+  // Ticket claim/close share one lock across users and actions.
+  const g2=new ButtonGuard();
+  const claim=g2.acquire({interactionId:'t1',customId:'ticket_claim',userId:'s1',messageId:'m9',channelId:'ticket1',now:0});
+  assert.equal(claim.ok,true);
+  assert.equal(g2.acquire({interactionId:'t2',customId:'ticket_close',userId:'owner',messageId:'m9',channelId:'ticket1',now:0}).reason,'busy');
+  assert.equal(g2.acquire({interactionId:'t3',customId:'ticket_claim',userId:'s2',messageId:'m9',channelId:'ticket1',now:0}).reason,'busy');
+  claim.release(0);
+  assert.equal(g2.acquire({interactionId:'t4',customId:'ticket_close',userId:'owner',messageId:'m9',channelId:'ticket1',now:100}).reason,'cooldown');
+  // Forum Yes/No share one lock per thread.
+  const g3=new ButtonGuard();
+  assert.equal(g3.acquire({interactionId:'f1',customId:'forum:resolved:yes',userId:'o1',messageId:'m2',channelId:'th1',now:0}).ok,true);
+  assert.equal(g3.acquire({interactionId:'f2',customId:'forum:resolved:no',userId:'o1',messageId:'m2',channelId:'th1',now:0}).reason,'busy');
+  // Help rapid Next/select: queued, latest only survives.
+  const g4=new ButtonGuard();
+  const h1=g4.acquire({interactionId:'h1',customId:'help:v1:u1:0:0:next',userId:'u1',messageId:'mh',channelId:'c1',now:0,payload:{id:'h1'}});
+  assert.equal(h1.ok,true);
+  const q1=g4.acquire({interactionId:'h2',customId:'help:v1:u1:0:1:select',userId:'u1',messageId:'mh',channelId:'c1',now:0,payload:{id:'h2',values:['music']}});
+  const q2=g4.acquire({interactionId:'h3',customId:'help:v1:u1:0:1:select',userId:'u1',messageId:'mh',channelId:'c1',now:0,payload:{id:'h3',values:['support']}});
+  assert.equal(q1.queued,true); assert.equal(q2.queued,true);
+  assert.deepEqual(h1.release(0),{id:'h3',values:['support']}); // latest only
+  // Key grouping sanity.
+  assert.equal(buttonKey({customId:'ticket_close',channelId:'x'}).key,'ticket:x');
+  assert.match(buttonKey({customId:'help:v1:u:0:0:next',userId:'u',messageId:'m'}).key,/^help:m:u$/);
+  // Dispatcher actually uses the guard for every button/select.
+  const idx=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
+  assert.match(idx,/buttonGuard\.acquire/);
+  assert.match(idx,/acquireQueued/);
 });

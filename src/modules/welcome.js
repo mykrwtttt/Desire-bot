@@ -126,7 +126,7 @@ export default {
     return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [embed('test sent',
       `${isWelcome ? 'Welcome' : 'Leave'} test sent for **${target.user.username}**. ` +
       (isWelcome
-        ? 'One channel embed (deletes itself in 30 minutes) and one DM guide were sent.'
-        : 'The leave embed goes to DM only.'))] });
+        ? 'The welcome message (deletes itself in 30 minutes) and DM guide were sent.'
+        : 'The leave message goes to DM only.'))] });
   },
 };

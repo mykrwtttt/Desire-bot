@@ -56,7 +56,7 @@ export function guideText(mention, SEP) {
     `**features & commands**\n\n` +
     `🎯 **Daily** — \`/daily\` shows today's quote and one small task. The same post lands in ${mention('daily')} every morning — react, reply in the thread, and do the task.\n\n` +
     `🔥 **Streak** — \`/streak show\` is your streak, \`/streak leaderboard\` is the top streaks. Only posting in ${mention('progress')} on consecutive days counts. Chat, help, resources and partner do not count.\n\n` +
-    `⭐ **Levels** — stay active to earn XP. \`/rank\` shows your level, XP and server position; \`/leaderboard\` shows the top members. \`/profile\` shows your level, streak, supporter progress, helper roles and bumps in one card. Level ups land in ${mention('lvl')}.\n\n` +
+    `⭐ **Levels** — stay active to earn XP. \`/rank\` shows your level, XP and server position; \`/leaderboard\` shows the top members. \`/profile\` shows your level, streak, supporter progress, helper roles and bumps. Level ups land in ${mention('lvl')}.\n\n` +
     `🎧 **Music** — paused for now. \`/play\` in ${mention('cmds')} (for ${mention('lounge')}) will say it is being worked on.\n\n` +
     `🌐 **Translate** — do not understand a message? Right-click it → Apps → **Translate to English**, or use \`/translate\` with any text. Only you see the result, nothing in chat changes.\n\n` +
     `🆘 **Report** — \`/report\` opens a private support ticket with the staff. Use it for problems, reports or anything private. Inside the ticket, do not ping staff — support will reach out as fast as they can.\n\n` +

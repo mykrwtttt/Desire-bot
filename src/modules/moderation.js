@@ -277,13 +277,13 @@ export default {
     });
     if (resolved.error === 'not-yours') {
       await interaction.reply({ ephemeral: true, allowedMentions: NO_MENTIONS,
-        embeds: [ctx.embed('help', 'This help menu belongs to someone else. Run `/help` to get your own.')] })
+        embeds: [ctx.embed('help', 'This help message belongs to someone else. Run `/help` to get your own.')] })
         .catch(() => {});
       return true;
     }
     if (resolved.error) {
       await interaction.update({ allowedMentions: NO_MENTIONS, components: [],
-        embeds: [ctx.embed('help', 'This help menu has expired. Run `/help` again.')] })
+        embeds: [ctx.embed('help', 'This help message has expired. Run `/help` again.')] })
         .catch(() => {});
       return true;
     }

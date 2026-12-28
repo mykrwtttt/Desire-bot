@@ -12,7 +12,7 @@ const cmd = (name, use) => `**\`${name}\`** — ${use}`;
 export const HELP_PAGES = [
   {
     id: 'overview', title: 'Overview', level: 0, emoji: '🧭',
-    intro: 'Every Desire command, one clean page at a time.\n\nUse the menu or the Previous / Next buttons to browse.',
+    intro: 'Welcome to Desire.\n\nChoose a category below to see its commands.',
     overview: true,
   },
   {
@@ -21,7 +21,7 @@ export const HELP_PAGES = [
     lines: [
       cmd('/daily', 'today\'s quote and one small task'),
       cmd('/rank [user]', 'level, XP and rank card'),
-      cmd('/profile [user]', 'level, streak, supporter, helper roles and bumps in one card'),
+      cmd('/profile [user]', 'level, streak, supporter, helper roles and bumps'),
       cmd('/leaderboard', 'top members by XP'),
       cmd('/supporter', 'your supporter progress'),
     ],
@@ -41,7 +41,7 @@ export const HELP_PAGES = [
   },
   {
     id: 'support', title: 'Support & Tickets', level: 0, emoji: '🆘',
-    intro: 'Stuck on something? Ask properly and help will reach you.',
+    intro: 'Need help? Post in #help or open a private ticket.',
     lines: [
       cmd('/report [reason]', 'open a private support ticket'),
     ],
@@ -56,7 +56,7 @@ export const HELP_PAGES = [
       cmd('Right-click a message → Apps → Translate to English', 'translate that message'),
       cmd('/ping', 'bot latency'),
       cmd('/stats', 'uptime, memory, CPU load and members'),
-      cmd('/help', 'this menu'),
+      cmd('/help', 'show this help'),
     ],
     note: 'Prefix also works for utility: `!ping`, `!stats`, `!help`.',
   },
@@ -83,7 +83,7 @@ export const HELP_PAGES = [
       cmd('/untimeout <user>', 'remove a timeout'),
       cmd('/warn <user> [reason]', 'warn a member, they get a DM'),
       cmd('/warnings show|clear <user>', 'warning history'),
-      cmd('/announce <message> [channel] [ping]', 'announcement embed, default #news'),
+      cmd('/announce <message> [channel] [ping]', 'post an announcement, default #news'),
       cmd('/slowmode <seconds> · /lock · /unlock', 'channel controls'),
       cmd('/partner-test · /support-test', 'force the partner/help prompt now; mode:test previews'),
       cmd('/247', 'music 24/7 toggle, while music is paused it replies working-on-it'),
@@ -96,7 +96,7 @@ export const HELP_PAGES = [
     lines: [
       cmd('/xp add|remove|set <user> <amount>', 'change a member\'s XP, level roles sync'),
       cmd('/setlevel <user> <level>', 'set a member\'s level directly'),
-      cmd('/welcome-test [user]', 'simulate the welcome embed and DM guide'),
+      cmd('/welcome-test [user]', 'simulate the welcome message and DM guide'),
       cmd('/leave-test [user]', 'simulate the leave DM'),
     ],
     note: 'Welcome and leave tests have a 60 second cooldown.',
@@ -116,9 +116,9 @@ export function helpPage(level = 0, page = 0) {
   const p = pages[index];
   const sections = [p.intro];
   if (p.overview) {
-    sections.push(section('Pages', bullets(pages.slice(1).map((x, i) =>
-      `${x.emoji} **${x.title}** — page ${i + 2}`))));
-    sections.push('Slash commands live in #cmds unless a page says otherwise.');
+    sections.push(section('Categories', bullets(pages.slice(1).map((x) =>
+      `${x.emoji} **${x.title}**`))));
+    sections.push('Slash commands live in #cmds unless a category says otherwise.');
   } else {
     sections.push(section(`${p.emoji} Commands`, bullets(p.lines)));
     if (p.note) sections.push(p.note);
@@ -127,7 +127,7 @@ export function helpPage(level = 0, page = 0) {
     id: p.id,
     title: `Help — ${p.title}`,
     description: polishedBody(sections),
-    footer: `Page ${index + 1} of ${pages.length} • Desire`,
+    footer: `${index + 1} of ${pages.length} • Desire`,
     page: index,
     total: pages.length,
     links: p.links || [],
@@ -182,10 +182,10 @@ export function helpComponents({ ownerId, level = 0, page = 0, issuedAt = Date.n
     [{
       kind: 'select',
       customId: id('select'),
-      placeholder: 'Choose a page',
+      placeholder: 'Choose a category',
       options: pages.map((p, i) => ({
         label: p.title, value: p.id,
-        description: `Page ${i + 1} of ${pages.length}`,
+        description: `${p.title} commands`,
         default: i === index,
       })),
     }],
