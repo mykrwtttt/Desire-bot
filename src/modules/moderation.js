@@ -71,7 +71,7 @@ async function doPurge(ctx, channel, amount, filter) {
 
 export default {
   name: 'moderation',
-  commands: ['help', 'commands', 'stats', 'load', ...MOD_COMMANDS],
+  commands: ['help', 'stats', ...MOD_COMMANDS],
 
   // Shared core: slash and prefix both build `a` (args) + `reply`.
   async run(cmd, a, env, ctx) {
@@ -79,9 +79,9 @@ export default {
     const log = (title, desc) => ctx.log(guild, title, desc, 'mod');
     const ok = (title, desc, opts) => reply({ embeds: [ctx.embed(title, desc)] }, opts);
     const err = (desc) => reply({ embeds: [ctx.embed('Desire', desc)] });
-    if (cmd === 'help' || cmd === 'commands')
+    if (cmd === 'help')
       return reply({ embeds: [ctx.embed('Desire commands', null, { fields: helpFields() })] });
-    if (cmd === 'stats' || cmd === 'load') {
+    if (cmd === 'stats') {
       const mem = process.memoryUsage();
       const mb = (n) => `${(n / 1048576).toFixed(0)} MB`;
       return reply({ embeds: [ctx.embed('Desire stats',
@@ -174,7 +174,7 @@ export default {
       reason: o.getString?.('reason'), duration: o.getString?.('duration'),
       deleteDays: o.getInteger?.('delete-days'), seconds: o.getInteger?.('seconds'),
     };
-    const ephemeral = ['help', 'commands', 'stats', 'load'].includes(cmd);
+    const ephemeral = ['help', 'stats'].includes(cmd);
     await interaction.deferReply({ ephemeral }).catch(() => {});
     const reply = async (content, opts = {}) => {
       const payload = typeof content === 'string' ? { content } : content;
