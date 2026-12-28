@@ -1,7 +1,7 @@
 // Shared Desire look: dark embed, Desire author + logo, spacing, no ugly
 // bot footer. Pure helpers (no discord.js) so tests stay light.
 export const SEP = '━'.repeat(20);
-export const EMBED_COLOR = 0x232428;
+export const EMBED_COLOR = 0x3A3D42;
 export const FOOTER = 'Desire · keep going';
 export const AUTHOR = 'Desire';
 // Text progress bar, e.g. progressBar(3,10) -> '▰▰▰▱▱▱▱▱▱▱'
