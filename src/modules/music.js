@@ -375,6 +375,9 @@ export default {
       s.connection = joined.connection; s.textChannel = interaction.channel; s.guild = interaction.guild;
       joined.connection.subscribe(s.player);
       const wasPlaying = !!s.queue.current;
+      const mine = s.queue.tracks.filter(t=>t.requestedBy===interaction.user.id).length + (s.queue.current?.requestedBy===interaction.user.id?1:0);
+      if (!ctx.isStaff(interaction.member)) tracks = tracks.slice(0, Math.max(0, 5-mine));
+      if (!tracks.length) return interaction.editReply({ embeds: [ctx.embed('music', 'You already have 5 songs in the queue. Let some finish first.')] });
       const accepted = s.queue.add(tracks);
       if (!accepted) return interaction.editReply({ embeds: [ctx.embed('music', 'The queue is full. Let some songs finish first.')] });
       if (!wasPlaying) {
@@ -409,6 +412,13 @@ export default {
       s.connection = joined.connection; s.textChannel = interaction.channel;
       joined.connection.subscribe(s.player);
       return reply(`Joined ${joined.channel}\n\nUse \`/play <song>\`.`);
+    }
+    const control = ['pause','resume','skip','stop','volume','loop','shuffle','remove','leave'];
+    if (control.includes(sub) && s.queue.current && !ctx.isStaff(interaction.member)
+        && s.queue.current.requestedBy !== interaction.user.id) {
+      const vc = interaction.guild.members.me?.voice?.channel;
+      const humans = vc ? vc.members.filter(m=>!m.user.bot).size : 0;
+      if (humans > 1) return reply('Only the person who requested this song (or staff) can control it while others are listening.');
     }
     if (sub === 'pause') {
       if (!s.queue.current) return reply('Nothing is playing right now.');
