@@ -332,7 +332,7 @@ test('stderr tail keeps last lines', () => {
   assert.equal(stderrTail('only\n\n', 5), 'only');
 });
 
-import {countContribution,countBump,isBumpSuccess,nextStage,dueAction,pickHelpers,WAIT_MS} from '../src/lib/forum.js';
+import {countContribution,countBump,isBumpSuccess,nextStage,dueAction,pickHelpers,rankMatches,isChoiceRole,LIFECYCLE_FORUMS,WAIT_MS} from '../src/lib/forum.js';
 test('forum roles + lifecycle', () => {
   const rec={}; let r; for(let i=0;i<10;i++) r=countContribution(rec,'help');
   assert.equal(r.earned,true); assert.equal(rec.forumHelp.help,10);
@@ -348,4 +348,23 @@ test('forum roles + lifecycle', () => {
   assert.equal(dueAction({stage:'resolved',askedAt:0},1000),null);
   const picked=pickHelpers([{id:'1',online:true},{id:'2',online:false},{id:'3',online:true,bot:true},{id:'4',online:true}],'1');
   assert.deepEqual(picked.map(p=>p.id),['4']);
+  // resources: no lifecycle
+  assert.deepEqual(LIFECYCLE_FORUMS,['help','partner']);
+  // partner flow
+  assert.equal(nextStage('partner','yes'),'partners');
+  assert.equal(nextStage('partner','no'),'wait');
+  assert.equal(dueAction({stage:'partner',forum:'partner',askedAt:0},WAIT_MS),'close');
+  assert.equal(dueAction({stage:'wait',forum:'partner',askedAt:0},WAIT_MS),'ask-partner');
+  assert.equal(dueAction({stage:'partners',forum:'partner',askedAt:0},WAIT_MS),'ask-partner');
+  // choice roles only: country/interests count, level/member/helper do not
+  assert.equal(isChoiceRole('india'),true); assert.equal(isChoiceRole('lvl 10'),false);
+  assert.equal(isChoiceRole('member'),false); assert.equal(isChoiceRole('help helper'),false);
+  const ownerRoles=['india','study','member','lvl 10','looking for partner'];
+  const pool=[
+    {id:'a',online:true,roles:['india','study','supporter']},
+    {id:'b',online:true,roles:['india','member','lvl 10']},
+    {id:'c',online:false,roles:['india','study']},
+    {id:'d',online:true,bot:true,roles:['india','study']}];
+  assert.deepEqual(rankMatches(pool,'owner',ownerRoles).map(p=>p.id),['a','b']); // online first, best match first
+  assert.deepEqual(rankMatches(pool.map(p=>({...p,online:false})),'owner',ownerRoles).map(p=>p.id),['a','c','b']); // all offline fallback
 });
