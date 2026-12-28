@@ -1,5 +1,5 @@
 // Progress streak: consecutive IST days posting in #progress. Unlimited —
-// Day 1, 2, 3, 4, 5... jitne din continue, utna bada. Missed day = reset
+// Day 1, 2, 3, 4, 5... unlimited. Missed day = reset
 // to Day 1 with a kind message, best streak remembered.
 export function nextProgressStreak(rec = {}, today) {
   const prev = rec.progressStreak || { count: 0, lastDate: null, best: 0 };
