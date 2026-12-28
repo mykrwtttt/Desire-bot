@@ -37,8 +37,14 @@ export function validateCommands(commands) {
     } };
   for (const c of commands) {
     if (seen.has(c.name)) errors.push(`duplicate command ${c.name}`); seen.add(c.name);
-    if (!/^[\w-]{1,32}$/.test(c.name)) errors.push(`bad command name ${c.name}`);
-    if (!c.description || c.description.length>100) errors.push(`bad description ${c.name}`);
+    const contextMenu = c.type === 2 || c.type === 3;
+    if (contextMenu) {
+      if (!c.name || c.name.length>32) errors.push(`bad context name ${c.name}`);
+      if (c.description || c.options) errors.push(`context menu must not have description/options ${c.name}`);
+    } else {
+      if (!/^[\w-]{1,32}$/.test(c.name)) errors.push(`bad command name ${c.name}`);
+      if (!c.description || c.description.length>100) errors.push(`bad description ${c.name}`);
+    }
     if ((c.options||[]).length>25) errors.push(`options>25 ${c.name}`);
     walk(c.options,c.name);
   }

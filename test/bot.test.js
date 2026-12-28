@@ -5,7 +5,7 @@ import {checkContent,isFlooding} from '../src/lib/automod.js';
 import {nextStreak,buddySet,buddyRemove,istDateString} from '../src/lib/social.js';
 import {bumpSupporter,supporterProgress} from '../src/lib/supporter.js';
 import {GuildQueue,formatDuration} from '../src/lib/queue.js';
-import {parseQuery,ytdlpTarget,tracksFromInfo} from '../src/lib/musicQuery.js';
+import {parseQuery,ytdlpTarget,tracksFromInfo,searchVariants,autocompleteChoices} from '../src/lib/musicQuery.js';
 import {applySetting,parseValue,serializeSettings,applySettingsFile} from '../src/lib/settings.js';
 
 test('xp curve',()=>{
@@ -53,7 +53,7 @@ test('commands defined',()=>{
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
      'rank','leaderboard','xp','setlevel','daily','buddy','report','streak','supporter',
-     'nowplaying','loop','shuffle','welcome-test','leave-test']);
+     'nowplaying','loop','shuffle','translate','Translate to English','welcome-test','leave-test']);
 });
 test('music queue',()=>{
   const q=new GuildQueue(3), t=n=>({title:n,url:'https://youtu.be/'+n});
@@ -70,19 +70,27 @@ test('music queue',()=>{
   assert.equal(formatDuration(0),'live'); assert.equal(formatDuration(65),'1:05');
   assert.equal(formatDuration(3661),'1:01:01');
 });
-test('music query parse (YouTube only)',()=>{
-  assert.deepEqual(parseQuery('lofi beats'),{kind:'search',source:'youtube',target:'lofi beats'});
+test('music query parse (SoundCloud search + YouTube links)',()=>{
+  assert.deepEqual(parseQuery('lofi beats'),{kind:'search',source:'soundcloud',target:'lofi beats'});
   assert.deepEqual(parseQuery('yt: lofi'),{kind:'search',source:'youtube',target:'lofi'});
-  assert.equal(parseQuery('https://www.youtube.com/watch?v=abc').kind,'url');
-  assert.equal(parseQuery('https://soundcloud.com/a/b').kind,'unsupported');
-  assert.equal(ytdlpTarget(parseQuery('lofi')),'ytsearch5:lofi');
+  assert.deepEqual(parseQuery('sc: lofi'),{kind:'search',source:'soundcloud',target:'lofi'});
+  assert.equal(parseQuery('https://www.youtube.com/watch?v=abc').source,'youtube');
+  assert.equal(parseQuery('https://soundcloud.com/a/b').source,'soundcloud');
+  assert.equal(parseQuery('https://example.com/x').kind,'unsupported');
+  assert.equal(ytdlpTarget(parseQuery('lofi')),'scsearch15:lofi');
+  assert.equal(ytdlpTarget(parseQuery('yt: lofi')),'ytsearch15:lofi');
+  assert.deepEqual(searchVariants('Song (Official Audio) feat. X'),['Song (Official Audio) feat. X','Song X']);
   const tracks=tracksFromInfo({entries:[
     {title:'A',id:'abc',ie_key:'Youtube',duration:10},
-    {title:'B',webpage_url:'https://soundcloud.com/a/b',duration:20},
+    {title:'B',webpage_url:'https://soundcloud.com/a/b',duration:125},
     {title:'bad'}]},'u1');
-  assert.equal(tracks.length,1); // non-YouTube entries dropped
-  assert.equal(tracks[0].url,'https://www.youtube.com/watch?v=abc');
-  assert.equal(tracks[0].source,'youtube');
+  assert.equal(tracks.length,2);
+  assert.equal(tracks[1].source,'soundcloud');
+  const choices=autocompleteChoices(tracks);
+  assert.equal(choices.length,2);
+  assert.match(choices[1].name,/B · 2:05 · SoundCloud/);
+  assert.equal(choices[1].value,'https://soundcloud.com/a/b');
+  assert.ok(choices.every(c=>c.name.length<=100&&c.value.length<=100));
 });
 
 import {YT_CLIENTS,ytArgs,isBotCheck,isClientDead,musicFailText,verboseTailChunks,potObtainedFrom,redactVerbose} from '../src/lib/ytdlp.js';
@@ -436,9 +444,9 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     assert.match(map,new RegExp(`<#${ch}>`));
   assert.doesNotMatch(map,/bot-logs|mod-logs|storage|#learn|#pic/); // no staff, no old names
   const guide=guideText(mention,'---');
-  for(const f of ['features & commands','what posting earns you','roles & perks','Buddy','Daily','Streak','Levels','Music','Report'])
+  for(const f of ['features & commands','what posting earns you','roles & perks','Buddy','Daily','Streak','Levels','Music','Report','Translate'])
     assert.match(guide,new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
-  for(const c of ['/buddy set','/daily','/streak show','/rank','/leaderboard','/play','/report','/supporter','/help'])
+  for(const c of ['/buddy set','/daily','/streak show','/rank','/leaderboard','/play','/report','/supporter','/help','/translate'])
     assert.ok(guide.includes(c),c);
   for(const r of ['@help helper','@resources helper','@partner helper','@supporter','@lvl 5','@lvl 10','@member','@looking for partner','5 successful bumps','10 helpful replies'])
     assert.ok(guide.includes(r),r);
@@ -569,30 +577,29 @@ test('corrupt yt-dlp guard: magic, sha sums, command pick',()=>{
   assert.equal(pickYtdlpCommand({configPath:'/usr/bin/yt-dlp'}).cmd,'/usr/bin/yt-dlp');
 });
 
-import {needsTranslation,buildTranslatedContent,translateToEnglish,glossPakka} from '../src/lib/translate.js';
-test('auto-translate: english ignored, hinglish/other translated',async()=>{
-  assert.equal(needsTranslation('hello guys how are you today'),false);
-  assert.equal(needsTranslation('good morning everyone, lets study'),false);
-  assert.equal(needsTranslation('https://example.com <@123> 😂'),false);
-  assert.equal(needsTranslation('bhai aaj padhai nahi ho rahi hai'),true);
-  assert.equal(needsTranslation('mera goal hai kal se daily padhna'),true);
-  assert.equal(needsTranslation('आज मैं बहुत थका हुआ हूँ'),true);
-  assert.equal(needsTranslation('我今天很累 hello'),true);
-  assert.equal(needsTranslation('hola amigos cómo estás'),true);
-  // regression: clipped Hinglish with no classic marker words was skipped
-  assert.equal(needsTranslation('aaj padhai ni hui kal pakka karunga'),true);
-  assert.equal(needsTranslation('aajjj padhai ni huiii kal pakkaaa karungaaa'),true);
-  assert.equal(needsTranslation('hnnn kal kr lunga'),true);
-  assert.equal(needsTranslation('subah uthke padhna hai'),true);
-  // pure English stays ignored, incl. words that look like collapsed Hinglish
-  assert.equal(needsTranslation('come to me please'),false);
-  assert.equal(needsTranslation('lets grind today no excuses'),false);
-  assert.equal(needsTranslation('main goal is to study today'),false);
-  assert.equal(needsTranslation('mere words are not enough'),false);
-  assert.match(buildTranslatedContent('bhai kya haal hai','bro how are you'),/bhai kya haal hai[\s\S]*English[\s\S]*> bro how are you/);
+import {translateToEnglish,glossPakka,buildTranslateEmbed,isHinglish,normalizeHinglish,glossLeftovers,isEnglishEnough} from '../src/lib/translate.js';
+import translateModule,{_setTranslatorForTest,TRANSLATE_CONTEXT_NAME} from '../src/modules/translate.js';
+test('translate: on-demand only, no auto-translate replace',async()=>{
+  // module must not hook messages at all: originals/profiles/replies untouched
+  assert.equal(translateModule.onMessage,undefined);
+  assert.deepEqual(translateModule.commands,['translate',TRANSLATE_CONTEXT_NAME]);
+  const slash=COMMANDS.find(c=>c.name==='translate');
+  assert.deepEqual(slash.options.map(o=>[o.name,o.required,o.max_length]),[['text',true,1000]]);
+  const ctxCmd=COMMANDS.find(c=>c.name===TRANSLATE_CONTEXT_NAME);
+  assert.equal(ctxCmd.type,3); // message context menu
+  assert.equal(ctxCmd.description,undefined); assert.equal(ctxCmd.options,undefined);
+  assert.deepEqual(validateCommands(COMMANDS),[]);
+  const idx=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
+  assert.match(idx,/isMessageContextMenuCommand/);
+  assert.match(idx,/'translate', 'Translate to English'/); // anywhere, incl #chat
+  const mod=readFileSync(new URL('../src/modules/translate.js',import.meta.url),'utf8');
+  assert.doesNotMatch(mod,/createWebhook|\.delete\(|onMessage/);
+});
+test('translate: hinglish quality kept (sl=hi, pakka gloss)',async()=>{
+  assert.equal(isHinglish('aaj padhai ni hui kal pakka karunga'),true);
+  assert.equal(isHinglish('hello guys how are you today'),false);
   const fake=async()=>[[['bro how are you','bhai kya haal hai']]];
   assert.equal(await translateToEnglish('bhai kya haal hai',fake),'bro how are you');
-  // Hinglish forces sl=hi; an unchanged echo is not accepted as a translation
   const urls=[]; let calls=0;
   const echoThenReal=async(url)=>{urls.push(url); calls++;
     return calls===1 ? [[['aaj padhai ni hui kal pakka karunga','x']]]
@@ -600,67 +607,49 @@ test('auto-translate: english ignored, hinglish/other translated',async()=>{
   assert.equal(await translateToEnglish('aaj padhai ni hui kal pakka karunga',echoThenReal),
     'I did not study today, I will definitely do it tomorrow');
   assert.match(urls[0],/sl=hi/);
-  // pakka gloss: sent as "definitely", never left untranslated in output
   assert.equal(glossPakka('kal pakkaaa karunga pakki baat'),'kal definitely karunga definitely baat');
   assert.ok(decodeURIComponent(urls[0]).includes('definitely'));
-  assert.ok(!/pakka/.test(decodeURIComponent(urls[0])));
+  assert.equal(normalizeHinglish('samaj ayaa merko feature kafi pasand ayaa'),
+    'samajh aaya mujhko feature kaafi pasand aaya');
+  assert.equal(glossLeftovers('mera bhai aaj busy hai'),'my bro today busy is');
+  assert.equal(isEnglishEnough('I really liked the feature'),true);
+  assert.equal(isEnglishEnough('Samaj??'),false);
   const pakkaEcho=async()=>[[['I will pakka do it tomorrow','x']]];
   assert.equal(await translateToEnglish('kal pakka karunga',pakkaEcho),'I will definitely do it tomorrow');
-  const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
-  assert.match(idx,/translate/);
-  // regression: exact missed chat examples (mention/reply/code-switch)
-  for (const t of ['lol krazyy haina??','mera personal','merko toh feature kafi pasand ayaa',
-    'samaj ayaa quality','meri baat sun'])
-    assert.equal(needsTranslation(t,{context:true}),true,t);
-  assert.equal(needsTranslation('lol crazy right',{context:true}),false);
-  assert.equal(needsTranslation('thanks bro nice feature',{context:true}),false);
-  // echo output is glossed, never silently skipped
-  const echo=async()=>[[['mera personal','x']]];
-  assert.equal(await translateToEnglish('mera personal',echo),'my personal');
-  // half-translated output retries next provider for clean English
-  let n=0; const halfThenClean=async()=>{n++;
-    return n===1?[[['merko feature pasand ayaa','x']]]:[[['I really liked the feature','x']]];};
-  assert.equal(await translateToEnglish('merko toh feature kafi pasand ayaa',halfThenClean),
-    'I really liked the feature');
 });
-
-import {buildTranslatedPayload,buildReplyHeader} from '../src/lib/translate.js';
-import translateModule,{_setTranslatorForTest} from '../src/modules/translate.js';
-test('auto-translate: pretty payload, reply header, mentions, burst order',async()=>{
-  const p=buildTranslatedPayload('bhai kya haal hai','bro how are you');
-  assert.equal(p.content,undefined);
-  assert.equal(p.embeds.length,2); // original box + english box, matching
-  assert.equal(p.embeds[0].description,'bhai kya haal hai');
-  assert.match(p.embeds[0].footer.text,/Original/);
-  assert.equal(p.embeds[1].description,'bro how are you');
-  assert.match(p.embeds[1].footer.text,/English translation/);
-  assert.equal(p.embeds[0].color,p.embeds[1].color);
-  const pm=buildTranslatedPayload('<@9> lol krazyy haina','lol crazy right',{mentionTokens:['<@9>']});
-  assert.equal(pm.content,'<@9>'); // mention token in content so it pings
-  const h=buildReplyHeader({authorId:'42',snippet:'kal [pakka]\nkarunga',url:'https://discord.com/channels/1/2/3'});
-  assert.match(h,/Replying to <@42>/);
-  assert.match(h,/\[kal pakka karunga\]\(https:\/\/discord\.com\/channels\/1\/2\/3\)/);
-  // fake channel/webhook: two fast hinglish msgs, first is a reply+mention
-  const sent=[]; const deleted=[];
-  const hook={id:'h1',send:async payload=>{sent.push(payload);return{id:'s'+sent.length,url:'https://discord.com/channels/g/c/s'+sent.length};},deleteMessage:async()=>{}};
-  const channel={id:'chat1',fetchWebhooks:async()=>[Object.assign(hook,{owner:{id:'bot1'},name:'Desire Translate',token:'t'})]};
-  const ctx={client:{user:{id:'bot1'}},channelId:()=>'chat1'};
-  const mk=(id,content,extra={})=>({id,content,guild:{},channel,webhookId:null,stickers:new Map(),
-    author:{id:'u'+id,bot:false,username:'user'+id,displayAvatarURL:()=>'https://x/a.png'},
-    member:{displayName:'User '+id},attachments:new Map(),
-    mentions:{users:new Map(extra.mention?[[extra.mention,{}]]:[]),roles:new Map()},
-    reference:extra.ref?{messageId:extra.ref}:null,
-    fetchReference:async()=>({author:{id:'u9',username:'friend'},content:'aaj padhai hui kya',url:'https://discord.com/channels/g/c/r1'}),
-    delete:async()=>{deleted.push(id);}});
+test('translate: beautiful embed + slash/context replies ephemeral',async()=>{
+  const e=buildTranslateEmbed('bhai kya haal hai','bro how are you',
+    {authorName:'friend',url:'https://discord.com/channels/1/2/3'});
+  assert.equal(e.title,'translation'); // no emoji in title
+  assert.doesNotMatch(e.title,/🌐/);
+  assert.deepEqual(e.fields.map(f=>f.name),['Original','🌐 English']);
+  assert.equal(e.fields[0].value,'bhai kya haal hai');
+  assert.equal(e.fields[1].value,'bro how are you');
+  assert.match(e.description,/friend.*jump to message/);
+  assert.match(e.footer.text,/only you can see this/);
+  assert.equal(e.timestamp,undefined);
+  // already-English / failed translation is honest, original still shown
+  assert.match(buildTranslateEmbed('hello there',null).fields[1].value,/already looks like English/);
+  assert.match(buildTranslateEmbed('hello there','hello there').fields[1].value,/already looks like English/);
+  assert.ok(buildTranslateEmbed('x'.repeat(2000),'y'.repeat(2000)).fields.every(f=>f.value.length<=1024));
+  // handler: slash text + context target, both ephemeral, mentions never ping
+  const ctx={embed:(title,description,opts={})=>({title,description,...opts})};
   _setTranslatorForTest(async t=>'EN: '+t);
-  translateModule.onMessage(mk('1','bhai aaj padhai nahi hui hai',{mention:'u9',ref:'r1'}),ctx);
-  translateModule.onMessage(mk('2','kal pakka karunga bhai'),ctx);
-  translateModule.onMessage(mk('2','kal pakka karunga bhai'),ctx); // dedupe
-  await new Promise(r=>setTimeout(r,300)); _setTranslatorForTest(null);
-  assert.equal(sent.length,2);
-  assert.match(sent[0].content,/Replying to <@u9>/);
-  assert.ok(sent[0].allowedMentions.users.includes('u9'));
-  assert.match(sent[0].embeds[0].description,/bhai aaj/);
-  assert.match(sent[0].embeds[1].description,/EN:/);
-  assert.deepEqual(deleted,['1','2']);
+  const mk=(extra={})=>{ const calls={reply:[],defer:[],edit:[]};
+    return {calls,options:{getString:()=>'bhai <@42> kya haal hai'},
+      reply:async p=>calls.reply.push(p), deferReply:async p=>calls.defer.push(p),
+      editReply:async p=>calls.edit.push(p), ...extra}; };
+  const a=mk(); await translateModule.onCommand(a,ctx);
+  assert.deepEqual(a.calls.defer,[{ephemeral:true}]);
+  assert.equal(a.calls.edit[0].embeds[0].fields[1].value,'EN: bhai <@42> kya haal hai');
+  assert.deepEqual(a.calls.edit[0].allowedMentions,{parse:[]});
+  const b=mk({targetMessage:{content:'merko feature pasand ayaa',
+    author:{username:'da'},url:'https://discord.com/channels/1/2/9'}});
+  await translateModule.onCommand(b,ctx);
+  assert.match(b.calls.edit[0].embeds[0].description,/da.*jump to message/);
+  const c=mk({targetMessage:{content:'',author:{username:'da'},url:'x'}});
+  await translateModule.onCommand(c,ctx);
+  assert.equal(c.calls.reply[0].ephemeral,true);
+  assert.match(c.calls.reply[0].embeds[0].description,/no text to translate/);
+  _setTranslatorForTest(null);
 });

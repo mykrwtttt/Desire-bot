@@ -43,6 +43,7 @@ export function guideText(mention, SEP) {
     `🔥 **Streak** — \`/streak show\` is your streak, \`/streak leaderboard\` is the top streaks. Only real activity counts: posting in ${mention('progress')}, ${mention('help')}, ${mention('resources')} or ${mention('partner')} on consecutive days. Chat does not count.\n\n` +
     `⭐ **Levels** — stay active to earn XP. \`/rank\` shows your level, XP and server position; \`/leaderboard\` shows the top members. Level ups land in ${mention('lvl')}.\n\n` +
     `🎧 **Music** — join ${mention('lounge')} and use \`/play\` with a song name or YouTube link in ${mention('cmds')}. Also \`/skip\`, \`/stop\`, \`/queue\`, \`/pause\`, \`/resume\`, \`/volume\`, \`/nowplaying\`, \`/loop\` and \`/shuffle\`.\n\n` +
+    `🌐 **Translate** — do not understand a message? Right-click it → Apps → **Translate to English**, or use \`/translate\` with any text. Only you see the result, nothing in chat changes.\n\n` +
     `🆘 **Report** — \`/report\` opens a private ticket with the staff. Use it for problems, reports or anything private.\n\n` +
     `💛 **Supporter progress** — \`/supporter\` shows how close you are to the supporter role. Every command is listed by \`/help\` in ${mention('cmds')}.\n\n` +
     `${SEP}\n\n` +
