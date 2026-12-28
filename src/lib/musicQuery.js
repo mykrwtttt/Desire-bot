@@ -1,5 +1,13 @@
 // Pure query parsing for /play. YouTube only: song-name search,
 // YouTube video links, and playlist links. Other sources refused.
+//
+// Music is paused for now (YouTube blocks the current host's IP with
+// "Sign in to confirm you're not a bot"). While paused, every music
+// command replies with this text and nothing tries to search or play.
+// Flip MUSIC_PAUSED to false to bring music back.
+export const MUSIC_PAUSED = true;
+export const MUSIC_PAUSED_TEXT =
+  'Working on it.\n\nMusic is paused for now. It will be back soon.';
 const URL_RE = /^https?:\/\/\S+$/i;
 export function youtubeId(url) {
   const m = String(url).match(/(?:youtube\.com\/(?:watch\?[^#]*v=|shorts\/|live\/|embed\/)|youtu\.be\/|music\.youtube\.com\/watch\?[^#]*v=)([\w-]{11})/i);
