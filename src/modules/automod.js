@@ -7,7 +7,7 @@ import {
   isPromotionThreadStarter, markPromotionThreadStarter,
 } from '../lib/promotion.js';
 
-// Automod/security: invite/self-promo links outside #promotion, mention
+// Automod/security: ANY member link outside #promotion, mention
 // spam, flood, repeats, scams. Caps allowed. Staff exempt.
 // #promotion: links allowed, one member post every 24 hours (bot-enforced,
 // persisted; Discord slowmode alone caps at 6 hours).
@@ -32,6 +32,23 @@ async function promotionNotice(ctx, member, channel, remainingMs) {
   const payload = { allowedMentions: { parse: [] },
     embeds: [ctx.embed('promotion cooldown', `${ctx.SEP}\n\n» ${text}\n\n${ctx.SEP}`)] };
   const dm = await member?.send(payload).then(() => true).catch(() => false);
+  if (!dm && channel?.isTextBased()) {
+    const note = await channel.send(payload).catch(() => null);
+    if (note) setTimeout(() => note.delete().catch(() => {}), 10_000);
+  }
+}
+
+const linkNoticeAt = new Map(); // userId -> last notice ts (anti-spam)
+async function linkNotice(ctx, member, channel) {
+  if (!member) return;
+  const now = Date.now();
+  if (now - (linkNoticeAt.get(member.id) || 0) < 60_000) return;
+  linkNoticeAt.set(member.id, now);
+  if (linkNoticeAt.size > 500)
+    for (const [k, v] of linkNoticeAt) if (now - v > 300_000) linkNoticeAt.delete(k);
+  const payload = { allowedMentions: { parse: [] },
+    embeds: [ctx.embed('links', `${ctx.SEP}\n\n» Links are allowed only in #promotion. Your message was removed.\n\n${ctx.SEP}`)] };
+  const dm = await member.send(payload).then(() => true).catch(() => false);
   if (!dm && channel?.isTextBased()) {
     const note = await channel.send(payload).catch(() => null);
     if (note) setTimeout(() => note.delete().catch(() => {}), 10_000);
@@ -87,6 +104,8 @@ export default {
             `» **Member:** ${msg.author.tag}\n\n» **Channel:** <#${msg.channel.id}> (edited message)\n\n` +
             `» **Reason:** ${reasons.join(', ')}\n\n» **Deleted:** ${(msg.content || '').slice(0, 300)}`, 'mod');
           await msg.delete().catch(() => {});
+          if (reasons.includes('link outside #promotion'))
+            await linkNotice(ctx, msg.member, msg.channel);
         }
       } catch {}
     });
@@ -126,7 +145,10 @@ export default {
       await log(msg.guild, 'automod flag',
         `» **Member:** ${msg.author.tag}\n\n» **Channel:** <#${msg.channel.id}>\n\n` +
         `» **Reason:** ${reasons.join(', ')}\n\n» **Deleted:** ${msg.content.slice(0, 300)}`, 'mod');
-      await msg.delete().catch(() => {}); return false;
+      await msg.delete().catch(() => {});
+      if (reasons.includes('link outside #promotion'))
+        await linkNotice(ctx, msg.member, msg.channel);
+      return false;
     }
     // #promotion 24-hour cooldown, after automod so a deleted scam post
     // does not burn the member's one post. Reactions are untouched.

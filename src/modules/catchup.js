@@ -1,7 +1,7 @@
 import { Events } from 'discord.js';
 import { FORUMS, HELPER_ROLE, SUPPORTER_BUMPS, isBumpSuccess } from '../lib/forum.js';
 import { missedJoins, mergeHelperCounts, mergeStreak, unseenBumps, streakFromDates } from '../lib/catchup.js';
-import { STREAK_EPOCH, migrateStreakEpoch } from '../lib/streak.js';
+import { STREAK_EPOCH, migrateStreakEpoch, hasProgressPhoto } from '../lib/streak.js';
 import { syncMemberRole, grantAutoRoles } from '../lib/autorole.js';
 import { syncRewardRoles } from './levels.js';
 import { levelFromXp } from '../lib/xp.js';
@@ -87,7 +87,8 @@ async function reconcile(ctx) {
       return missed.length ? `${missed.length} missed join(s) welcomed` : null;
     });
 
-    // 3. Helper counts from forum history; streak dates ONLY from #progress.
+    // 3. Helper counts from forum history; streak dates ONLY from
+    // #progress photos (text messages never count).
     const helperScan = {};   // userId -> {forum: count}
     const streakDates = {};  // userId -> Set of IST dates
     const perThread = {};
@@ -97,9 +98,7 @@ async function reconcile(ctx) {
       const pmsgs = await progress?.messages?.fetch({ limit: 100 }).catch(() => null);
       for (const m of pmsgs?.values() ?? []) {
         if (m.author.bot || m.webhookId || m.system) continue;
-        const hasAtt = (m.attachments?.size || 0) > 0;
-        if (isMeaningful(m.content, { minWords: 1, hasAttachment: hasAtt, allowAttachment: true }))
-          addDate(m.author.id, m.createdTimestamp);
+        if (hasProgressPhoto(m)) addDate(m.author.id, m.createdTimestamp);
       }
       for (const f of FORUMS) {
         for (const th of await forumThreads(ctx, guild, f)) {
@@ -140,7 +139,8 @@ async function reconcile(ctx) {
       // Repair every stored record against the launch epoch first.
       for (const rec of Object.values(db.users))
         if (migrateStreakEpoch(rec, today)) changed++;
-      if (db.streakEpochMigrated !== STREAK_EPOCH) {
+      if (db.streakEpochMigrated !== STREAK_EPOCH ||
+          db.streakPhotoOnlyMigrated !== '2026-12-29') {
         // One-time authoritative rebuild: pre-fix records may have been
         // earned under old rules / pre-launch history, so recompute from
         // the epoch-filtered #progress scan, allowing downgrades once.
@@ -152,7 +152,8 @@ async function reconcile(ctx) {
             if (rec.streakNotice?.date === today) delete rec.streakNotice;
           }
         }
-        db.streakEpochMigrated = STREAK_EPOCH; changed++;
+        db.streakEpochMigrated = STREAK_EPOCH;
+        db.streakPhotoOnlyMigrated = '2026-12-29'; changed++;
       } else {
         for (const [id, dates] of Object.entries(streakDates))
           if (mergeStreak(ctx.user(id), [...dates], today).changed) changed++;

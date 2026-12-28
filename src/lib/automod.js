@@ -1,25 +1,36 @@
+const URL_RE=/\b(?:https?|ftp):\/\/[^\s<>()]+|\bwww\.[^\s<>()]+/i;
 const INVITE_RE=/(?:discord(?:app)?\.com\/invite|discord\.gg|dsc\.gg|discadia\.com\/invite)\/[A-Za-z0-9-]+/i;
-const URL_RE=/https?:\/\/[^\s<>()]+|www\.[^\s<>()]+/i;
-const SELF_PROMO_RE=/\b(join|check out|visit|follow|subscribe to|support)\s+(my|our)\s+(server|channel|project|page|profile|community|discord|youtube|instagram)\b|\bmy\s+(server|channel|project|discord)\b.*\b(join|link|check)\b/i;
+// Bare domains with a real TLD (example.com, youtube.com/@me, bit.ly/x).
+// File names (photo.jpg, notes.txt) and decimals (1.2) do not match.
+const BARE_DOMAIN_RE=/\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|io|gg|me|co|in|dev|app|xyz|site|online|link|ly|be|tv|edu|gov|info|biz|club|live|store|tech|ai|uk|us|ca|au|de|fr|jp|br|ru|cn|kr|it|es|nl|se|no|fi|dk|pl|id|ph|vn|th|my|sg|ae|sa|pk|bd|lk|np)(?:[/?#][^\s<>()]*)?\b/i;
 const SCAM_RE=/\bfree\s+(nitro|robux|v-?bucks|crypto|bitcoin|ethereum|steam\s+gift)\b|\b(crypto|bitcoin|ethereum|nitro)\s+giveaway\b|\bclaim\s+your\s+(free\s+)?(nitro|prize|reward)\b/i;
-const NSFW_RE=/https?:\/\/[^\s]*(pornhub|xvideos|xnxx|onlyfans)\.[^\s]*/i;
-// Normal educational/context links stay allowed in these channels.
-// Discord invites and clear self-promotion belong in #promotion only.
-export const LINK_CONTEXT_CHANNELS = ['resources', 'help', 'advice'];
+const NSFW_RE=/(?:https?:\/\/)?[^\s]*(?:pornhub|xvideos|xnxx|onlyfans)\.[^\s]*/i;
+
+// Strict link rule (da): members may send links ONLY in #promotion.
+// Every other channel/forum/thread deletes any link — educational,
+// resource, invite (including Desire's own) and masked links included.
+// Staff/owner and bot/webhook messages are exempt in the module layer.
+export function hasLink(content = '') {
+  if (!content) return false;
+  let flat = String(content).normalize('NFKC')
+    .replace(/[\u200b-\u200f\ufeff]/g, '')
+    // Discord mentions / channel links / custom emoji are not web links.
+    .replace(/<@[!&]?\d+>|<#\d+>|<a?:[A-Za-z0-9_]+:\d+>/g, ' ')
+    .replace(/\bhxxps?:\/\//gi, 'https://')
+    .replace(/\bdiscord\s*(?:dot|\.)\s*gg\b/gi, 'discord.gg')
+    .replace(/d\s*i\s*s\s*c\s*o\s*r\s*d\s*\.\s*g\s*g/gi, 'discord.gg')
+    .replace(/discord\s*\.\s*gg/gi, 'discord.gg')
+    // example dot com / example . com obfuscation -> example.com
+    .replace(/\b([a-z0-9-]+)\s+(?:dot|\.)\s+([a-z]{2,})\b/gi, '$1.$2')
+    .replace(/\b([a-z0-9-]+)\s*\.\s+([a-z]{2,})\b/gi, '$1.$2');
+  return URL_RE.test(flat) || INVITE_RE.test(flat) || BARE_DOMAIN_RE.test(flat);
+}
 
 export function checkContent(content, ownInviteCode = '', { channelKey = '' } = {}){
   const reasons=[]; if(!content) return reasons;
-  const flat=content.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g,'')
-    .replace(/\bdiscord\s*(?:dot|\.)\s*gg\b/gi,'discord.gg')
-    .replace(/d\s*i\s*s\s*c\s*o\s*r\s*d\s*\.\s*g\s*g/gi,'discord.gg')
-    .replace(/discord\s*\.\s*gg/gi,'discord.gg');
-  const invite=flat.match(INVITE_RE);
-  const ownInvite = invite && ownInviteCode &&
-    invite[0].toLowerCase().endsWith('/'+ownInviteCode.toLowerCase());
-  if(invite && !ownInvite && channelKey !== 'promotion')
-    reasons.push('discord invite link outside #promotion');
-  if(channelKey !== 'promotion' && URL_RE.test(flat) && SELF_PROMO_RE.test(flat))
-    reasons.push('self-promotion link outside #promotion');
+  const flat=content.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g,'');
+  if(channelKey !== 'promotion' && hasLink(content))
+    reasons.push('link outside #promotion');
   if(SCAM_RE.test(flat)) reasons.push('scam or fake giveaway');
   if(NSFW_RE.test(flat)) reasons.push('nsfw link');
   const mentions=content.match(/<@[!&]?\d+>|@everyone|@here/g)||[];

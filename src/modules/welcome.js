@@ -46,11 +46,11 @@ export default {
         `${SEP}\n\n` +
         `💡 **Advice** — ask for advice and second opinions in ${mention(g, 'advice')}.\n\n` +
         `🎧 **Silent focus** — sit in the focus voice channel and work quietly together.\n\n` +
-        `📸 **Progress** — post your daily win in ${mention(g, 'progress')} to build your streak.\n\n` +
+        `📸 **Progress** — post a progress photo in ${mention(g, 'progress')} to build your streak. Only photos count.\n\n` +
         `🆘 **Help** — ask in ${mention(g, 'help')} for help, advice and second opinions.\n\n` +
         `📚 **Resources** — free guides and courses in ${mention(g, 'resources')}.\n\n` +
         `🤝 **Partner** — find an accountability partner in ${mention(g, 'partner')}.\n\n` +
-        `📣 **Promotion** — share your server, social or project link in ${mention(g, 'promotion')} only, one post every 24 hours.\n\n` +
+        `📣 **Promotion** — links are allowed only in ${mention(g, 'promotion')}, one post every 24 hours.\n\n` +
         `⭐ **Levels** — stay active, earn XP and unlock roles. Check with \`/rank\`.\n\n${SEP}`,
         { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {}); // DMs may be closed
     }

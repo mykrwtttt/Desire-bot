@@ -14,9 +14,9 @@ const PURPOSE = {
   chat: 'talk here — daily goals, wins, random thoughts',
   cmds: 'bot commands live here — try /help',
   advice: 'advice and second opinions — create a post',
-  progress: 'share your progress pics and daily wins',
+  progress: 'post a progress photo — only photos count for the streak',
   help: 'help, advice and second opinions',
-  resources: 'free resources, courses, guides and useful links',
+  resources: 'free resources, courses and guides — no links, links only in #promotion',
   partner: 'find your accountability partner',
   promotion: 'your server, social or project link — one post every 24 hours',
   lounge: 'voice — talk and chill together',
@@ -55,9 +55,9 @@ export function guideText(mention, SEP) {
     `Vote on Top.gg from ${mention('bump')} to help Desire grow.\n\n` +
     `${SEP}\n\n` +
     `**features & commands**\n\n` +
-    `💡 **Advice** — create a post in ${mention('advice')} for advice and second opinions on study, fitness, habits or life. Be specific and kind. No self-promotion links there.\n\n` +
-    `📣 **Promotion** — share your server, social or project link in ${mention('promotion')} only. One post every 24 hours, no repeat spam, no scams. Invite and promotion links in other channels are removed.\n\n` +
-    `🔥 **Streak** — \`/streak show\` is your streak, \`/streak leaderboard\` is the top streaks. Only posting in ${mention('progress')} on consecutive days counts. Chat, help, resources and partner do not count.\n\n` +
+    `💡 **Advice** — create a post in ${mention('advice')} for advice and second opinions on study, fitness, habits or life. Be specific and kind. No links there — links only in #promotion.\n\n` +
+    `📣 **Promotion** — share your server, social or project link in ${mention('promotion')} only. One post every 24 hours, no repeat spam, no scams. Links in every other channel are removed.\n\n` +
+    `🔥 **Streak** — \`/streak show\` is your streak, \`/streak leaderboard\` is the top streaks. Only a photo in ${mention('progress')} on consecutive days counts. Text messages do not count, and neither do chat, help, resources or partner.\n\n` +
     `⭐ **Levels** — stay active to earn XP. \`/rank\` shows your level, XP and server position; \`/leaderboard\` shows the top members. \`/profile\` shows your level, streak, supporter progress, helper roles and bumps. Level ups land in ${mention('lvl')}.\n\n` +
     `🎧 **Music** — paused for now. \`/play\` in ${mention('cmds')} (for ${mention('lounge')}) will say it is being worked on.\n\n` +
     `🌐 **Translate** — do not understand a message? Right-click it → Apps → **Translate to English**, or use \`/translate\` with any text. Only you see the result, nothing in chat changes.\n\n` +
@@ -65,9 +65,9 @@ export function guideText(mention, SEP) {
     `💛 **Supporter progress** — \`/supporter\` shows how close you are to the supporter role. Every command is listed by \`/help\` in ${mention('cmds')}.\n\n` +
     `${SEP}\n\n` +
     `**what posting earns you**\n\n` +
-    `📸 ${mention('progress')} — post your daily win or progress pic: that day counts for your **streak**, and you earn XP.\n\n` +
+    `📸 ${mention('progress')} — post a progress photo: that day counts for your **streak**, and you earn XP. Text-only posts do not count for the streak.\n\n` +
     `🆘 ${mention('help')} — reply and help others: **10 helpful replies** earn the **@help helper** role. Helping earns XP, and 50 help replies go toward supporter.\n\n` +
-    `📚 ${mention('resources')} — share free guides, courses and useful links: **10 shares** earn the **@resources helper** role, and 3 posts go toward supporter.\n\n` +
+    `📚 ${mention('resources')} — share free guides and courses by name and details (no links — links only in ${mention('promotion')}): **10 shares** earn the **@resources helper** role, and 3 posts go toward supporter.\n\n` +
     `🤝 ${mention('partner')} — post what you are working on and support others: **10 contributions** earn the **@partner helper** role.\n\n` +
     `🚀 ${mention('bump')} — **5 successful bumps** earn the **@supporter** role.\n\n` +
     `💬 ${mention('chat')} and ${mention('intro')} — talking and introducing yourself earn XP toward your levels. ${mention('advice')} is for discussion and second opinions — it does not count for the streak.\n\n` +

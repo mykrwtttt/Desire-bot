@@ -1,11 +1,10 @@
-import { nextProgressStreak, streakFlame, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, streakNoticeText } from '../lib/streak.js';
+import { nextProgressStreak, streakFlame, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, streakNoticeText, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
-import { isMeaningful, contentHash } from '../lib/anticheat.js';
 import { UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 
-// Progress streak: ONLY #progress posts count (da order) — #help,
-// #partner, #resources, #advice, #promotion and #chat never count and never get a
-// streak message. Consecutive IST days, unlimited.
+// Progress streak: ONLY #progress PHOTOS count (da order) — text-only
+// messages in #progress do not count, and #help, #partner, #resources,
+// #advice, #promotion and #chat never count. Consecutive IST days.
 export default {
   name: 'streak',
   commands: ['streak'],
@@ -14,13 +13,26 @@ export default {
     const inProgress = msg.channel.id === progressId || msg.channel.parentId === progressId;
     if (!inProgress) return true;
     if (msg.webhookId || msg.system) return true;
-    const hasAtt = (msg.attachments?.size || 0) > 0;
-    if (!isMeaningful(msg.content, { minWords: 1, hasAttachment: hasAtt, allowAttachment: true })) return true;
     const today = istDateString(msg.createdAt);
     if (today < STREAK_EPOCH) return true; // feature did not exist yet
     const rec = ctx.user(msg.author.id);
-    // Copy-paste / delete-repost same content on a later day does not count.
-    const hash = contentHash(msg.content) || [...(msg.attachments?.values()||[])].map(a=>a.name+a.size).join(',');
+    if (!hasProgressPhoto(msg)) {
+      // Text/video/file in #progress: no streak. One gentle notice per
+      // day (only if today is not already counted), then silence.
+      if ((msg.content || '').trim() &&
+          rec.progressStreak?.lastDate !== today &&
+          rec.streakPhotoNoticeDate !== today) {
+        rec.streakPhotoNoticeDate = today; ctx.save();
+        const note = await msg.reply({ allowedMentions: { parse: [] },
+          embeds: [ctx.embed('streak', `${ctx.SEP}\n\n» Only a photo counts for the streak. Post a progress photo today to count Day ${(rec.progressStreak?.count || 0) + 1}.\n\n${ctx.SEP}`)] })
+          .catch(() => null);
+        if (note) setTimeout(() => note.delete().catch(() => {}), 15_000);
+      }
+      return true;
+    }
+    // Re-posting the same photo on a later day does not count.
+    const hash = [...(msg.attachments?.values() || [])]
+      .filter(isProgressPhoto).map(a => `${a.name}:${a.size}`).join(',');
     if (hash && rec.lastStreakHash === hash && rec.progressStreak?.lastDate !== today) return true;
     if (hash) rec.lastStreakHash = hash;
     const r = nextProgressStreak(rec, today);
@@ -49,7 +61,7 @@ export default {
       }));
       return interaction.reply({ allowedMentions: { parse: [] },
         embeds: [ctx.embed('streak leaderboard',
-          `${ctx.SEP}\n\n${rows.length ? rankLines(rows) : 'No streaks yet. Post in #progress to start Day 1.'}\n\n${ctx.SEP}`)],
+          `${ctx.SEP}\n\n${rows.length ? rankLines(rows) : 'No streaks yet. Post a photo in #progress to start Day 1.'}\n\n${ctx.SEP}`)],
         components: ctx.buttons ? ctx.buttons([
           actionButton(UI_BUTTONS.streak(interaction.user.id), 'My streak'),
           ...(ctx.channelButtons ? ctx.channelButtons(interaction.guild, [['Post progress', 'progress']]) : [])]) : [] });
@@ -61,8 +73,8 @@ export default {
     return interaction.reply({ allowedMentions: { parse: [] },
       embeds: [ctx.embed(`${target.username} · streak`,
         s.count
-          ? `${ctx.SEP}\n\n**Day ${s.count}** ${s.lastDate === today ? '(done for today)' : '(post in #progress today)'}\n\n» Best streak: **${s.best} days**\n\nPost in #progress every day and the streak keeps growing — there is no limit.\n\n${ctx.SEP}`
-          : `${ctx.SEP}\n\nYour streak has not started yet.\n\nPost today's win in #progress — that makes **Day 1**.\n\n${ctx.SEP}`,
+          ? `${ctx.SEP}\n\n**Day ${s.count}** ${s.lastDate === today ? '(done for today)' : '(post a photo in #progress today)'}\n\n» Best streak: **${s.best} days**\n\nPost a photo in #progress every day and the streak keeps growing — there is no limit.\n\n${ctx.SEP}`
+          : `${ctx.SEP}\n\nYour streak has not started yet.\n\nPost today's progress photo in #progress — that makes **Day 1**.\n\n${ctx.SEP}`,
         { thumbnail: target.displayAvatarURL() })],
       components: ctx.buttons ? ctx.buttons([
         actionButton(UI_BUTTONS.profile(target.id), 'Profile'),
