@@ -1,4 +1,4 @@
-import { Events, ChannelType, PermissionFlagsBits as P } from 'discord.js';
+import { Events, ChannelType, PermissionFlagsBits as P, SystemChannelFlagsBitField } from 'discord.js';
 import { STRUCTURE, ROLES, styledCategory, normalizeName } from '../lib/structure.js';
 
 // Setup-on-boot: the Desire bot ALONE sets the whole server up.
@@ -98,6 +98,17 @@ async function setupGuild(guild, ctx) {
       }
     }
   }
+
+  // 2b. Suppress Discord's own system join message — the bot sends
+  // ONE welcome embed; the system one made it look duplicated.
+  await step('suppress system welcome', async () => {
+    const flags = new SystemChannelFlagsBitField(guild.systemChannelFlags.bitfield)
+      .add(SystemChannelFlagsBitField.Flags.SuppressJoinNotifications);
+    if (flags.bitfield !== guild.systemChannelFlags.bitfield) {
+      await guild.edit({ systemChannelFlags: flags, reason: 'Desire bot: single welcome embed' });
+      done.push('system welcome suppressed');
+    }
+  });
 
   // 3. Order managed categories/channels as in STRUCTURE
   await step('channel order', () =>
