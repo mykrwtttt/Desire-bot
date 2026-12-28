@@ -21,9 +21,22 @@ let potReady = false;
 let restarts = 0;
 let onLog = () => {};
 let started = false;
+let readyPromise = Promise.resolve(false);
+export const potReadyPromise = () => readyPromise;
 
+// Ready means a real token came back from /get_pot, not just /ping:
+// a provider can answer ping while BotGuard minting is broken, and
+// yt-dlp then goes out tokenless and gets bot-checked.
 export const potUrl = () =>
-  process.env.POT_PROVIDER_URL || (potReady ? POT_URL : null);
+  potReady ? (process.env.POT_PROVIDER_URL || POT_URL) : null;
+export const PROBE_CONTENT_BINDING = 'jNQXAC9IVRw'; // self-test video id
+export const potProbeBody = () => ({ content_binding: PROBE_CONTENT_BINDING });
+export function potTokenFrom(json) {
+  const t = json?.po_token ?? json?.poToken ?? json?.token;
+  return typeof t === 'string' && t.length >= 20 ? t : null;
+}
+export const stderrTail = (text, lines = 5) =>
+  String(text || '').trim().split('\n').filter(Boolean).slice(-lines).join('\n');
 // Absolute CLI path for the plugin + PATH env so any bgutil-pot
 // lookup by name also succeeds (bin/ is not on PATH by default).
 export const potCliPath = () => existsSync(POT_BIN) ? resolve(POT_BIN) : null;
@@ -36,27 +49,49 @@ export const pluginDir = () =>
 // the youtube-dl-exec zipapp does not bundle it and would error.
 export const canImpersonate = () => existsSync(STANDALONE);
 
-async function pingPot() {
+async function pingPot(base = POT_URL) {
   try {
-    const r = await fetch(`${POT_URL}/ping`, { signal: AbortSignal.timeout(2_000) });
+    const r = await fetch(`${base}/ping`, { signal: AbortSignal.timeout(2_000) });
     return r.ok;
   } catch { return false; }
 }
 
-async function waitReady(ms = 15_000) {
+// Probe /get_pot with a content_binding; ready ONLY if a token returns.
+// Retries with backoff (first mint can be slow / transiently fail) and
+// returns the last error so the caller can log it with the stderr tail.
+export async function probePot(base = POT_URL, fetchImpl = fetch, attempts = 3) {
+  let lastErr = 'no attempt';
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      const r = await fetchImpl(`${base}/get_pot`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(potProbeBody()),
+        signal: AbortSignal.timeout(30_000),
+      });
+      const json = await r.json().catch(() => null);
+      if (r.ok && potTokenFrom(json)) return { ok: true, attempts: i };
+      lastErr = `HTTP ${r.status}${json?.error ? `: ${String(json.error).slice(0, 200)}` : ' (no po_token in response)'}`;
+    } catch (e) { lastErr = e.message; }
+    if (i < attempts) await new Promise(r => setTimeout(r, 2_000 * i));
+  }
+  return { ok: false, attempts, error: lastErr };
+}
+
+async function waitReady(ms = 15_000, base = POT_URL) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    if (await pingPot()) return true;
+    if (await pingPot(base)) return probePot(base);
     await new Promise(r => setTimeout(r, 500));
   }
-  return false;
+  return { ok: false, attempts: 0, error: `${base}/ping is not responding` };
 }
 
 function spawnPot() {
   potProc = spawn(POT_BIN, ['server', '--host', '127.0.0.1', '--port', '4416'],
     { stdio: ['ignore', 'pipe', 'pipe'] });
   let tail = '';
-  const keep = d => { tail = (tail + d).slice(-400); };
+  const keep = d => { tail = (tail + d).slice(-4000); };
   potProc.stdout.on('data', keep);
   potProc.stderr.on('data', keep);
   potProc.on('error', e => {
@@ -71,13 +106,15 @@ function spawnPot() {
       setTimeout(spawnPot, 2_000 * restarts).unref?.();
     } else {
       onLog('PO-token provider down',
-        `» exit ${code}${wasReady ? ' (was ready)' : ''}, restarts exhausted\n» ${tail.trim().split('\n').pop() || ''}`);
+        `» exit ${code}${wasReady ? ' (was ready)' : ''}, restarts exhausted\n» stderr tail:\n» ${stderrTail(tail).split('\n').join('\n» ')}`);
     }
   });
-  waitReady().then(ok => {
-    potReady = ok;
-    if (ok) { restarts = 0; console.log('PO-token provider ready on', POT_URL); }
-    else onLog('PO-token provider not ready', `» ${POT_URL}/ping is not responding\n» ${tail.trim().split('\n').pop() || ''}`);
+  readyPromise = waitReady().then(res => {
+    potReady = res.ok;
+    if (res.ok) { restarts = 0; console.log('PO-token provider ready (token probe OK) on', POT_URL); }
+    else onLog('PO-token provider not ready',
+      `» /get_pot probe failed after ${res.attempts} attempt(s): ${res.error}\n» stderr tail:\n» ${stderrTail(tail).split('\n').join('\n» ') || '(empty)'}`);
+    return res.ok;
   });
 }
 
@@ -95,13 +132,20 @@ function updateYtdlp() {
 
 // Call once at bot startup. log(title, desc) -> #bot-logs.
 export function startPotProvider(log) {
-  if (started) return;
+  if (started) return readyPromise;
   started = true;
   if (typeof log === 'function') onLog = log;
   updateYtdlp();
   if (process.env.POT_PROVIDER_URL) {
-    console.log('PO-token provider: external', process.env.POT_PROVIDER_URL);
-    return;
+    const base = process.env.POT_PROVIDER_URL.replace(/\/$/, '');
+    readyPromise = waitReady(15_000, base).then(res => {
+      potReady = res.ok;
+      if (res.ok) console.log('PO-token provider ready (token probe OK, external)', base);
+      else onLog('PO-token provider not ready',
+        `» external ${base} /get_pot probe failed after ${res.attempts} attempt(s): ${res.error}`);
+      return res.ok;
+    });
+    return readyPromise;
   }
   if (!existsSync(POT_BIN)) {
     onLog('PO-token provider missing',
@@ -109,4 +153,5 @@ export function startPotProvider(log) {
     return;
   }
   spawnPot();
+  return readyPromise;
 }

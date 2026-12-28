@@ -9,7 +9,7 @@ import {
 import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, ytdlpTarget, tracksFromInfo } from '../lib/musicQuery.js';
 import { YT_CLIENTS, YT_FORMATS, SELF_TEST_URL, attemptPlan, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText } from '../lib/ytdlp.js';
-import { startPotProvider, potUrl, potEnv, pluginDir, canImpersonate, STANDALONE } from '../lib/potProvider.js';
+import { startPotProvider, potReadyPromise, potUrl, potEnv, pluginDir, canImpersonate, STANDALONE } from '../lib/potProvider.js';
 import { progressBar } from '../lib/ui.js';
 
 // Real music, kept light for HostMyBot free (256MB RAM / 50% CPU):
@@ -292,7 +292,11 @@ export default {
     };
     const boot = () => { startPotProvider(log);
       if (ctx.config.music247) setTimeout(() => joinLounge247(ctx, log).catch(() => {}), 5_000);
-      setTimeout(() => selfTest(ctx, log).catch(() => {}), 20_000); };
+      // Self-test only after the /get_pot token probe settles (ready =
+      // token actually minted), capped so a hung provider cannot
+      // delay the report forever.
+      Promise.race([potReadyPromise(), new Promise(r => setTimeout(r, 75_000))])
+        .then(() => selfTest(ctx, log).catch(() => {})); };
     if (ctx.client.isReady?.()) boot();
     else ctx.client.once('ready', boot);
   },
