@@ -2,10 +2,10 @@ import { EmbedBuilder, PermissionFlagsBits } from 'discord.js';
 import { SEP, EMBED_COLOR, FOOTER, AUTHOR } from '../lib/ui.js';
 
 export { SEP };
-// Every Desire embed: author 'Desire' + bot logo, dark colour, timestamp,
+// Every Desire embed: author 'Desire' + bot logo, dark colour, NO date/timestamp,
 // NO footer unless explicitly asked (da: no bot name in the footer).
 export const embed = (title, description, opts = {}) => {
-  const e = new EmbedBuilder().setColor(opts.color ?? EMBED_COLOR).setTimestamp();
+  const e = new EmbedBuilder().setColor(opts.color ?? EMBED_COLOR); // no timestamp (da)
   if (description) e.setDescription(description);
   if (opts.author !== false)
     e.setAuthor({ name: opts.author || AUTHOR, iconURL: opts.authorIcon || undefined });
