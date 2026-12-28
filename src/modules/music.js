@@ -20,6 +20,22 @@ import { progressBar } from '../lib/ui.js';
 // or the /setup lounge channel when the user is not in voice.
 // The /setup focus channel stays silent (no music).
 
+// YouTube bot-check ('Sign in to confirm you're not a bot') hits datacenter
+// IPs (GitHub Actions). No cookies. Ladder: clients that often need no PO
+// token, rotated on bot-check; optional bgutil PO-token provider via
+// POT_PROVIDER_URL env; final fallback = same title on SoundCloud, so the
+// user hears music either way. Hard-flagged IPs may still block YouTube.
+const YT_CLIENTS = ['android_vr', 'tv_downgraded', 'web_embedded', 'default'];
+const isBotCheck = (e) => /sign in to confirm|not a bot|po token|bot-check/i.test(String(e || ''));
+function ytArgs(client) {
+  const args = ['--js-runtimes', 'node'];
+  if (client && client !== 'default')
+    args.push('--extractor-args', `youtube:player_client=${client}`);
+  if (process.env.POT_PROVIDER_URL)
+    args.push('--extractor-args',
+      `youtubepot-bgutilhttp:base_url=${process.env.POT_PROVIDER_URL}`);
+  return args;
+}
 function ytdlpBin(config) {
   if (config.ytdlpPath) return config.ytdlpPath;
   if (existsSync('bin/yt-dlp-standalone')) return 'bin/yt-dlp-standalone';
@@ -27,10 +43,18 @@ function ytdlpBin(config) {
   return existsSync(bundled) ? bundled : 'yt-dlp';
 }
 // Resolve a query/URL to tracks via yt-dlp JSON (search or playlist, capped).
-function resolveTracks(config, parsed, requestedBy) {
+async function resolveTracks(config, parsed, requestedBy) {
+  let lastErr;
+  for (const client of YT_CLIENTS) {
+    try { return await resolveOnce(config, parsed, requestedBy, client); }
+    catch (e) { lastErr = e; if (!isBotCheck(e.message)) throw e; }
+  }
+  throw lastErr;
+}
+function resolveOnce(config, parsed, requestedBy, client) {
   return new Promise((resolve, reject) => {
     const args = ['--dump-single-json', '--flat-playlist', '--playlist-end', '50', '--retries', '3',
-      '--no-warnings', '--quiet', ytdlpTarget(parsed)];
+      '--no-warnings', '--quiet', ...ytArgs(client), ytdlpTarget(parsed)];
     const proc = spawn(ytdlpBin(config), args);
     let out = '', err = '';
     const timer = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('search timeout')); }, 30_000);
@@ -100,21 +124,45 @@ function playCurrent(guildId, ctx) {
     return;
   }
   clearTimeout(s.idleTimer); killProc(s);
+  const client = YT_CLIENTS[Math.min(s.ytClientIdx || 0, YT_CLIENTS.length - 1)];
   const proc = spawn(ytdlpBin(ctx.config),
-    ['-f', 'bestaudio/best', '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3', track.url]);
+    ['-f', 'bestaudio/best', '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3',
+     ...ytArgs(client), track.url]);
   s.proc = proc;
   let err = '';
   s.streamError = null; s.streamBytes = 0;
   proc.stderr.on('data', d => { err = (err + d).slice(-500); });
   proc.stdout.on('data', d => { s.streamBytes += d.length; });
   proc.on('error', e => { s.streamError = e.message; console.error('yt-dlp spawn failed:', e.message); });
-  proc.on('close', code => {
+  proc.on('close', async code => {
     if (code !== 0 && s.streamBytes === 0) {
-      s.streamError = err.trim().split('\n').pop() || `yt-dlp exit ${code}`;
-      console.error('music stream failed:', s.streamError);
-      ctx.log?.(s.guild, 'music stream failed', `» ${track.title}\n» ${s.streamError}`).catch?.(() => {});
+      const why = err.trim().split('\n').pop() || `yt-dlp exit ${code}`;
+      // Rotate YouTube client on bot-check, then SoundCloud fallback.
+      if (track.source === 'youtube' && isBotCheck(why) &&
+          (s.ytClientIdx || 0) < YT_CLIENTS.length - 1) {
+        s.ytClientIdx = (s.ytClientIdx || 0) + 1;
+        console.error(`music bot-check, trying client ${YT_CLIENTS[s.ytClientIdx]}`);
+        return playCurrent(guildId, ctx);
+      }
+      if (track.source === 'youtube' && !track.fallbackTried) {
+        track.fallbackTried = true;
+        try {
+          const alt = await resolveTracks(ctx.config,
+            { kind: 'search', source: 'soundcloud', target: track.title }, track.requestedBy);
+          if (alt.length) {
+            s.queue.current = { ...alt[0], fallbackFrom: track.title };
+            s.ytClientIdx = 0;
+            s.textChannel?.send({ embeds: [ctx.embed('🎧 YouTube blocked',
+              `YouTube ne server ko bot-check me roka.\n\n**${alt[0].title}** SoundCloud se baja rha hu 🤍`)] }).catch(() => {});
+            return playCurrent(guildId, ctx);
+          }
+        } catch {}
+      }
+      s.streamError = why;
+      console.error('music stream failed:', why);
+      ctx.log?.(s.guild, '🎧 music stream failed', `» ${track.title}\n» ${why}`, 'bot').catch?.(() => {});
       s.textChannel?.send({ embeds: [ctx.embed('🎧 music stream failed',
-        `**${track.title}** play ni ho paya.\n\n» ${s.streamError}\n\nYouTube kabhi server IP ko bot-check me rokta hai. Dusra song ya SoundCloud try karo.`)] }).catch(() => {});
+        `**${track.title}** play ni ho paya.\n\n» ${why}\n\nDusra song ya SoundCloud try karo.`)] }).catch(() => {});
     }
   });
   proc.stdout.on('error', () => {});
@@ -233,7 +281,16 @@ export default {
       try { tracks = await resolveTracks(ctx.config, parsed, interaction.user.id); }
       catch (e) {
         console.error('music resolve failed:', e.message);
-        return interaction.editReply({ embeds: [ctx.embed('🎧 music', 'Song ni mila / search fail. Naam badal ke ya link deke try karo.')] });
+        if (parsed.source !== 'soundcloud') {
+          tracks = await resolveTracks(ctx.config,
+            { kind: 'search', source: 'soundcloud', target: parsed.target }, interaction.user.id)
+            .catch(() => null);
+          if (tracks?.length)
+            await interaction.followUp?.({ embeds: [ctx.embed('🎧 YouTube blocked',
+              'YouTube ne server ko bot-check me roka. SoundCloud se baja rha hu 🤍')] }).catch(() => {});
+        }
+        if (!tracks?.length)
+          return interaction.editReply({ embeds: [ctx.embed('🎧 music', 'Song ni mila / search fail. Naam badal ke ya link deke try karo.')] });
       }
       // Search: play the first hit. URL/playlist: queue everything found.
       if (parsed.kind === 'search') tracks = tracks.slice(0, 1);
@@ -254,7 +311,7 @@ export default {
         ]);
         if (!started || s.streamError) {
           const why = s.streamError || 'audio start ni hua (stream timeout)';
-          ctx.log?.(interaction.guild, 'music failed', `» ${tracks[0].title}\n» ${why}`).catch?.(() => {});
+          ctx.log?.(interaction.guild, '🎧 music failed', `» ${tracks[0].title}\n» ${why}`, 'bot').catch?.(() => {});
           return interaction.editReply({ embeds: [ctx.embed('🎧 playing ni ho paya',
             `» ${why}\n\nYouTube server IP ko bot-check me rok sakta hai. Dusra song/link ya SoundCloud try karo.`)] });
         }
