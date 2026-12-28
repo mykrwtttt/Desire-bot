@@ -12,7 +12,7 @@ export default {
     const { client, config, getDb, save, embed, SEP, roleOf, log } = ctx;
     const guild = interaction.guild, db = getDb();
     const existing = Object.entries(db.tickets).find(([, t]) => t.userId === interaction.user.id && t.open);
-    if (existing) return interaction.reply({ ephemeral: true, content: `ticket already open: <#${existing[0]}>` });
+    if (existing) return interaction.reply({ ephemeral: true, embeds: [embed('🎫 ticket already open', `Tumhara ticket pehle se open hai: <#${existing[0]}>`)] });
     const overwrites = [
       { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
       { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
@@ -31,24 +31,24 @@ export default {
     const reason = interaction.options.getString('reason') || 'no reason given';
     await ch.send({
       content: `${interaction.user}`,
-      embeds: [embed('ticket', `${SEP}\n» ${reason}\n» staff will reply here. close with the button below.`)],
+      embeds: [embed('🎫 ticket', `${SEP}\n» ${reason}\n» staff will reply here. close with the button below.`)],
       components: [new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('ticket_close').setLabel('close ticket').setStyle(ButtonStyle.Secondary))],
     });
-    await log(guild, 'ticket opened', `» ${interaction.user.tag} · ${reason} · <#${ch.id}>`);
-    return interaction.reply({ ephemeral: true, content: `ticket opened: ${ch}` });
+    await log(guild, '🎫 ticket opened', `» ${interaction.user.tag} · ${reason} · <#${ch.id}>`, 'mod');
+    return interaction.reply({ ephemeral: true, embeds: [embed('🎫 ticket opened', `Staff jald reply karega: ${ch} 🤍`)] });
   },
   async onButton(interaction, ctx) {
     if (interaction.customId !== 'ticket_close') return false;
     const db = ctx.getDb(), t = db.tickets[interaction.channel.id];
-    if (!t) { await interaction.reply({ ephemeral: true, content: 'not a ticket channel' }); return true; }
+    if (!t) { await interaction.reply({ ephemeral: true, embeds: [ctx.embed('🎫 ticket', 'Ye ticket channel ni hai.')] }); return true; }
     if (interaction.user.id !== t.userId && !ctx.isStaff(interaction.member)) {
-      await interaction.reply({ ephemeral: true, content: 'sirf ticket owner ya staff close kar sakta hai' });
+      await interaction.reply({ ephemeral: true, embeds: [ctx.embed('🎫 ticket', 'Sirf ticket owner ya staff close kar sakta hai.')] });
       return true;
     }
     t.open = false; ctx.save();
-    await ctx.log(interaction.guild, 'ticket closed', `» <#${interaction.channel.id}> closed by ${interaction.user.tag}`);
-    await interaction.reply('ticket closing…');
+    await ctx.log(interaction.guild, '🎫 ticket closed', `» <#${interaction.channel.id}> closed by ${interaction.user.tag}`, 'mod');
+    await interaction.reply({ embeds: [ctx.embed('🎫 ticket closing', 'Ticket band ho rha hai… 🤍')] });
     setTimeout(() => interaction.channel.delete().catch(() => {}), 2_000);
     return true;
   },
