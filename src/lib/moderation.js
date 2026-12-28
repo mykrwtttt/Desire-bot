@@ -51,7 +51,7 @@ export function purgeBatches(amount) {
 
 export const HELP_GROUPS = [
   ['Desire', [
-    '/daily — daily check-in, streak + XP',
+    '/daily — today\'s quote + task (streak from real activity)',
     '/level [user] · /rank [user] — level, XP, rank card',
     '/leaderboard — top members by XP',
     '/buddy set|show|remove — accountability buddy',
@@ -64,13 +64,13 @@ export const HELP_GROUPS = [
     '/skip · /stop · /pause · /resume',
     '/queue — show the queue',
     '/volume <0-150> — volume',
-    '/music join|loop|shuffle|remove|nowplaying|leave',
+    '/nowplaying · /loop <off|track|queue> · /shuffle',
     'prefix also works: !play, !skip, !stop, !queue, !pause, !resume, !volume',
   ]],
   ['🛠️ Utility', [
     '/ping — bot latency',
-    '/stats (or /load) — uptime, memory, CPU load, members',
-    '/help · /commands — this list',
+    '/stats — uptime, memory, CPU load, members',
+    '/help — this list',
     'prefix: !ping, !stats, !help',
   ]],
   ['🛡️ Moderation (mod/admin only)', [
@@ -80,8 +80,6 @@ export const HELP_GROUPS = [
     '/untimeout <user> · /warn <user> [reason]',
     '/xp add|remove|set <user> <amount> — admin only',
     '/setlevel <user> <level> — admin only',
-    '/setup value — XP rate (xp-min/xp-max/cooldown), daily-hour, welcome-text, supporter targets',
-    '/setup role — level roles (lvl5/lvl10), supporter, mod, admin',
     '/slowmode <seconds> · /lock · /unlock',
     'prefix: !purge 100, !purge bots 100, !ban @user reason, !kick, !timeout @user 1h, !warn, !slowmode 5, !lock, !unlock',
   ]],

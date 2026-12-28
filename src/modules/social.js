@@ -1,6 +1,7 @@
-import { istDateString, nextStreak, buddySet, buddyRemove } from '../lib/social.js';
+import { istDateString, buddySet, buddyRemove } from '../lib/social.js';
+import { dailyForDate } from '../lib/daily.js';
 
-// /ping, /daily (IST streak +25 XP), /buddy set|show|remove (mutual accept).
+// /ping, /daily (quote+task view only, NO streak claim), /buddy.
 export default {
   name: 'social',
   commands: ['ping', 'daily', 'buddy'],
@@ -10,13 +11,9 @@ export default {
     if (interaction.commandName === 'ping')
       return interaction.reply({ ephemeral: true, embeds: [embed('pong', `» Latency: **${client.ws.ping}ms**`)] });
     if (interaction.commandName === 'daily') {
-      const today = istDateString();
-      const r = nextStreak(rec.lastDaily, today, rec.streak);
-      if (r.alreadyClaimed)
-        return interaction.reply({ ephemeral: true, embeds: [embed('daily', `Today's check-in is already done.\n\n» Streak: **${r.streak} days** 🔥`)] });
-      rec.streak = r.streak; rec.lastDaily = today; rec.xp += ctx.config.dailyXp; save();
-      return interaction.reply({ embeds: [embed('daily check-in',
-        `Streak: **${r.streak} days** 🔥\n\n» +${ctx.config.dailyXp} XP earned\n\n${SEP}\n\nKeep going. Come back tomorrow.`)] });
+      const { quote, task } = dailyForDate(istDateString());
+      return interaction.reply({ embeds: [embed('daily',
+        `**${quote}**\n\n🎯 **Today's task** — ${task}\n\n${SEP}\n\nStreak comes from real activity: post in #progress, #help, #resources or #partner.`)] });
     }
     // buddy
     const sub = interaction.options.getSubcommand();

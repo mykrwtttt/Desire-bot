@@ -15,7 +15,7 @@ const client = new Client({ intents: [
   GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent,
   GatewayIntentBits.GuildVoiceStates, // music: who is in voice
 ]});
-loadSettings(config); // /setup se saved settings (data/config.json)
+loadSettings(config); // saved internal settings (data/config.json)
 const ctx = makeContext(client, config, store, { saveSettings: () => persistSettings(config) });
 const modules = enabledModules(config.disabledFeatures);
 const byCommand = new Map();
@@ -74,11 +74,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
       return;
     }
     if (!interaction.isChatInputCommand()) return;
-    // Commands only in the /setup cmds channel (tickets exempt, owner
-    // /setup exempt so a wrong setting can be fixed).
+    // Commands only in #cmds (tickets exempt, owner exempt).
     const cmdsId = ctx.channelId(interaction.guild, 'cmds');
     // Moderation/utility act on the current channel, so they run anywhere.
-    const anywhere = ['setup', 'help', 'commands', 'stats', 'load', 'ping', 'rank', 'leaderboard', 'level', 'streak', 'ticket', 'report',
+    const anywhere = ['help', 'stats', 'ping', 'rank', 'leaderboard', 'streak', 'report',
       'purge', 'ban', 'kick', 'timeout', 'untimeout', 'warn', 'slowmode', 'lock', 'unlock'];
     if (cmdsId && interaction.channel.id !== cmdsId &&
         !anywhere.includes(interaction.commandName) &&
