@@ -2,7 +2,9 @@ import { Events, PermissionFlagsBits } from 'discord.js';
 import { WELCOME_DELETE_MS, cleanWelcomeText } from '../lib/welcomeText.js';
 import { grantAutoRoles } from '../lib/autorole.js';
 
-// Welcome: ONE beautiful embed in #chat (auto-delete 30 minutes) + DM.
+// Welcome: exactly ONE message total — one embed in #chat with a single
+// outside mention for the ping (auto-delete 30 minutes). No DM duplicate,
+// no plain duplicate, no repeated mention inside the embed.
 // Leave: DM embed only, never in #chat. Autorole + join/leave log.
 // No plain-text message beside the embed, no title emoji, no timestamp.
 // Discord's own system join message is suppressed in bootsetup.
@@ -21,29 +23,15 @@ export default {
       const ch = channelOf(guild, key);
       return ch ? `<#${ch.id}>` : `#${key}`;
     };
-    // DM: short guide to the major features — scannable, not a wall.
-    const guideFor = (g) =>
-      `📜 Start with the rules in ${mention(g, 'rules')}, then say hi in ${mention(g, 'intro')}.\n\n` +
-      `🎯 **Daily goals** — one small goal every morning in ${mention(g, 'daily')}, honest check-in at night.\n\n` +
-      `🎧 **Silent focus** — sit in the focus voice channel and work quietly together.\n\n` +
-      `📸 **Progress** — post your wins and streak in ${mention(g, 'progress')}.\n\n` +
-      `🆘 **Help** — stuck on something? Ask in ${mention(g, 'help')}; helpers will guide you.\n\n` +
-      `📚 **Resources** — free guides, courses and useful links in ${mention(g, 'resources')}.\n\n` +
-      `🤝 **Partner** — find an accountability partner in ${mention(g, 'partner')}.\n\n` +
-      `⭐ **Levels** — stay active, earn XP and roles. Commands live in ${mention(g, 'cmds')}; try \`/help\`.`;
-
     async function sendWelcome(member) {
       const g = member.guild;
-      await member.send({ embeds: [embed('Welcome to Desire',
-        `${SEP}\n\n${guideFor(g)}\n\n${SEP}\n\nGet a little better every day.`,
-        { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {}); // DMs may be closed
       const ch = channelOf(g, 'welcome');
       if (ch?.isTextBased()) {
         // Server: one simple embed — welcome + intro ask, nothing more.
-        const m = await ch.send({ content: `${member}`,
+        const m = await ch.send({ content: `${member}`, allowedMentions: { parse: [], users: [member.id] },
           embeds: [embed('Welcome to the server',
             cleanWelcomeText(config.welcomeText) ||
-            `Welcome ${member}, you are member **#${g.memberCount}**.\n\n` +
+            `Welcome, you are member **#${g.memberCount}**.\n\n` +
             `👋 Give us your intro in ${mention(g, 'intro')}.`,
             { thumbnail: member.user.displayAvatarURL() })] }).catch(() => null);
         if (m) setTimeout(() => m.delete().catch(() => {}), WELCOME_DELETE_MS);
@@ -52,7 +40,7 @@ export default {
 
     async function sendLeave(member) {
       // DM only — nothing is posted in #chat when someone leaves.
-      await member.send({ embeds: [embed('See you again',
+      await member.send({ allowedMentions: { parse: [] }, embeds: [embed('See you again',
         `${SEP}\n\nSad to see you go. The door stays open.\n\n` +
         `🌱 Whenever you are ready to get a little better again, come back.\n\n${SEP}\n\n` +
         `${config.invite ? `[Click here to join again](${config.invite})` : 'The door stays open.'}`,
@@ -104,8 +92,8 @@ export default {
   },
   async onCommand(interaction, ctx) {
     const { embed, log } = ctx;
-    if (!isAdminFn?.(interaction.member))
-      return interaction.reply({ ephemeral: true,
+    if (!(ctx.canUse ? ctx.canUse(interaction.commandName, interaction.member) : isAdminFn?.(interaction.member)))
+      return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
         embeds: [embed('Desire', 'Admin only.')] });
     const target = interaction.options.getMember('user') || interaction.member;
     const isWelcome = interaction.commandName === 'welcome-test';
@@ -114,8 +102,8 @@ export default {
     else await sendLeaveFn(target);
     await log(interaction.guild, isWelcome ? 'welcome test' : 'leave test',
       `» simulated for ${target.user.tag} by ${interaction.user.tag}`, 'bot');
-    return interaction.editReply({ embeds: [embed('Desire',
-      `${isWelcome ? 'Welcome' : 'Leave'} test sent for ${target}. ` +
+    return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [embed('Desire',
+      `${isWelcome ? 'Welcome' : 'Leave'} test sent for **${target.user.username}**. ` +
       (isWelcome
         ? 'The channel embed deletes itself in 30 minutes.'
         : 'The leave embed goes to DM only.'))] });

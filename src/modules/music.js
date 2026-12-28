@@ -1,4 +1,5 @@
 import { PermissionFlagsBits } from 'discord.js';
+import { NO_MENTIONS, withNoMentions, denialText, cooldownText } from '../lib/access.js';
 import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, autocompleteChoices, MUSIC_PAUSED, MUSIC_PAUSED_TEXT } from '../lib/musicQuery.js';
 import { progressBar } from '../lib/ui.js';
@@ -111,14 +112,14 @@ function playCurrent(guildId, ctx) {
   entersState(s.player, AudioPlayerStatus.Playing, 60_000).then(() => {
     if (track.announced || s.queue.current !== track) return;
     track.announced = true;
-    s.textChannel?.send({ embeds: [trackEmbed(ctx, s)] }).catch(() => {});
+    s.textChannel?.send({ allowedMentions: { parse: [] }, embeds: [trackEmbed(ctx, s)] }).catch(() => {});
   }).catch(() => {});
   }).catch(e => {
     if (s.queue.current !== track) return;
     s.streamError = e.message;
     console.error('music stream failed:', e.message);
     ctx.log?.(s.guild, '🎧 music stream failed', `» ${track.title}\n» ${e.message}`, 'bot').catch?.(() => {});
-    s.textChannel?.send({ embeds: [ctx.embed('could not play',
+    s.textChannel?.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('could not play',
       `**${track.title}**\n\n${musicFailText()}`)] }).catch(() => {});
     advance(guildId, ctx);
   });
@@ -250,10 +251,17 @@ export default {
   // Prefix: !play <song/link> · !skip · !stop · !queue · !pause · !resume · !volume 80
   async onMessage(msg, ctx) {
     if (!msg.content.startsWith('!')) return true;
+    if (!msg.guild || msg.guild.id !== ctx.config.guildId) return true;
     const [raw, ...rest] = msg.content.slice(1).trim().split(/\s+/);
     const cmd = (raw || '').toLowerCase();
     if (!['play', 'skip', 'stop', 'queue', 'pause', 'resume', 'volume'].includes(cmd)) return true;
     if (MUSIC_PAUSED && ctx.channelId && msg.channel.id !== ctx.channelId(msg.guild, 'cmds')) return true;
+    const wait = ctx.checkCooldown?.(cmd, { userId: msg.author.id }) || 0;
+    if (wait) {
+      await msg.channel.send({ allowedMentions: NO_MENTIONS,
+        embeds: [ctx.embed('slow down', cooldownText(cmd, wait))] }).catch(() => {});
+      return false;
+    }
     const query = rest.join(' ');
     let deferred = null;
     const shim = {
@@ -264,10 +272,10 @@ export default {
         getString: (n) => n === 'query' ? query : null,
         getInteger: (n) => n === 'percent' ? Math.max(0, Math.min(150, parseInt(rest[0]) || 100)) : null,
       },
-      reply: (p) => msg.channel.send(typeof p === 'string' ? { content: p } : p),
-      deferReply: async () => { deferred = await msg.channel.send({ embeds: [ctx.embed('music', 'Searching…')] }).catch(() => null); },
+      reply: (p) => msg.channel.send(withNoMentions(typeof p === 'string' ? { content: p } : p)),
+      deferReply: async () => { deferred = await msg.channel.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('music', 'Searching…')] }).catch(() => null); },
       editReply: async (p) => {
-        const payload = typeof p === 'string' ? { content: p } : p;
+        const payload = withNoMentions(typeof p === 'string' ? { content: p } : p);
         if (deferred) return deferred.edit(payload).catch(() => msg.channel.send(payload));
         return msg.channel.send(payload);
       },
@@ -281,28 +289,28 @@ export default {
     // shim routes through here) gets the same reply. No search, no
     // voice join, no play attempt.
     if (MUSIC_PAUSED)
-      return interaction.reply({ ephemeral: true,
+      return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
         embeds: [ctx.embed('music', MUSIC_PAUSED_TEXT)] });
     await loadMusicStack();
     const sub = interaction.commandName;
     const guildId = interaction.guild.id;
     const s = getSession(guildId, ctx);
-    const reply = (content) => interaction.reply({ ephemeral: true,
+    const reply = (content) => interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
       embeds: [ctx.embed('music', content)] });
 
     if (sub === '247') {
-      if (!ctx.isStaff(interaction.member)) return reply('Only mods can toggle 24/7 mode.');
+      if (!(ctx.canUse ? ctx.canUse('247', interaction.member) : ctx.isStaff(interaction.member))) return reply(denialText('247'));
       ctx.config.music247 = !ctx.config.music247;
       ctx.saveSettings?.();
       clearTimeout(s.idleTimer); clearTimeout(s.emptyTimer);
       if (ctx.config.music247) {
         const ok = s.connection ? true : await joinLounge247(ctx, null);
-        return interaction.reply({ embeds: [ctx.embed('24/7 mode on',
+        return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('24/7 mode on',
           ok ? 'I will stay in the lounge voice channel, even when it is empty.\n\nUse `/247` again to turn it off.'
              : '24/7 is on, but I could not join the lounge. Check my Connect permission there.')] });
       }
       if (!s.queue.current) destroySession(guildId);
-      return interaction.reply({ embeds: [ctx.embed('24/7 mode off',
+      return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('24/7 mode off',
         'I will leave voice when the queue ends or the channel is empty.')] });
     }
     if (sub === 'play') {
@@ -317,22 +325,22 @@ export default {
         console.error('music resolve failed:', e.message);
         ctx.log?.(interaction.guild, '🎧 music search failed',
           `» ${parsed.target}\n» ${e.message}`, 'bot').catch?.(() => {});
-        return interaction.editReply({ embeds: [ctx.embed('could not play',
+        return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('could not play',
           musicFailText())] });
       }
       // Search: play the first hit. URL/playlist: queue everything found.
       if (parsed.kind === 'search') tracks = tracks.slice(0, 1);
-      if (!tracks.length) return interaction.editReply({ embeds: [ctx.embed('music', 'Nothing found. Try a different name, or pick from the suggestions while typing.')] });
+      if (!tracks.length) return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('music', 'Nothing found. Try a different name, or pick from the suggestions while typing.')] });
       const joined = await ensureConnection(interaction, ctx).catch(e => ({ error: e.message }));
-      if (joined.error) return interaction.editReply({ embeds: [ctx.embed('music', joined.error)] });
+      if (joined.error) return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('music', joined.error)] });
       s.connection = joined.connection; s.textChannel = interaction.channel; s.guild = interaction.guild;
       joined.connection.subscribe(s.player);
       const wasPlaying = !!s.queue.current;
       const mine = s.queue.tracks.filter(t=>t.requestedBy===interaction.user.id).length + (s.queue.current?.requestedBy===interaction.user.id?1:0);
       if (!ctx.isStaff(interaction.member)) tracks = tracks.slice(0, Math.max(0, 5-mine));
-      if (!tracks.length) return interaction.editReply({ embeds: [ctx.embed('music', 'You already have 5 songs in the queue. Let some finish first.')] });
+      if (!tracks.length) return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('music', 'You already have 5 songs in the queue. Let some finish first.')] });
       const accepted = s.queue.add(tracks);
-      if (!accepted) return interaction.editReply({ embeds: [ctx.embed('music', 'The queue is full. Let some songs finish first.')] });
+      if (!accepted) return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('music', 'The queue is full. Let some songs finish first.')] });
       if (!wasPlaying) {
         s.queue.next(); playCurrent(guildId, ctx);
         // Only claim 'playing' once audio actually starts / bytes flow.
@@ -343,14 +351,14 @@ export default {
         if (!started || s.streamError) {
           const why = s.streamError || 'audio did not start (stream timeout)';
           ctx.log?.(interaction.guild, '🎧 music failed', `» ${tracks[0].title}\n» ${why}`, 'bot').catch?.(() => {});
-          return interaction.editReply({ embeds: [ctx.embed('could not play',
+          return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('could not play',
             musicFailText())] });
         }
       }
-      if (!wasPlaying) { if (s.queue.current) s.queue.current.announced = true; return interaction.editReply({ embeds: [trackEmbed(ctx, s)] }); }
+      if (!wasPlaying) { if (s.queue.current) s.queue.current.announced = true; return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [trackEmbed(ctx, s)] }); }
       const first = tracks[0];
       const pos = s.queue.tracks.length - accepted + 1;
-      return interaction.editReply({ embeds: [ctx.embed('queued',
+      return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('queued',
         `**[${first.title}](${first.url})**\n\n${ctx.SEP}`,
         { thumbnail: first.thumbnail || undefined, fields: [
           { name: '⏱️ Duration', value: formatDuration(first.duration), inline: true },
@@ -417,8 +425,8 @@ export default {
     const lines = s.queue.tracks.slice(0, 10)
       .map((t, i) => `${i + 1}. ${t.title} · ${formatDuration(t.duration)}`);
     if (sub === 'nowplaying')
-      return interaction.reply({ embeds: [trackEmbed(ctx, s)] });
-    return interaction.reply({ embeds: [ctx.embed('queue',
+      return interaction.reply({ allowedMentions: { parse: [] }, embeds: [trackEmbed(ctx, s)] });
+    return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('queue',
       `**Now:** [${cur.title}](${cur.url}) · ${formatDuration(cur.duration)}\n\n${ctx.SEP}\n\n` +
       (lines.length ? lines.join('\n\n') : 'Nothing else in the queue.') +
       (s.queue.tracks.length > 10 ? `\n\n» +${s.queue.tracks.length - 10} more` : '') +

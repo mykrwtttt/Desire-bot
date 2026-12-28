@@ -85,7 +85,7 @@ import musicModule from '../src/modules/music.js';
 test('music paused: commands say Working on it, no play attempt',async()=>{
   assert.equal(MUSIC_PAUSED,true);
   assert.match(MUSIC_PAUSED_TEXT,/^Working on it\./);
-  const ctx={embed:(title,desc)=>({title,desc})};
+  const ctx={embed:(title,desc)=>({title,desc}),config:{guildId:'g1'}};
   for(const commandName of musicModule.commands){
     let payload=null;
     const interaction={commandName,guild:{id:'g1'},
@@ -371,9 +371,13 @@ test('welcome 30min, leave DM only, no tagline, blue rejoin link',()=>{
   assert.match(src,/\[Click here to join again\]\(/);
   const leave=src.slice(src.indexOf('async function sendLeave'),src.indexOf('sendWelcomeFn'));
   assert.doesNotMatch(leave,/channelOf|ch\.send/); // DM only, never #chat
-  assert.doesNotMatch(src,/Save this link/); // DM guide, no save-the-link line
-  for(const f of ['Daily goals','Silent focus','Progress','Help','Resources','Partner','Levels'])
-    assert.match(src,new RegExp(f));
+  assert.doesNotMatch(src,/Save this link/);
+  // Exactly one welcome message total: single channel embed, single
+  // outside mention, no DM/plain duplicate, no inside repeat.
+  const welcome=src.slice(src.indexOf('async function sendWelcome'),src.indexOf('async function sendLeave'));
+  assert.equal((welcome.match(/\.send\(/g)||[]).length,1);
+  assert.doesNotMatch(welcome,/member\.send|Welcome \$\{member\}/);
+  assert.match(welcome,/content: `\$\{member\}`/);
   assert.match(src,/Welcome to the server/);
   assert.match(src,/Give us your intro/);
 });
@@ -679,7 +683,7 @@ test('staff force/test forum prompts',()=>{
   assert.match(f,/promptId/);
   assert.match(f,/edit\(\{ components: \[\] \}\)/);
   const c=readFileSync(new URL('../src/lib/commands.js',import.meta.url),'utf8');
-  assert.match(c,/'partner-test':'8192', 'support-test':'8192'/);
+  assert.match(c,/COMMAND_ACCESS\[c\.name\]\?\.permission/);
   const idx=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
   assert.match(idx,/'partner-test', 'support-test'/);
 });
@@ -801,13 +805,13 @@ test('profile, warnings, announce commands',async()=>{
     roles:{cache:new Map(),highest:{position:1}}};
   ix=mkInteraction('warnings',{user:targetUser,subcommand:'clear'},plain);
   await moderationModule.onCommand(ix,mctx);
-  assert.match(ix.calls.edit[0].embeds[0].description,/mods\/admins only/);
+  assert.match(ix.calls.edit[0].embeds[0].description,/Staff only/);
   assert.equal(mdb.warnings.u9.length,1);
   // Announce defaults to #news, updates ping mentions role once outside embed.
   ix=mkInteraction('announce',{message:'Hello [site](https://example.com)',ping:'updates'});
   await moderationModule.onCommand(ix,mctx);
   assert.equal(news.sent.content,'<@&upd1>');
-  assert.deepEqual(news.sent.allowedMentions,{roles:['upd1']});
+  assert.deepEqual(news.sent.allowedMentions,{parse:[],roles:['upd1']});
   assert.match(news.sent.embeds[0].description,/\[site\]\(https:\/\/example\.com\)/);
   assert.match(ix.calls.edit[0].embeds[0].description,/Jump to announcement/);
   assert.ok(logs.some(l=>l.title==='announcement'&&l.kind==='mod'));
@@ -819,4 +823,115 @@ test('profile, warnings, announce commands',async()=>{
   await moderationModule.onCommand(ix,mctx);
   assert.match(ix.calls.edit[0].embeds[0].description,/not in this server/);
   assert.equal(news.sent,null);
+});
+
+import {COMMAND_ACCESS,Cooldowns,canUseCommand,cooldownKey,withNoMentions,NO_MENTIONS,PERM} from '../src/lib/access.js';
+import forumModule from '../src/modules/forum.js';
+test('command permission matrix, cooldowns, mention safety',async()=>{
+  // Every registered command has an access row; visibility matches gate.
+  assert.deepEqual(Object.keys(COMMAND_ACCESS).sort(),COMMANDS.map(c=>c.name).sort());
+  for(const c of COMMANDS)
+    assert.equal(c.default_member_permissions,COMMAND_ACCESS[c.name].permission,c.name);
+  const memberWith=(bits=[])=>({id:'u1',permissions:{has:b=>bits.includes(String(b))},
+    roles:{cache:new Map()}});
+  const plain=memberWith();
+  const mod=memberWith([PERM.ManageMessages,PERM.ModerateMembers,PERM.KickMembers]);
+  const permOnly=memberWith([PERM.BanMembers,PERM.ManageMessages]);
+  const admin=memberWith([PERM.Administrator]);
+  const gates={isOwner:m=>m?.id==='owner',isStaff:m=>m===mod||m===admin,
+    hasAdminRole:m=>m?.id==='adminrole'};
+  const adminRole={...memberWith(),id:'adminrole'};
+  const owner={...memberWith(),id:'owner'};
+  for(const [name,access] of Object.entries(COMMAND_ACCESS)){
+    assert.equal(canUseCommand(name,plain,gates),access.tier==='member',`member ${name}`);
+    assert.equal(canUseCommand(name,admin,gates),true,`admin ${name}`);
+    assert.equal(canUseCommand(name,owner,gates),true,`owner ${name}`);
+    assert.equal(canUseCommand(name,adminRole,gates),true,`admin role ${name}`);
+    if(access.tier==='admin') assert.equal(canUseCommand(name,mod,gates),false,`mod not admin ${name}`);
+  }
+  // Mod role carries ManageMessages/Moderate/Kick, not Ban/ManageChannels:
+  // handler gate must match the real permission, prefix included.
+  for(const name of ['purge','kick','timeout','untimeout','warn','warnings','announce','partner-test','support-test'])
+    assert.equal(canUseCommand(name,mod,gates),true,`mod ${name}`);
+  for(const name of ['ban','slowmode','lock','unlock','247'])
+    assert.equal(canUseCommand(name,mod,gates),false,`mod lacks perm ${name}`);
+  // A stray permission without staff role is not staff.
+  assert.equal(canUseCommand('ban',permOnly,gates),false);
+  assert.equal(canUseCommand('announce',permOnly,gates),false);
+  assert.equal(canUseCommand('nope',admin,gates),false);
+  assert.equal(canUseCommand('help',null,gates),false);
+
+  // Cooldowns: second use blocked, expiry frees, groups cannot be dodged.
+  const cd=new Cooldowns({maxEntries:3});
+  assert.equal(cd.check('k',10,1000),0);
+  assert.equal(cd.check('k',10,2000),9);
+  assert.equal(cd.check('k',10,11000),0);
+  assert.equal(cooldownKey('partner',{userId:'u1',subcommand:'looking'}),
+    cooldownKey('partner',{userId:'u1',subcommand:'found'}));
+  assert.equal(cooldownKey('play',{userId:'u1'}),cooldownKey('skip',{userId:'u1'}));
+  assert.equal(cooldownKey('translate',{userId:'u1'}),
+    cooldownKey('Translate to English',{userId:'u1'}));
+  assert.notEqual(cooldownKey('ban',{userId:'m1',targetId:'a'}),
+    cooldownKey('ban',{userId:'m1',targetId:'b'})); // urgent other target
+  assert.equal(COMMAND_ACCESS.partner.cooldown,300);
+  assert.equal(COMMAND_ACCESS.report.cooldown,60);
+  assert.ok(COMMAND_ACCESS['partner-test'].cooldown>=30);
+  assert.ok(COMMAND_ACCESS.announce.cooldown>=30);
+  // Bounded cleanup.
+  const bounded=new Cooldowns({maxEntries:2});
+  bounded.check('a',100,0); bounded.check('b',100,0); bounded.check('c',100,0);
+  assert.ok(bounded.size<=2);
+
+  // Mention injection: member text can never ping through bot payloads.
+  assert.deepEqual(withNoMentions({content:'@everyone <@&1> <@2>'}).allowedMentions,NO_MENTIONS);
+  assert.deepEqual(withNoMentions({allowedMentions:{parse:[],roles:['r1']}}).allowedMentions,
+    {parse:[],roles:['r1']});
+  // Source audit: every module send/reply carries allowedMentions, forum
+  // helper mentions are outside-only, welcome is one embed message.
+  const forumSrc=readFileSync(new URL('../src/modules/forum.js',import.meta.url),'utf8');
+  assert.doesNotMatch(forumSrc,/embeds: \[ctx\.embed\(title, picked\.length \? `\$\{mentions\}/);
+  assert.match(forumSrc,/allowedMentions: userMentions\(picked\.map/);
+  assert.doesNotMatch(forumSrc,/interaction\.user\.id !== st\.owner && !ctx\.isStaff/);
+  const welcomeSrc=readFileSync(new URL('../src/modules/welcome.js',import.meta.url),'utf8');
+  const sendWelcome=welcomeSrc.slice(welcomeSrc.indexOf('async function sendWelcome'),
+    welcomeSrc.indexOf('async function sendLeave'));
+  assert.equal((sendWelcome.match(/\.send\(/g)||[]).length,1); // one message total
+  assert.doesNotMatch(sendWelcome,/member\.send/); // no DM duplicate
+  assert.doesNotMatch(sendWelcome,/Welcome \$\{member\}/); // no inside repeat
+  assert.match(sendWelcome,/content: `\$\{member\}`/); // single outside ping
+  const streakSrc=readFileSync(new URL('../src/lib/streak.js',import.meta.url),'utf8');
+  assert.doesNotMatch(streakSrc,/started.*\$\{author\}/);
+  const indexSrc=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
+  assert.match(indexSrc,/ctx\.canUse\(command, interaction\.member\)/);
+  assert.match(indexSrc,/ctx\.checkCooldown\(command/);
+  assert.match(indexSrc,/interaction\.guild\.id !== config\.guildId/);
+  const ticketsSrc=readFileSync(new URL('../src/modules/tickets.js',import.meta.url),'utf8');
+  assert.match(ticketsSrc,/dailyCap\(trec, 'ticketDay', istDateString\(\), 3\)/);
+  assert.match(ticketsSrc,/10 \* 60_000|600_000|10 \* 60 \* 1000/);
+
+  // Prefix staff command: member denied, no side effect.
+  let sent=null;
+  const pctx={config:{guildId:'g1'},embed:(title,description)=>({title,description}),
+    canUse:()=>false,checkCooldown:()=>0,isOwner:()=>false,isStaff:()=>false,
+    client:{ws:{ping:1}},log:async()=>{}};
+  const handled=await moderationModule.onMessage({
+    content:'!ban <@u9> spam',guild:{id:'g1'},member:plain,author:{id:'u1'},
+    mentions:{members:{first:()=>({id:'u9'})}},
+    channel:{id:'c1',name:'chat',send:async p=>{sent=p;}}},pctx);
+  assert.equal(handled,false);
+  assert.match(sent.embeds[0].description,/Staff only/);
+  assert.deepEqual(sent.allowedMentions,{parse:[]});
+
+  // Forum button: staff who is not the post owner cannot answer.
+  let buttonReply=null;
+  const fctx={getDb:()=>({forums:{t1:{owner:'owner1',stage:'resolved',askedAt:Date.now()}}}),
+    embed:(title,description)=>({title,description}),isStaff:()=>true,
+    channelId:()=>'help1',save:()=>{}};
+  const ok=await forumModule.onButton({
+    customId:'forum:resolved:yes',user:{id:'staff1'},member:mod,
+    channel:{id:'t1',ownerId:'owner1',parentId:'help1'},
+    reply:async p=>{buttonReply=p;}},fctx);
+  assert.equal(ok,true);
+  assert.match(buttonReply.embeds[0].description,/Only the post owner/);
+  assert.deepEqual(buttonReply.allowedMentions,{parse:[]});
 });

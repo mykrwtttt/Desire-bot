@@ -1,5 +1,8 @@
 // Plain JSON slash-command definitions (no discord.js import, so tests stay
 // light). Handler for each name lives in src/modules/<feature>.js.
+// Visibility permissions derive from lib/access.js so they can never drift
+// from the handler-side gate in index.js.
+import { COMMAND_ACCESS } from './access.js';
 const sub = (name, description, options) => ({ name, description, type: 1, ...(options ? { options } : {}) });
 const userOpt = (required = true) => ({ name: 'user', description: 'User', type: 6, required });
 const reasonOpt = { name: 'reason', description: 'Reason', type: 3, required: false, max_length: 500 };
@@ -82,5 +85,7 @@ export const COMMANDS = [
       choices: [{ name: 'none', value: 'none' }, { name: 'updates', value: 'updates' }] }] },
 ];
 
-const PERMS = { purge:'8192', ban:'4', kick:'2', timeout:'1099511627776', untimeout:'1099511627776', warn:'1099511627776', slowmode:'16', lock:'16', unlock:'16', xp:'8', setlevel:'8', '247':'16', 'welcome-test':'8', 'leave-test':'8', 'partner-test':'8192', 'support-test':'8192', warnings:'8192', announce:'8192' };
-for (const c of COMMANDS) if (PERMS[c.name]) c.default_member_permissions = PERMS[c.name];
+for (const c of COMMANDS) {
+  const permission = COMMAND_ACCESS[c.name]?.permission;
+  if (permission) c.default_member_permissions = permission;
+}

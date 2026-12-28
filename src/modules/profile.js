@@ -11,7 +11,7 @@ export default {
   async onCommand(interaction, ctx) {
     const target = interaction.options.getUser?.('user') || interaction.user;
     if (target.bot)
-      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('profile',
+      return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('profile',
         'Bots do not have a Desire profile. Try a member instead.',
         { thumbnail: target.displayAvatarURL?.() })] });
     const guild = interaction.guild;
@@ -56,7 +56,7 @@ export default {
     ];
     if (!d.hasData)
       lines.push('', 'No activity recorded yet — chat, post progress and help others to build this profile.');
-    return interaction.reply({ embeds: [ctx.embed(`${name} · profile`,
+    return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed(`${name} · profile`,
       lines.join('\n'), { thumbnail: target.displayAvatarURL?.() })] });
   },
 };

@@ -13,6 +13,7 @@ import { makeContext } from './core/helpers.js';
 import { enabledModules } from './modules/index.js';
 import { loadSettings, persistSettings } from './settings.js';
 import { applyPresence, applyAppDescription } from './lib/presence.js';
+import { NO_MENTIONS, accessFor, denialText, cooldownText } from './lib/access.js';
 
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers,
@@ -71,19 +72,42 @@ client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
+  const deny = (title, desc) => interaction.reply({
+    ephemeral: true, embeds: [ctx.embed(title, desc)], allowedMentions: NO_MENTIONS });
   try {
+    // Desire guild only: no DM commands, no other-server commands/buttons.
+    if (!interaction.guild || interaction.guild.id !== config.guildId) {
+      if (interaction.isAutocomplete()) return interaction.respond([]).catch(() => {});
+      if (interaction.isRepliable()) return deny('Desire', 'Commands only work in the Desire server.');
+      return;
+    }
     if (interaction.isButton()) {
+      // Anti-double-click per user+button+channel; forum Yes -> need Yes
+      // uses different customIds, so legit sequential answers still work.
+      const wait = ctx.checkButtonCooldown(
+        `${interaction.customId}:${interaction.channel?.id || ''}`, 5, interaction.user.id);
+      if (wait) return deny('slow down', `Try again in ${wait} second${wait === 1 ? '' : 's'}.`);
       for (const m of modules) if (ctx.isEnabled(m.name) && await m.onButton?.(interaction, ctx)) return;
       return;
     }
     if (interaction.isAutocomplete()) {
       const mod = byCommand.get(interaction.commandName);
+      // Typing fires autocomplete repeatedly; 2s per user stops search spam.
+      if (ctx.cooldowns.check(`autocomplete:${interaction.commandName}:${interaction.user.id}`, 2))
+        return interaction.respond([]).catch(() => {});
       if (mod?.onAutocomplete && ctx.isEnabled(mod.name))
         await mod.onAutocomplete(interaction, ctx).catch(() => {});
       else await interaction.respond([]).catch(() => {});
       return;
     }
     if (!interaction.isChatInputCommand() && !interaction.isMessageContextMenuCommand()) return;
+    const command = interaction.commandName;
+    if (!accessFor(command) || !byCommand.has(command))
+      return deny('Desire', 'Unknown command.');
+    // Handler-side permission gate: default_member_permissions only hides
+    // the command, it is never trusted on its own.
+    if (!ctx.canUse(command, interaction.member))
+      return deny('staff only', denialText(command));
     // Commands only in #cmds (tickets exempt, owner exempt).
     const cmdsId = ctx.channelId(interaction.guild, 'cmds');
     // Moderation/utility act on the current channel, so they run anywhere.
@@ -93,21 +117,31 @@ client.on(Events.InteractionCreate, async (interaction) => {
       'warnings', 'announce', // staff tools, ephemeral replies
       'partner-test', 'support-test']; // staff force runs inside the forum post itself
     if (cmdsId && interaction.channel.id !== cmdsId &&
-        !anywhere.includes(interaction.commandName) &&
+        !anywhere.includes(command) && !ctx.isOwner(interaction.member) &&
         !interaction.channel.name?.startsWith('ticket-'))
-      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('commands', 'Commands only work in #cmds.')] });
-    const mod = byCommand.get(interaction.commandName);
-    if (!mod || !ctx.isEnabled(mod.name))
-      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('Desire', 'This feature is currently off.')] });
+      return deny('commands', 'Commands only work in #cmds.');
+    const mod = byCommand.get(command);
+    if (!ctx.isEnabled(mod.name))
+      return deny('Desire', 'This feature is currently off.');
+    // Cooldown last, after permission/channel checks, so a denied attempt
+    // never burns the cooldown and a member can never mention-spam.
+    const wait = ctx.checkCooldown(command, {
+      userId: interaction.user.id,
+      targetId: interaction.options?.getUser?.('user')?.id ||
+        interaction.targetMessage?.author?.id || null,
+      channelId: interaction.channel.id,
+      subcommand: interaction.options?.getSubcommand?.(false) || null,
+    });
+    if (wait) return deny('slow down', cooldownText(command, wait));
     await mod.onCommand(interaction, ctx);
   } catch (e) {
     console.error('interaction error:', e);
     if (interaction.guild) ctx.log(interaction.guild, 'command error',
       `» /${interaction.commandName || 'button'} by ${interaction.user?.tag}\n» ${e.message}`, 'bot').catch(() => {});
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred)
-      await interaction.reply({ ephemeral: true, embeds: [ctx.embed('Desire', 'Something went wrong, please try again.')] }).catch(() => {});
+      await interaction.reply({ ephemeral: true, embeds: [ctx.embed('Desire', 'Something went wrong, please try again.')], allowedMentions: NO_MENTIONS }).catch(() => {});
     else if (interaction.deferred)
-      await interaction.editReply({ embeds: [ctx.embed('Desire', 'Something went wrong, please try again.')] }).catch(() => {});
+      await interaction.editReply({ embeds: [ctx.embed('Desire', 'Something went wrong, please try again.')], allowedMentions: NO_MENTIONS }).catch(() => {});
   }
 });
 

@@ -23,7 +23,7 @@ async function maybeGrant(member, rec, result, ctx, announce = true) {
     .then(() => true).catch(() => false)) return false;
   rec.supporterGranted = true; ctx.save();
   const lvl = ctx.channelOf(member.guild, 'lvl');
-  if (announce && lvl?.isTextBased()) await lvl.send({
+  if (announce && lvl?.isTextBased()) await lvl.send({ allowedMentions: { parse: [], users: [member.id] },
     content: `${member}`,
     embeds: [ctx.embed('supporter earned',
       `**${member.user.username}** is now a **supporter**\n\n${ctx.SEP}\n\n` +
@@ -113,7 +113,7 @@ export default {
   },
   async onCommand(interaction, ctx) {
     const p = supporterProgress(ctx.user(interaction.user.id), targetOf(ctx));
-    return interaction.reply({ ephemeral: true, embeds: [ctx.embed('supporter progress',
+    return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('supporter progress',
       `**Help** ${progressBar(p.help, p.helpTarget)} ${p.help}/${p.helpTarget}\n\n` +
       `**Resources** ${progressBar(p.learn, p.learnTarget)} ${p.learn}/${p.learnTarget}\n\n${ctx.SEP}\n\n` +
       (p.done ? '» target complete — the supporter role is yours'

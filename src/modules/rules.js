@@ -42,7 +42,7 @@ async function ensureRules(guild, ctx) {
   // showed nothing useful). Same tracked message is edited in place
   // on every boot — never delete + repost, so text, banner and
   // buttons stay changeable without reposting.
-  const payload = {
+  const payload = { allowedMentions: { parse: [] },
     embeds: [ctx.embed(RULES_TITLE, rulesText(ctx.SEP),
       { author: false, image: 'attachment://rules-banner.jpg' })],
     components: [new ActionRowBuilder().addComponents(
@@ -62,7 +62,7 @@ async function ensureRules(guild, ctx) {
     msg = await ch.messages.fetch(db.rules[guild.id]).catch(() => null);
   if (msg) {
     // Edit in place; if re-attaching the banner fails, edit text/buttons only.
-    await msg.edit(payload).catch(() => msg.edit({ embeds: payload.embeds, components: payload.components }).catch(() => {}));
+    await msg.edit(payload).catch(() => msg.edit({ allowedMentions: { parse: [] }, embeds: payload.embeds, components: payload.components }).catch(() => {}));
     if (!msg.pinned) await msg.pin().catch(() => {});
   } else {
     msg = await ch.send(payload).catch(() => null);
@@ -104,7 +104,7 @@ export default {
       return ch ? `<#${ch.id}>` : `#${key}`;
     };
     const isMap = interaction.customId === RULES_BUTTONS.map;
-    await interaction.reply({
+    await interaction.reply({ allowedMentions: { parse: [] },
       ephemeral: true,
       embeds: [ctx.embed(isMap ? 'Server map' : 'Guide',
         isMap ? serverMapText(mention, ctx.SEP) : guideText(mention, ctx.SEP))],
