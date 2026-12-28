@@ -424,3 +424,97 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   assert.match(src,/ephemeral: true/);
   assert.equal(RULES_BUTTONS.map,'rules:map'); assert.equal(RULES_BUTTONS.guide,'rules:guide');
 });
+
+import {LEVEL_REWARDS,earnedRewardKeys,rewardSync} from '../src/lib/xp.js';
+test('xp level reward roles sync add/remove, no mod escalation',()=>{
+  assert.deepEqual(LEVEL_REWARDS,[[5,'lvl5'],[10,'lvl10']]);
+  assert.deepEqual(earnedRewardKeys(4),[]);
+  assert.deepEqual(earnedRewardKeys(5),['lvl5']);
+  assert.deepEqual(earnedRewardKeys(25),['lvl5','lvl10']); // never mod
+  assert.deepEqual(rewardSync(10,[]),{add:['lvl5','lvl10'],remove:[]});
+  assert.deepEqual(rewardSync(10,['lvl5']),{add:['lvl10'],remove:[]});
+  assert.deepEqual(rewardSync(6,['lvl5','lvl10']),{add:[],remove:['lvl10']});
+  assert.deepEqual(rewardSync(0,['lvl5','lvl10']),{add:[],remove:['lvl5','lvl10']});
+  assert.deepEqual(rewardSync(5,['lvl5']),{add:[],remove:[]});
+  const lv=readFileSync(new URL('../src/modules/levels.js',import.meta.url),'utf8');
+  assert.match(lv,/syncRewardRoles\(member, levelFromXp\(rec\.xp\), ctx\)/); // boot sync
+  assert.match(lv,/syncRewardRoles\(msg\.member, after, ctx\)/); // level-up
+  assert.match(lv,/syncRewardRoles\(member, levelFromXp\(rec\.xp\), ctx\)/); // /xp + /setlevel
+  assert.match(lv,/level role sync failed/); // failures logged, not swallowed
+  const bs=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
+  assert.match(bs,/'lvl 5': \[P\.UseExternalEmojis/);
+  assert.match(bs,/'lvl 10': \[P\.UseExternalEmojis/);
+  assert.match(bs,/mod: \[P\.ManageMessages, P\.ModerateMembers/);
+  assert.match(bs,/setPermissions\(/); // existing roles gain missing perms
+});
+
+import {grantAutoRoles,syncMemberRole,AUTO_JOIN_ROLES} from '../src/lib/autorole.js';
+test('auto member role join + boot sync, bots excluded',async()=>{
+  assert.deepEqual(AUTO_JOIN_ROLES,['member','updates']);
+  const roles={member:{id:'1',name:'member'},updates:{id:'2',name:'updates'}};
+  const roleOf=(g,k)=>roles[k]||null;
+  const mk=(bot,have=[])=>{const cache=new Map(have.map(id=>[id,{}]));
+    return {id:bot?'b':'h',user:{bot,tag:bot?'bot#1':'human#1'},guild:{},
+      roles:{cache:{has:(id)=>cache.has(id)},add:async(r)=>{cache.set(r.id,{});}}};};
+  const human=mk(false);
+  assert.deepEqual((await grantAutoRoles(human,roleOf)).added,['member','updates']);
+  assert.deepEqual((await grantAutoRoles(human,roleOf)).added,[]); // idempotent
+  assert.deepEqual((await grantAutoRoles(mk(true),roleOf)).added,[]); // bots never
+  const missing=mk(false), has=mk(false,['1']), bot=mk(true);
+  const res=await syncMemberRole([missing,has,bot],roleOf);
+  assert.deepEqual(res,{checked:2,granted:1,errors:[]});
+  const w=readFileSync(new URL('../src/modules/welcome.js',import.meta.url),'utf8');
+  assert.match(w,/grantAutoRoles\(member, roleOf\)/); // join
+  assert.match(w,/GuildMemberUpdate/); // screening pass
+  assert.match(w,/auto member role failed/); // failures logged
+  const bs=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
+  assert.match(bs,/syncMemberRole\(members\.values\(\), ctx\.roleOf\)/); // boot sync
+  assert.match(bs,/@member granted to/);
+});
+
+import {streakFromDates,mergeStreak,mergeHelperCounts,unseenBumps,missedJoins,dailyAlreadyPosted,forumPromptState} from '../src/lib/catchup.js';
+test('offline catch-up merges are idempotent, no duplicates',()=>{
+  // Streak rebuilt from history dates
+  assert.deepEqual(streakFromDates(['2026-12-26','2026-12-27','2026-12-28'],'2026-12-28'),
+    {count:3,lastDate:'2026-12-28',best:3});
+  assert.equal(streakFromDates(['2026-12-20','2026-12-21'],'2026-12-28').count,0); // stale run
+  const rec={progressStreak:{count:1,lastDate:'2026-12-27',best:5}};
+  assert.equal(mergeStreak(rec,['2026-12-26','2026-12-27','2026-12-28'],'2026-12-28').changed,true);
+  assert.deepEqual(rec.progressStreak,{count:3,lastDate:'2026-12-28',best:5}); // best kept
+  assert.equal(mergeStreak(rec,['2026-12-26','2026-12-27','2026-12-28'],'2026-12-28').changed,false); // re-run no-op
+  // Helper counts max-merge, never double-counted
+  const h={forumHelp:{help:12}};
+  assert.deepEqual(mergeHelperCounts(h,{help:10,partner:11}).earned,['help','partner']);
+  assert.equal(h.forumHelp.help,12); // live count not downgraded/doubled
+  assert.equal(mergeHelperCounts(h,{help:10,partner:11}).changed,false);
+  // Bumps unseen by message id only
+  const msgs=[{id:'1'},{id:'2'},{id:'3'}];
+  assert.deepEqual(unseenBumps(msgs,['1','3']).map(m=>m.id),['2']);
+  assert.deepEqual(unseenBumps(msgs,['1','2','3']),[]);
+  // Missed joins: after heartbeat, human, not welcomed; first boot = none
+  const mk=(id,joined,bot=false,pending=false)=>({id,joinedTimestamp:joined,pending,user:{bot}});
+  assert.deepEqual(missedJoins([mk('a',2000)],null,[]),[]);
+  assert.deepEqual(missedJoins([mk('a',2000),mk('b',500),mk('c',3000,true),mk('d',3000,false,true),mk('e',3000)],1000,['e']).map(m=>m.id),['a']);
+  // Daily history guard
+  const noonIST=Date.parse('2026-12-28T06:30:00Z');
+  assert.equal(dailyAlreadyPosted([{author:{id:'bot'},embeds:[{title:'daily'}],createdTimestamp:noonIST}],'bot','2026-12-28'),true);
+  assert.equal(dailyAlreadyPosted([{author:{id:'bot'},embeds:[{title:'daily'}],createdTimestamp:noonIST}],'bot','2026-12-29'),false);
+  assert.equal(dailyAlreadyPosted([{author:{id:'x'},embeds:[{title:'daily'}],createdTimestamp:noonIST}],'bot','2026-12-28'),false);
+  // Forum prompt restore from history
+  assert.deepEqual(forumPromptState([
+    {author:{id:'bot'},embeds:[{title:'is your issue resolved?'}],createdTimestamp:100},
+    {author:{id:'bot'},embeds:[{title:'do you still need help?'}],createdTimestamp:200},
+    {author:{id:'u'},embeds:[{title:'is your issue resolved?'}],createdTimestamp:300}],'bot'),
+    {stage:'need',askedAt:200});
+  assert.equal(forumPromptState([],'bot'),null);
+  // Wiring: catchup module registered, heartbeat + boot reconcile
+  const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
+  assert.match(idx,/catchup/);
+  const cu=readFileSync(new URL('../src/modules/catchup.js',import.meta.url),'utf8');
+  for(const s of ['syncMemberRole','syncRewardRoles','missedJoins','mergeHelperCounts','mergeStreak','unseenBumps','lastSeenAt','offline catch-up'])
+    assert.match(cu,new RegExp(s));
+  const d=readFileSync(new URL('../src/modules/daily.js',import.meta.url),'utf8');
+  assert.match(d,/dailyAlreadyPosted/);
+  const f=readFileSync(new URL('../src/modules/forum.js',import.meta.url),'utf8');
+  assert.match(f,/forumPromptState/);
+});
