@@ -3,7 +3,7 @@
 // Rules/sticky messages are found by scanning channel history/pins,
 // levels seed from level roles, supporter counts are rebuilt by scanning
 // help/resources forums, open tickets are rediscovered from channels.
-// Local data is only needed for streak / buddy / warnings / exact XP.
+// Local data is only needed for streak / warnings / exact XP.
 export function findOwnEmbed(messages, botId, titles) {
   const list = Array.isArray(messages) ? messages : [...(messages?.values?.() ?? [])];
   return list.find(m => m.author?.id === botId && titles.includes(m.embeds?.[0]?.title)) || null;

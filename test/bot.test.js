@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {xpForLevel,levelFromXp,levelProgress,xpGain,canGainXp} from '../src/lib/xp.js';
 import {checkContent,isFlooding} from '../src/lib/automod.js';
-import {nextStreak,buddySet,buddyRemove,istDateString} from '../src/lib/social.js';
+import {nextStreak,istDateString} from '../src/lib/social.js';
 import {bumpSupporter,supporterProgress} from '../src/lib/supporter.js';
 import {GuildQueue,formatDuration} from '../src/lib/queue.js';
 import {parseQuery,autocompleteChoices} from '../src/lib/musicQuery.js';
@@ -30,19 +30,6 @@ test('streak IST',()=>{
   assert.deepEqual(nextStreak('2026-12-26','2026-12-27',3),{streak:4,alreadyClaimed:false});
   assert.deepEqual(nextStreak('2026-12-20','2026-12-27',3),{streak:1,alreadyClaimed:false});
 });
-test('buddy mutual accept',()=>{
-  const s={pairs:{},pending:{}};
-  assert.equal(buddySet(s,'a','a').ok,false);
-  assert.equal(buddySet(s,'a','b').paired,false);
-  assert.equal(buddySet(s,'b','a').paired,true);
-  assert.equal(s.pairs.a,'b');
-  assert.equal(buddySet(s,'a','c').ok,false);
-  // someone already paired cannot be requested (no stuck pending)
-  assert.equal(buddySet(s,'c','a').reason,'target-paired');
-  assert.equal(s.pending.c,undefined);
-  assert.equal(buddyRemove(s,'a').removed,'b');
-  assert.equal(s.pairs.b,undefined);
-});
 test('supporter help50+learn3',()=>{
   const rec={};
   for(let i=0;i<49;i++) bumpSupporter(rec,'help');
@@ -56,7 +43,7 @@ test('commands defined',()=>{
   assert.deepEqual(COMMANDS.map(c=>c.name),
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
-     'rank','leaderboard','xp','setlevel','daily','buddy','partner','report','streak','supporter',
+     'rank','leaderboard','xp','setlevel','daily','partner','report','streak','supporter',
      'nowplaying','loop','shuffle','translate','Translate to English','welcome-test','leave-test']);
 });
 test('music queue',()=>{
@@ -362,7 +349,7 @@ test('forum roles + lifecycle', () => {
     {id:'d',online:true,bot:true,roles:['india','study']}];
   assert.deepEqual(rankMatches(pool,'owner',ownerRoles).map(p=>p.id),['a','b']); // online first, best match first
   assert.deepEqual(rankMatches(pool.map(p=>({...p,online:false})),'owner',ownerRoles).map(p=>p.id),['a','c','b']); // all offline fallback
-  // partner loop wiring: post gives role, No/found/buddy-pair removes it,
+  // partner loop wiring: post gives role, No/found removes it,
   // auto-close keeps it (closeThread alone never touches the role)
   const fsrc=readFileSync(new URL('../src/modules/forum.js',import.meta.url),'utf8');
   assert.match(fsrc,/addLooking\(owner, ctx, 'Posted in #partner'\)/);
@@ -370,8 +357,7 @@ test('forum roles + lifecycle', () => {
   assert.match(fsrc,/Auto-close keeps the looking-for-partner role/);
   assert.doesNotMatch(fsrc.slice(fsrc.indexOf('async function closeThread'),fsrc.indexOf('async function sweep')),/removeLooking|partnerDone/);
   const ssrc=readFileSync(new URL('../src/modules/social.js',import.meta.url),'utf8');
-  assert.match(ssrc,/partnerDone\(interaction\.guild, ctx, interaction\.user\.id, 'Buddy paired\.'\)/);
-  assert.match(ssrc,/partnerDone\(interaction\.guild, ctx, target\.id, 'Buddy paired\.'\)/);
+  assert.doesNotMatch(ssrc,/buddy/i);
 });
 
 import {WELCOME_DELETE_MS,cleanWelcomeText} from '../src/lib/welcomeText.js';
@@ -400,9 +386,9 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     assert.match(map,new RegExp(`<#${ch}>`));
   assert.doesNotMatch(map,/bot-logs|mod-logs|storage|#learn|#pic/); // no staff, no old names
   const guide=guideText(mention,'---');
-  for(const f of ['features & commands','what posting earns you','roles & perks','Buddy','Daily','Streak','Levels','Music','Report','Translate'])
+  for(const f of ['features & commands','what posting earns you','roles & perks','Partner','Daily','Streak','Levels','Music','Report','Translate'])
     assert.match(guide,new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
-  for(const c of ['/buddy set','/partner found','/daily','/streak show','/rank','/leaderboard','/play','/report','/supporter','/help','/translate'])
+  for(const c of ['/partner found','/daily','/streak show','/rank','/leaderboard','/play','/report','/supporter','/help','/translate'])
     assert.ok(guide.includes(c),c);
   for(const r of ['@help helper','@resources helper','@partner helper','@supporter','@lvl 5','@lvl 10','@member','@looking for partner','5 successful bumps','10 helpful replies'])
     assert.ok(guide.includes(r),r);

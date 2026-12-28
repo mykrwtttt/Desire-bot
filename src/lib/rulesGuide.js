@@ -17,7 +17,7 @@ const PURPOSE = {
   progress: 'share your progress pics and daily wins',
   help: 'help, advice and second opinions',
   resources: 'free resources, courses, guides and useful links',
-  partner: 'find your accountability buddy',
+  partner: 'find your accountability partner',
   lounge: 'voice — talk and chill together',
   focus: 'voice — silent work together, speaking is off on purpose',
 };
@@ -38,7 +38,9 @@ export function serverMapText(mention, SEP) {
 export function guideText(mention, SEP) {
   return `${SEP}\n\n` +
     `**features & commands**\n\n` +
-    `🤝 **Buddy** — \`/buddy set @user\` asks someone to be your accountability buddy; they accept by running \`/buddy set\` on you. \`/buddy show\` and \`/buddy remove\` manage the pairing. No buddy yet? Find one in ${mention('partner')}. Pairing removes your looking-for-partner role and closes your partner posts.\n\n` +
+    `🤝 **Partner** — post in ${mention('partner')} or use \`/partner looking\` to get the looking-for-partner role. Found one? Use \`/partner found\` — role off, partner posts closed.
+
+` +
     `🎯 **Daily** — \`/daily\` shows today's quote and one small task. The same post lands in ${mention('daily')} every morning — react, reply in the thread, and do the task.\n\n` +
     `🔥 **Streak** — \`/streak show\` is your streak, \`/streak leaderboard\` is the top streaks. Only real activity counts: posting in ${mention('progress')}, ${mention('help')}, ${mention('resources')} or ${mention('partner')} on consecutive days. Chat does not count.\n\n` +
     `⭐ **Levels** — stay active to earn XP. \`/rank\` shows your level, XP and server position; \`/leaderboard\` shows the top members. Level ups land in ${mention('lvl')}.\n\n` +
