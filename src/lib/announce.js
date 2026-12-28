@@ -9,7 +9,7 @@ export function announceTargetError({ guildId, targetGuildId, isText, canSend, c
   if (!isText)
     return 'Pick a text channel for the announcement.';
   if (!canSend || !canEmbed)
-    return 'I cannot post embeds in that channel. Check my permissions there.';
+    return 'I cannot post messages in that channel. Check my permissions there.';
   if (ping && !ANNOUNCE_PINGS.includes(ping))
     return 'Ping can only be none or updates.';
   if (ping === 'updates' && !hasUpdatesRole)

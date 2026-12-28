@@ -173,7 +173,7 @@ async function setupGuild(guild, ctx) {
     const flags = new SystemChannelFlagsBitField(guild.systemChannelFlags.bitfield)
       .add(SystemChannelFlagsBitField.Flags.SuppressJoinNotifications);
     if (flags.bitfield !== guild.systemChannelFlags.bitfield) {
-      await guild.edit({ systemChannelFlags: flags, reason: 'Desire bot: single welcome embed' });
+      await guild.edit({ systemChannelFlags: flags, reason: 'Desire bot: single welcome message' });
       done.push('system welcome suppressed');
     }
   });

@@ -89,7 +89,7 @@ export const COMMAND_ACCESS = {
   // Admin / owner commands.
   xp: A(5, 'none', { target: true }),
   setlevel: A(5, 'none', { target: true }),
-  'welcome-test': A(60, 'tested member once in channel welcome embed; DM guide has no mention'),
+  'welcome-test': A(60, 'tested member once in channel welcome message; DM guide has no mention'),
   'leave-test': A(60, 'tested member by DM only'),
 };
 

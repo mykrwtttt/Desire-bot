@@ -13,10 +13,10 @@ export const embed = (title, description, opts = {}) => {
   if (opts.author !== false)
     e.setAuthor({ name: opts.author || AUTHOR, iconURL: opts.authorIcon || undefined });
   // Footer only when useful, never the bot name (author already says it).
-  // One exception: paginated help's "Page X of Y • Desire".
+  // One exception: help position "X of Y • Desire".
   if (opts.footer && opts.footer !== true &&
-      (!/desire/i.test(opts.footer) || /^Page \d+ of \d+ • Desire$/.test(opts.footer)))
-    e.setFooter({ text: /^Page \d+ of \d+ • Desire$/.test(opts.footer) ? opts.footer : cleanTitle(opts.footer) });
+      (!/desire/i.test(opts.footer) || /^\d+ of \d+ • Desire$/.test(opts.footer)))
+    e.setFooter({ text: /^\d+ of \d+ • Desire$/.test(opts.footer) ? opts.footer : cleanTitle(opts.footer) });
   if (title) e.setTitle(cleanTitle(title));
   if (opts.thumbnail) e.setThumbnail(opts.thumbnail);
   if (opts.image) e.setImage(opts.image);

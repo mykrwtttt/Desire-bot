@@ -70,7 +70,7 @@ export default {
         cleanText(config.stickyBumpText) || BUMP_STICKY_TEXT)] };
     if (key === 'intro')
       return { allowedMentions: { parse: [] }, embeds: [embed(TITLES.intro, cleanText(config.stickyIntroText) ||
-        `${SEP}\n\nNew here? Say hello properly.\n\n${SEP}\n\n` +
+        `${SEP}\n\nNew here? Say hello and introduce yourself.\n\n${SEP}\n\n` +
         `👋 **Your name** — what should we call you?\n\n` +
         `🎯 **Your goal** — study, fitness, habits, anything\n\n` +
         `🧩 **Current problem** — where are you stuck right now?\n\n${SEP}\n\n` +

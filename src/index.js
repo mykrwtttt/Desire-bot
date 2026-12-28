@@ -14,6 +14,8 @@ import { enabledModules } from './modules/index.js';
 import { loadSettings, persistSettings } from './settings.js';
 import { applyPresence, applyAppDescription } from './lib/presence.js';
 import { NO_MENTIONS, accessFor, denialText, cooldownText } from './lib/access.js';
+import { ButtonGuard } from './lib/buttonGuard.js';
+const buttonGuard = new ButtonGuard();
 
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers,
@@ -82,12 +84,31 @@ client.on(Events.InteractionCreate, async (interaction) => {
       return;
     }
     if (interaction.isButton() || interaction.isStringSelectMenu()) {
-      // Anti-double-click per user+button+channel; forum Yes -> need Yes
-      // uses different customIds, so legit sequential answers still work.
-      const wait = ctx.checkButtonCooldown(
-        `${interaction.customId}:${interaction.channel?.id || ''}`, 5, interaction.user.id);
-      if (wait) return deny('slow down', `Try again in ${wait} second${wait === 1 ? '' : 's'}.`);
-      for (const m of modules) if (ctx.isEnabled(m.name) && await m.onButton?.(interaction, ctx)) return;
+      // Spam guard: duplicate deliveries ignored, one action per
+      // message/channel in flight, short cooldown after. Rapid extra
+      // presses are silently dropped (no reply spam); help nav/select
+      // queued while busy settles on the latest press only.
+      const runButton = async (ix) => {
+        for (const m of modules) if (ctx.isEnabled(m.name) && await m.onButton?.(ix, ctx)) return;
+      };
+      const gate = buttonGuard.acquire({
+        interactionId: interaction.id, customId: interaction.customId,
+        userId: interaction.user.id, messageId: interaction.message?.id || '',
+        channelId: interaction.channel?.id || '', payload: interaction,
+      });
+      if (!gate.ok) return; // duplicate / busy / cooldown / queued-latest
+      try { await runButton(interaction); }
+      finally {
+        const next = gate.release();
+        if (next) {
+          const g2 = await buttonGuard.acquireQueued({
+            interactionId: next.id, customId: next.customId,
+            userId: next.user.id, messageId: next.message?.id || '',
+            channelId: next.channel?.id || '',
+          });
+          if (g2.ok) { try { await runButton(next); } finally { g2.release(); } }
+        }
+      }
       return;
     }
     if (interaction.isAutocomplete()) {
