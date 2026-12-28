@@ -5,7 +5,7 @@ const choices = (arr) => arr.map(v => ({ name: v, value: v }));
 const CHANNEL_KEYS = ['cmds','logs','mod-logs','join-logs','message-logs','voice-logs','bot-logs','report','lvl','help','resources','intro','progress','daily','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category'];
 const ROLE_KEYS = ['member','updates','supporter','lvl5','lvl10','mod','admin','bump'];
 const FEATURE_KEYS = ['welcome','logs','rules','streak','automod','supporter','levels','sticky','social','tickets','music','daily','moderation'];
-const VALUE_KEYS = ['automod-delete','invite','owner-id','music-max-queue','music-idle-leave-sec','supporter-help','supporter-learn','daily-xp','xp-cooldown-sec','sticky-intro','sticky-progress','sticky-bump'];
+const VALUE_KEYS = ['automod-delete','invite','owner-id','music-max-queue','music-idle-leave-sec','supporter-help','supporter-learn','daily-xp','xp-cooldown-sec','xp-min','xp-max','daily-hour','welcome-text','sticky-intro','sticky-progress','sticky-bump'];
 const userOpt = (required = true) => ({ name: 'user', description: 'User', type: 6, required });
 const reasonOpt = { name: 'reason', description: 'Reason', type: 3, required: false, max_length: 500 };
 export const COMMANDS = [
@@ -22,12 +22,12 @@ export const COMMANDS = [
     userOpt(), reasonOpt,
     { name: 'delete-days', description: 'Days of messages to delete (0-7)', type: 4, required: false, min_value: 0, max_value: 7 }] },
   { name: 'kick', description: 'Mod only: kick a user', options: [userOpt(), reasonOpt] },
-  { name: 'timeout', description: 'Mod only: timeout do (10m, 1h, 7d)', options: [
+  { name: 'timeout', description: 'Mod only: timeout a user (10m, 1h, 7d)', options: [
     userOpt(),
     { name: 'duration', description: '10m / 1h / 7d (max 28d)', type: 3, required: true },
     reasonOpt] },
-  { name: 'untimeout', description: 'Mod only: timeout hatao', options: [userOpt()] },
-  { name: 'warn', description: 'Mod only: warning do', options: [userOpt(), reasonOpt] },
+  { name: 'untimeout', description: 'Mod only: remove a timeout', options: [userOpt()] },
+  { name: 'warn', description: 'Mod only: warn a user', options: [userOpt(), reasonOpt] },
   { name: 'slowmode', description: 'Mod only: set slowmode for this channel (seconds, 0 = off)', options: [
     { name: 'seconds', description: 'Seconds (0-21600)', type: 4, required: true, min_value: 0, max_value: 21600 }] },
   { name: 'lock', description: 'Mod only: lock this channel' },
@@ -44,6 +44,12 @@ export const COMMANDS = [
   { name: 'level', description: 'Show your level and XP', options: [{ name: 'user', description: 'Whose level to show', type: 6, required: false }] },
   { name: 'rank', description: 'Show rank card (level, XP, server position)', options: [{ name: 'user', description: 'Whose rank to show', type: 6, required: false }] },
   { name: 'leaderboard', description: 'Top members by XP' },
+  { name: 'xp', description: 'Admin only: add, remove or set XP', options: [
+    sub('add', 'Add XP to a user', [userOpt(), { name: 'amount', description: 'XP amount', type: 4, required: true, min_value: 1, max_value: 1000000 }]),
+    sub('remove', 'Remove XP from a user', [userOpt(), { name: 'amount', description: 'XP amount', type: 4, required: true, min_value: 1, max_value: 1000000 }]),
+    sub('set', 'Set a user XP total', [userOpt(), { name: 'amount', description: 'XP total', type: 4, required: true, min_value: 0, max_value: 10000000 }])] },
+  { name: 'setlevel', description: 'Admin only: set a user level', options: [
+    userOpt(), { name: 'level', description: 'Level (0-200)', type: 4, required: true, min_value: 0, max_value: 200 }] },
   { name: 'daily', description: 'Claim your daily check-in and grow your streak' },
   { name: 'buddy', description: 'Accountability buddy', options: [
     sub('set', 'Ask someone to be your buddy (they accept by setting you back)', [{ name: 'user', description: 'Your buddy', type: 6, required: true }]),
@@ -94,5 +100,5 @@ export const COMMANDS = [
     sub('leave', 'Leave voice channel')] },
 ];
 
-const PERMS = { purge:'8192', ban:'4', kick:'2', timeout:'1099511627776', untimeout:'1099511627776', warn:'1099511627776', slowmode:'16', lock:'16', unlock:'16', setup:'8' };
+const PERMS = { purge:'8192', ban:'4', kick:'2', timeout:'1099511627776', untimeout:'1099511627776', warn:'1099511627776', slowmode:'16', lock:'16', unlock:'16', setup:'8', xp:'8', setlevel:'8' };
 for (const c of COMMANDS) if (PERMS[c.name]) c.default_member_permissions = PERMS[c.name];
