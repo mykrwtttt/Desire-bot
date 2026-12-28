@@ -1,5 +1,5 @@
 import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
-import { FORUMS, HELPER_ROLE, countContribution, countBump, isBumpSuccess, nextStage, dueAction, pickHelpers } from '../lib/forum.js';
+import { FORUMS, LIFECYCLE_FORUMS, HELPER_ROLE, countContribution, countBump, isBumpSuccess, nextStage, dueAction, rankMatches } from '../lib/forum.js';
 import { isMeaningful } from '../lib/anticheat.js';
 
 const forumOf = (ctx, guild, parentId) => FORUMS.find(f => ctx.channelId(guild, f) === parentId) || null;
@@ -18,13 +18,31 @@ async function grantRole(member, key, ctx, why) {
   await ctx.log(member.guild, 'role earned', `» ${member.user.tag} · ${r.name} · ${why}`, 'mod');
   return true;
 }
-async function askResolved(thread, ctx) {
+async function ask(thread, ctx, forum) {
   const db = ctx.getDb(); db.forums ??= {};
-  db.forums[thread.id] = { owner: thread.ownerId, parent: thread.parentId, stage: 'resolved', askedAt: Date.now() };
+  const partner = forum === 'partner';
+  db.forums[thread.id] = { owner: thread.ownerId, parent: thread.parentId, forum,
+    stage: partner ? 'partner' : 'resolved', askedAt: Date.now() };
   ctx.save();
   await thread.send({ content: `<@${thread.ownerId}>`,
-    embeds: [ctx.embed('is your issue resolved?', '» **Yes** — we close this post\n\n» **No** — tell us, and we will get help to you')],
-    components: buttons('resolved') }).catch(() => {});
+    embeds: [partner
+      ? ctx.embed('are you still looking for a partner?', '» **Yes** — we will bring people who match you\n\n» **No** — we will check again in 7 days')
+      : ctx.embed('is your issue resolved?', '» **Yes** — we close this post\n\n» **No** — tell us, and we will get help to you')],
+    components: buttons(partner ? 'partner' : 'resolved') }).catch(() => {});
+}
+const memberInfo = (m) => ({ id: m.id, bot: m.user.bot,
+  online: !!m.presence && m.presence.status !== 'offline',
+  roles: [...m.roles.cache.values()].map(r => r.name) });
+async function mentionMatches(thread, ctx, st, role, title, line) {
+  await thread.guild.members.fetch().catch(() => {});
+  const owner = await thread.guild.members.fetch(st.owner).catch(() => null);
+  const members = role ? [...role.members.values()].map(memberInfo) : [];
+  const picked = rankMatches(members, st.owner, owner ? memberInfo(owner).roles : []);
+  const mentions = picked.map(p => `<@${p.id}>`).join(' ');
+  await thread.send({ content: mentions || undefined,
+    embeds: [ctx.embed(title, picked.length ? `${mentions}\n\n» ${line}`
+      : '» Nobody matching is around right now. We will check again soon.')] }).catch(() => {});
+  return picked;
 }
 async function closeThread(thread, ctx, why) {
   const db = ctx.getDb(); if (db.forums) delete db.forums[thread.id]; ctx.save();
@@ -40,12 +58,17 @@ async function sweep(ctx) {
     const forum = ctx.channelOf(guild, f);
     const active = await forum?.threads?.fetchActive().catch(() => null);
     for (const thread of active?.threads.values() ?? []) {
-      // Stateless rebuild: unknown thread -> derive, ask resolved.
-      if (!db.forums[thread.id]) { await askResolved(thread, ctx); continue; }
-      const st = db.forums[thread.id];
+      // #resources has no lifecycle: drop any old state, never prompt there.
+      if (!LIFECYCLE_FORUMS.includes(f)) {
+        if (db.forums[thread.id]) { delete db.forums[thread.id]; ctx.save(); }
+        continue;
+      }
+      // Stateless rebuild: unknown thread -> derive, ask.
+      if (!db.forums[thread.id]) { await ask(thread, ctx, f); continue; }
+      const st = { forum: f, ...db.forums[thread.id] };
       const act = dueAction(st, Date.now());
       if (act === 'close') await closeThread(thread, ctx, 'No reply for 7 days, closing this post.');
-      else if (act === 'ask-resolved') await askResolved(thread, ctx);
+      else if (act === 'ask-resolved' || act === 'ask-partner') await ask(thread, ctx, f);
     }
   }
 }
@@ -76,8 +99,9 @@ export default {
     });
   },
   async onThreadCreate(thread, ctx) {
-    if (forumOf(ctx, thread.guild, thread.parentId) && thread.ownerId)
-      setTimeout(() => askResolved(thread, ctx).catch(() => {}), 60_000);
+    const forum = forumOf(ctx, thread.guild, thread.parentId);
+    if (forum && LIFECYCLE_FORUMS.includes(forum) && thread.ownerId)
+      setTimeout(() => ask(thread, ctx, forum).catch(() => {}), 60_000);
   },
   async onMessage(msg, ctx) {
     const forum = forumOf(ctx, msg.guild, msg.channel.parentId);
@@ -102,28 +126,30 @@ export default {
     const next = nextStage(kind, answer);
     if (next === 'close') { await closeThread(thread, ctx, 'Issue resolved.'); return true; }
     if (next === 'need') {
-      db.forums[thread.id] = { ...st, stage: 'need', askedAt: Date.now() }; ctx.save();
+      db.forums[thread.id] = { ...st, forum: forumOf(ctx, thread.guild, thread.parentId) || st.forum || 'help', stage: 'need', askedAt: Date.now() }; ctx.save();
       await thread.send({ content: `<@${st.owner}>`,
         embeds: [ctx.embed('do you still need help?', '» **Yes** — we will bring helpers here\n\n» **No** — we will check again in 7 days')],
         components: buttons('need') }).catch(() => {});
       return true;
     }
-    if (next === 'helpers') {
-      db.forums[thread.id] = { ...st, stage: 'helpers', askedAt: Date.now() }; ctx.save();
+    if (next === 'helpers' || next === 'partners') {
       const forum = forumOf(ctx, thread.guild, thread.parentId) || 'help';
-      const role = ctx.roleOf(thread.guild, HELPER_ROLE[forum]);
-      await thread.guild.members.fetch().catch(() => {});
-      const members = role ? [...role.members.values()].map(m => ({ id: m.id, bot: m.user.bot, online: !!m.presence && m.presence.status !== 'offline' })) : [];
-      const picked = pickHelpers(members, st.owner);
-      const mentions = picked.map(p => `<@${p.id}>`).join(' ');
-      await thread.send({ content: mentions || undefined,
-        embeds: [ctx.embed('help needed', picked.length
-          ? `${mentions}\n\n» Could you please help him figure it out? Thank you.`
-          : '» No helper is online right now. We will check again soon.')] }).catch(() => {});
+      db.forums[thread.id] = { ...st, forum, stage: next, askedAt: Date.now() }; ctx.save();
+      if (next === 'partners') {
+        // Onboarding opt-in role, whatever its exact name is in the server.
+        const role = thread.guild.roles.cache.find(r => /looking for (a )?partner/i.test(r.name))
+          || ctx.roleOf(thread.guild, 'looking-partner');
+        await mentionMatches(thread, ctx, st, role, 'partner match',
+          'You match well with this member. Say hello and grow together.');
+      } else {
+        const role = ctx.roleOf(thread.guild, HELPER_ROLE[forum]);
+        await mentionMatches(thread, ctx, st, role, 'help needed',
+          'Could you please help him figure it out? Thank you.');
+      }
       return true;
     }
     // wait: check again in 7 days
-    db.forums[thread.id] = { ...st, stage: 'wait', askedAt: Date.now() }; ctx.save();
+    db.forums[thread.id] = { ...st, forum: forumOf(ctx, thread.guild, thread.parentId) || st.forum || 'help', stage: 'wait', askedAt: Date.now() }; ctx.save();
     await thread.send({ embeds: [ctx.embed('no problem', '» We will ask again in 7 days.')] }).catch(() => {});
     return true;
   },
