@@ -4,6 +4,8 @@ import {
 } from 'discord.js';
 import { Events } from 'discord.js';
 import { isTicketChannel, ticketOwnerFromChannel } from '../lib/stateless.js';
+import { dailyCap } from '../lib/anticheat.js';
+import { istDateString } from '../lib/social.js';
 
 // Tickets: /report [reason] -> private channel (user + mod/admin), grey close
 // button, no public panel. One open ticket per user.
@@ -41,6 +43,12 @@ export default {
     const { client, config, getDb, save, embed, SEP, roleOf, log } = ctx;
     const guild = interaction.guild, db = getDb();
     await interaction.deferReply({ ephemeral: true });
+    const trec = ctx.user(interaction.user.id);
+    if (trec.lastTicketAt && Date.now()-trec.lastTicketAt < 600_000)
+      return interaction.editReply({ embeds: [embed('ticket', 'Please wait a few minutes before opening another ticket.')] });
+    if (!dailyCap(trec, 'ticketDay', istDateString(), 3))
+      return interaction.editReply({ embeds: [embed('ticket', 'Ticket limit reached for today. Staff will help with your existing tickets.')] });
+    trec.lastTicketAt = Date.now(); save();
     const existing = Object.entries(db.tickets).find(([, t]) => t.userId === interaction.user.id && t.open);
     if (existing) {
       const alive = await guild.channels.fetch(existing[0]).catch(() => null);

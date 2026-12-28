@@ -1,7 +1,11 @@
 const INVITE_RE=/(?:discord(?:app)?\.com\/invite|discord\.gg|dsc\.gg|discadia\.com\/invite)\/[A-Za-z0-9-]+/i;
 export function checkContent(content){
   const reasons=[]; if(!content) return reasons;
-  if(INVITE_RE.test(content)) reasons.push('discord invite link');
+  const flat=content.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g,'')
+    .replace(/\bdiscord\s*(?:dot|\.)\s*gg\b/gi,'discord.gg')
+    .replace(/d\s*i\s*s\s*c\s*o\s*r\s*d\s*\.\s*g\s*g/gi,'discord.gg')
+    .replace(/discord\s*\.\s*gg/gi,'discord.gg');
+  if(INVITE_RE.test(flat)) reasons.push('discord invite link');
   const mentions=content.match(/<@[!&]?\d+>|@everyone|@here/g)||[];
   if(mentions.length>3) reasons.push(`mention spam (${mentions.length} mentions)`);
   if(/(.)\1{19,}/s.test(content)) reasons.push('repeated characters');

@@ -10,8 +10,12 @@ export function nextStreak(last,today,current){
   return{streak:1,alreadyClaimed:false};
 }
 // Buddy: mutual accept. state = { pairs:{userId:buddyId}, pending:{fromId:toId} }
-export function buddySet(state,from,to){
+export function buddySet(state,from,to,now=Date.now()){
   if(from===to) return{ok:false,reason:'self'};
+  state.cool ??= {};
+  if (state.cool[from] && now-state.cool[from] < 3_600_000 && state.pending[from]!==to && state.pending[to]!==from)
+    return{ok:false,reason:'cooldown'};
+  state.cool[from]=now;
   if(state.pairs[from]) return{ok:false,reason:'already-paired',buddy:state.pairs[from]};
   if(state.pending[to]===from){ // they already asked me -> pair up
     delete state.pending[to]; delete state.pending[from];

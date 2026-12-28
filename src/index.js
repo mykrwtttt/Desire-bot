@@ -5,6 +5,9 @@ import { Client, GatewayIntentBits, REST, Routes, Events } from 'discord.js';
 import { config } from './config.js';
 import * as store from './store.js';
 import { COMMANDS } from './lib/commands.js';
+import { validateCommands } from './lib/anticheat.js';
+const cmdErrors = validateCommands(COMMANDS);
+if (cmdErrors.length) console.error('command validation:', cmdErrors.join('; '));
 import { makeContext } from './core/helpers.js';
 import { enabledModules } from './modules/index.js';
 import { loadSettings, persistSettings } from './settings.js';
@@ -31,7 +34,8 @@ async function registerCommands(guild) {
     const appId = config.clientId || client.user.id; // no hardcoded app/guild IDs
     await rest.put(Routes.applicationGuildCommands(appId, guild.id), { body: COMMANDS });
     console.log(`slash commands registered in ${guild.name}`);
-  } catch (e) { console.error('command register failed:', e.message); }
+  } catch (e) { console.error('command register failed:', e.message);
+    setTimeout(() => registerCommands(guild).catch(()=>{}), 30_000); }
 }
 client.once(Events.ClientReady, async (c) => {
   console.log(`Desire bot online as ${c.user.tag}`);
@@ -45,7 +49,7 @@ client.once(Events.ClientReady, async (c) => {
 client.on(Events.GuildCreate, registerCommands);
 
 client.on(Events.MessageCreate, async (msg) => {
-  if (msg.author.bot || !msg.guild) return;
+  if (msg.author.bot || msg.webhookId || msg.system || !msg.guild) return;
   for (const m of modules) {
     if (!m.onMessage || !ctx.isEnabled(m.name)) continue;
     try { if (await m.onMessage(msg, ctx) === false) break; }
