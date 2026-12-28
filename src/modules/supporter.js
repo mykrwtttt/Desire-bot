@@ -20,8 +20,8 @@ async function maybeGrant(member, rec, result, ctx, announce = true) {
   const lvl = ctx.channelOf(member.guild, 'lvl');
   if (announce && lvl?.isTextBased()) await lvl.send({
     content: `${member}`,
-    embeds: [ctx.embed('🤍 supporter earned',
-      `**${member.user.username}** is now a **supporter** 🤍\n\n${ctx.SEP}\n\n` +
+    embeds: [ctx.embed('supporter earned',
+      `**${member.user.username}** is now a **supporter**\n\n${ctx.SEP}\n\n` +
       `» 🆘 help contributions: ${result.help}\n\n» 📚 resources shared: ${result.learn}\n\n` +
       `Thank you for helping Desire grow.`,
       { thumbnail: member.user.displayAvatarURL() })],
@@ -69,10 +69,10 @@ export default {
   },
   async onCommand(interaction, ctx) {
     const p = supporterProgress(ctx.user(interaction.user.id), targetOf(ctx));
-    return interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 supporter progress',
+    return interaction.reply({ ephemeral: true, embeds: [ctx.embed('supporter progress',
       `🆘 **Help** ${progressBar(p.help, p.helpTarget)} ${p.help}/${p.helpTarget}\n\n` +
       `📚 **Resources** ${progressBar(p.learn, p.learnTarget)} ${p.learn}/${p.learnTarget}\n\n${ctx.SEP}\n\n` +
-      (p.done ? '» target complete — the supporter role is yours 🤍'
+      (p.done ? '» target complete — the supporter role is yours'
               : '» complete both targets = supporter role, automatic'))] });
   },
 };
