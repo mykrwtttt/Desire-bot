@@ -388,6 +388,9 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   const guide=guideText(mention,'---');
   for(const f of ['features & commands','what posting earns you','roles & perks','Partner','Daily','Streak','Levels','Music','Report','Translate'])
     assert.match(guide,new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+  for(const c of ['help, partner, bump and mentions','After 2 days, the bot asks if it is resolved','mentions 2–3 helpers, online first, best match first','No reply for 7 days — the post closes','selected looking for a partner in onboarding','your role is removed and the post closes','the post closes, but your role stays','Bump 5 times and the bot gives you supporter','Vote on Top.gg'])
+    assert.ok(guide.includes(c),c);
+  assert.doesNotMatch(guide,/buddy/i);
   for(const c of ['/partner found','/daily','/streak show','/rank','/leaderboard','/play','/report','/supporter','/help','/translate'])
     assert.ok(guide.includes(c),c);
   for(const r of ['@help helper','@resources helper','@partner helper','@supporter','@lvl 5','@lvl 10','@member','@looking for partner','5 successful bumps','10 helpful replies'])
