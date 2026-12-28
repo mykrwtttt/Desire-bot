@@ -30,7 +30,7 @@ export const STRUCTURE = [
       tags: ['advice', 'second opinion', 'study', 'fitness', 'habits'], perms: forum },
     { name: 'resources', type: 'forum', topic: 'Free resources, courses, guides and useful links shared by members.',
       tags: ['study', 'fitness', 'habits', 'courses', 'guides'], perms: forum },
-    { name: 'partner', type: 'forum', topic: 'Find your accountability buddy. Post what you are working on and grow together.',
+    { name: 'partner', type: 'forum', topic: 'Find your accountability partner. Post what you are working on and grow together.',
       tags: ['study', 'fitness', 'habits', 'accountability'], perms: forum },
   ]},
   { category: 'voice', channels: [
