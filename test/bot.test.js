@@ -609,3 +609,37 @@ test('auto-translate: english ignored, hinglish/other translated',async()=>{
   const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
   assert.match(idx,/translate/);
 });
+
+import {buildTranslatedPayload,buildReplyHeader} from '../src/lib/translate.js';
+import translateModule,{_setTranslatorForTest} from '../src/modules/translate.js';
+test('auto-translate: pretty payload, reply header, mentions, burst order',async()=>{
+  const p=buildTranslatedPayload('bhai kya haal hai','bro how are you');
+  assert.equal(p.content,'bhai kya haal hai');
+  assert.equal(p.embeds[0].description,'bro how are you');
+  assert.match(p.embeds[0].footer.text,/English translation/);
+  const h=buildReplyHeader({authorId:'42',snippet:'kal [pakka]\nkarunga',url:'https://discord.com/channels/1/2/3'});
+  assert.match(h,/Replying to <@42>/);
+  assert.match(h,/\[kal pakka karunga\]\(https:\/\/discord\.com\/channels\/1\/2\/3\)/);
+  // fake channel/webhook: two fast hinglish msgs, first is a reply+mention
+  const sent=[]; const deleted=[];
+  const hook={id:'h1',send:async payload=>{sent.push(payload);return{id:'s'+sent.length,url:'https://discord.com/channels/g/c/s'+sent.length};},deleteMessage:async()=>{}};
+  const channel={id:'chat1',fetchWebhooks:async()=>[Object.assign(hook,{owner:{id:'bot1'},name:'Desire Translate',token:'t'})]};
+  const ctx={client:{user:{id:'bot1'}},channelId:()=>'chat1'};
+  const mk=(id,content,extra={})=>({id,content,guild:{},channel,webhookId:null,stickers:new Map(),
+    author:{id:'u'+id,bot:false,username:'user'+id,displayAvatarURL:()=>'https://x/a.png'},
+    member:{displayName:'User '+id},attachments:new Map(),
+    mentions:{users:new Map(extra.mention?[[extra.mention,{}]]:[]),roles:new Map()},
+    reference:extra.ref?{messageId:extra.ref}:null,
+    fetchReference:async()=>({author:{id:'u9',username:'friend'},content:'aaj padhai hui kya',url:'https://discord.com/channels/g/c/r1'}),
+    delete:async()=>{deleted.push(id);}});
+  _setTranslatorForTest(async t=>'EN: '+t);
+  translateModule.onMessage(mk('1','bhai aaj padhai nahi hui hai',{mention:'u9',ref:'r1'}),ctx);
+  translateModule.onMessage(mk('2','kal pakka karunga bhai'),ctx);
+  translateModule.onMessage(mk('2','kal pakka karunga bhai'),ctx); // dedupe
+  await new Promise(r=>setTimeout(r,300)); _setTranslatorForTest(null);
+  assert.equal(sent.length,2);
+  assert.match(sent[0].content,/Replying to <@u9>/);
+  assert.ok(sent[0].allowedMentions.users.includes('u9'));
+  assert.match(sent[0].embeds[0].description,/.+/);
+  assert.deepEqual(deleted,['1','2']);
+});

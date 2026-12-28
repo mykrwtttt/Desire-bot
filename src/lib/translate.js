@@ -127,7 +127,7 @@ export function needsTranslation(text = '') {
   return false;
 }
 
-async function fetchJson(url, ms = 6000) {
+async function fetchJson(url, ms = 4000) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
   try {
@@ -146,7 +146,36 @@ export const glossPakka = (text) =>
   String(text || '').replace(/\bpakk[ai]+\b/gi, 'definitely');
 export const fixPakkaGloss = glossPakka;
 
+// Bounded LRU cache + in-flight dedupe: fast chat repeats the same lines
+// ("hnn bhai", "kal pakka") and bursts must not hammer the free APIs.
+const CACHE_MAX = 500;
+const cache = new Map(); // key -> translation
+const inflight = new Map(); // key -> Promise
+export const _translateCacheSize = () => cache.size;
+
 export async function translateToEnglish(text, fetchImpl = fetchJson) {
+  if (fetchImpl !== fetchJson) return translateUncached(text, fetchImpl);
+  const key = String(text).trim().toLowerCase();
+  if (cache.has(key)) {
+    const hit = cache.get(key);
+    cache.delete(key); cache.set(key, hit); // refresh LRU position
+    return hit;
+  }
+  if (inflight.has(key)) return inflight.get(key);
+  const job = translateUncached(text, fetchImpl)
+    .then(out => {
+      if (out) {
+        cache.set(key, out);
+        if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+      }
+      return out;
+    })
+    .finally(() => inflight.delete(key));
+  inflight.set(key, job);
+  return job;
+}
+
+async function translateUncached(text, fetchImpl) {
   const queryText = isHinglish(text) ? glossPakka(text) : String(text);
   const q = encodeURIComponent(queryText.slice(0, 1500));
   // Roman Hindi is often auto-detected as English and handed back unchanged,
@@ -171,7 +200,7 @@ export async function translateToEnglish(text, fetchImpl = fetchJson) {
   // 3) LibreTranslate public fallback
   try {
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 6000);
+    const t = setTimeout(() => ctl.abort(), 4000);
     const r = await fetch('https://libretranslate.com/translate', {
       method: 'POST', signal: ctl.signal,
       headers: { 'content-type': 'application/json' },
@@ -186,5 +215,35 @@ export function buildTranslatedContent(original, translation) {
   const orig = String(original || '').trim();
   const trans = String(translation || '').trim();
   const quoted = trans.split('\n').map(l => `> ${l}`).join('\n');
-  return `${orig}\n\n🌐 **English**\n${quoted}`.slice(0, 2000);
+  return `${orig}\n\n-# 🌐 English translation\n${quoted}`.slice(0, 2000);
+}
+
+// Webhooks cannot send a native reply reference, so reply context is kept
+// as a small subtext header: who was replied to + a jump link with a short
+// snippet of their message. Mentions in the header ping like a real reply.
+export function buildReplyHeader({ authorId, authorName, snippet, url } = {}) {
+  const who = authorId ? `<@${authorId}>` : String(authorName || 'someone').slice(0, 40);
+  const clean = stripNoise(String(snippet || ''))
+    .replace(/[\[\]()\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const label = clean ? `${clean}${clean.length >= 60 ? '…' : ''}` : 'message';
+  return url ? `-# ↩ Replying to ${who} · [${label}](${url})`
+             : `-# ↩ Replying to ${who}`;
+}
+
+// Proper look: the member's own words stay as the message (same name +
+// avatar via webhook), the English sits in a quiet accent embed under it.
+// Nothing is truncated away for normal chat lengths.
+export function buildTranslatedPayload(original, translation, { replyHeader = '' } = {}) {
+  const orig = String(original || '').trim();
+  const trans = String(translation || '').trim();
+  const head = replyHeader ? `${replyHeader}\n` : '';
+  const content = `${head}${orig}`.slice(0, 2000);
+  return {
+    content,
+    embeds: [{
+      description: trans.slice(0, 4000),
+      color: 0x3A3D42, // Desire embed accent (lib/ui.js)
+      footer: { text: '🌐 English translation' },
+    }],
+  };
 }
