@@ -12,6 +12,18 @@
 //   4. --impersonate chrome when the standalone yt-dlp binary (which
 //      bundles curl_cffi) is in use; never with the zipapp build.
 export const YT_CLIENTS = ['web', 'mweb', 'android_vr', 'tv_downgraded', 'web_embedded'];
+// Format fallback ladder for streaming: best audio first, then any
+// combined format, then smallest (last resort on odd videos).
+export const YT_FORMATS = ['bestaudio/best', 'best', 'worstaudio/worst'];
+// Known-stable video for the startup self-test (first YouTube video).
+export const SELF_TEST_URL = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
+// Every client x format combo, client-major: exhaust formats on one
+// client before rotating (format errors are per-client often).
+export function attemptPlan(clients = YT_CLIENTS, formats = YT_FORMATS) {
+  const plan = [];
+  for (const client of clients) for (const format of formats) plan.push({ client, format });
+  return plan;
+}
 export const POT_URL = 'http://127.0.0.1:4416';
 export const PLUGIN_DIR = 'bin/yt-dlp-plugins';
 
