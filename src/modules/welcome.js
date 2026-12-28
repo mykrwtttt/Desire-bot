@@ -18,25 +18,31 @@ export default {
       const ch = channelOf(guild, key);
       return ch ? `<#${ch.id}>` : `#${key}`;
     };
-    const stepsFor = (g) =>
-      `📜 Read the rules in ${mention(g, 'rules')}\n\n` +
-      `👋 Introduce yourself in ${mention(g, 'intro')}\n\n` +
-      `🎯 Set today's one small goal in ${mention(g, 'chat')}`;
+    // DM: short guide to the major features — scannable, not a wall.
+    const guideFor = (g) =>
+      `📜 Start with the rules in ${mention(g, 'rules')}, then say hi in ${mention(g, 'intro')}.\n\n` +
+      `🎯 **Daily goals** — one small goal every morning in ${mention(g, 'daily')}, honest check-in at night.\n\n` +
+      `🎧 **Silent focus** — sit in the focus voice channel and work quietly together.\n\n` +
+      `📸 **Progress** — post your wins and streak in ${mention(g, 'progress')}.\n\n` +
+      `🆘 **Help** — stuck on something? Ask in ${mention(g, 'help')}; helpers will guide you.\n\n` +
+      `📚 **Resources** — free guides, courses and useful links in ${mention(g, 'resources')}.\n\n` +
+      `🤝 **Partner** — find an accountability buddy in ${mention(g, 'partner')}.\n\n` +
+      `⭐ **Levels** — stay active, earn XP and roles. Commands live in ${mention(g, 'cmds')}; try \`/help\`.`;
 
     async function sendWelcome(member) {
       const g = member.guild;
-      const steps = stepsFor(g);
       await member.send({ embeds: [embed('Welcome to Desire',
-        `${SEP}\n\n${steps}\n\n` +
-        `🆘 Need help? Ask in ${mention(g, 'help')} or use \`/report\` in ${mention(g, 'cmds')}\n\n` +
-        `${SEP}\n\n${config.invite ? `Save this link · ${config.invite}` : 'Get a little better every day.'}`,
+        `${SEP}\n\n${guideFor(g)}\n\n${SEP}\n\nGet a little better every day.`,
         { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {}); // DMs may be closed
       const ch = channelOf(g, 'welcome');
       if (ch?.isTextBased()) {
-        const m = await ch.send({ embeds: [embed('Welcome to Desire',
-          cleanWelcomeText(config.welcomeText) ||
-          `${member}, you are member **#${g.memberCount}**.\n\n${SEP}\n\n${steps}`,
-          { thumbnail: member.user.displayAvatarURL() })] }).catch(() => null);
+        // Server: one simple embed — welcome + intro ask, nothing more.
+        const m = await ch.send({ content: `${member}`,
+          embeds: [embed('Welcome to the server',
+            cleanWelcomeText(config.welcomeText) ||
+            `Welcome ${member}, you are member **#${g.memberCount}**.\n\n` +
+            `👋 Give us your intro in ${mention(g, 'intro')}.`,
+            { thumbnail: member.user.displayAvatarURL() })] }).catch(() => null);
         if (m) setTimeout(() => m.delete().catch(() => {}), WELCOME_DELETE_MS);
       }
     }
