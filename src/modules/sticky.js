@@ -1,5 +1,6 @@
 import { Events } from 'discord.js';
 import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js';
+import { BUMP_STICKY_TEXT, BUMP_STICKY_TITLE } from '../config.js';
 
 // Sticky embeds in #intro, #progress and #bump. Posted on boot (all three,
 // after setup-on-boot has had time to create/fix channels) and reposted at
@@ -7,6 +8,10 @@ import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js
 // tracked id in data + history scan for own sticky title on boot.
 // LOOP GUARD (solitary incident): ignore own/webhook/other-bot messages
 // except DISBOARD bump reply, plus per-channel cooldown.
+// Saved sticky text (data/config.json) from older Hinglish versions must
+// never override the English defaults.
+const HINGLISH = /\b(hai|karo|kar|rha|raha|wala|wali|subah|raat|aaj|kal|bhi|aur|tum|kuch|koi|roz|abhi|phir|chahiye|bina|saath|liye|gaya|gayi|mila|ni|bhai|dost|samajh|theek|accha|hota|hoti|karna|karke|sirf|kyunki|lekin|agar|yaha|waha|kabhi|hamesha)\b/i;
+const cleanText = (t) => (t && !HINGLISH.test(t) ? t : '');
 const TITLES = {
   intro: 'introduce yourself',
   progress: 'your daily progress',
@@ -51,9 +56,10 @@ export default {
     const { config, SEP, embed } = this.ctx;
     const key = this.keyFor(channel);
     if (key === 'bump')
-      return { embeds: [embed(config.stickyBumpTitle, config.stickyBumpText)] };
+      return { embeds: [embed(cleanText(config.stickyBumpTitle) || BUMP_STICKY_TITLE,
+        cleanText(config.stickyBumpText) || BUMP_STICKY_TEXT)] };
     if (key === 'intro')
-      return { embeds: [embed(TITLES.intro, config.stickyIntroText ||
+      return { embeds: [embed(TITLES.intro, cleanText(config.stickyIntroText) ||
         `New here? Say hello properly.\n\n${SEP}\n\n` +
         `👋 **Your name** — what should we call you?\n\n` +
         `🎯 **Your goal** — study, fitness, habits, anything\n\n` +
@@ -61,7 +67,7 @@ export default {
         `Intros only here. hi/hello and discussion → #chat.\n` +
         `Small mistakes are fine. Repeated rule-breaking will get action.`)] };
     if (key === 'progress')
-      return { embeds: [embed(TITLES.progress, config.stickyProgressText ||
+      return { embeds: [embed(TITLES.progress, cleanText(config.stickyProgressText) ||
         `Post your win here, however small.\n\n${SEP}\n\n` +
         `📸 **Progress pics** — setup, food, workout, study desk\n\n` +
         `✅ **Daily wins** — goal done, streak kept, task finished\n\n` +
@@ -97,6 +103,16 @@ export default {
       // not duplicated, after the title-emoji cleanup.
       oldId = hist?.find(m => m.author.id === client.user.id &&
         [title, `🤍 ${title}`, `📸 ${title}`].includes(m.embeds[0]?.title))?.id;
+    }
+    // Edit in place when the sticky is already the bottom message
+    // (boot/content refresh); only repost when it must move to bottom.
+    if (oldId && channel.lastMessageId === oldId) {
+      const old = await channel.messages.fetch(oldId).catch(() => null);
+      if (old && await old.edit(payload).then(() => true).catch(() => false)) {
+        this.lastRefreshAt[channel.id] = Date.now();
+        db.sticky[channel.id] = old.id; save();
+        return;
+      }
     }
     const msg = await channel.send(payload).catch(() => null);
     if (!msg) return;
