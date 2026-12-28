@@ -1,5 +1,6 @@
 import { Events, PermissionFlagsBits } from 'discord.js';
 import { WELCOME_DELETE_MS, cleanWelcomeText } from '../lib/welcomeText.js';
+import { grantAutoRoles } from '../lib/autorole.js';
 
 // Welcome: ONE beautiful embed in #chat (auto-delete 30 minutes) + DM.
 // Leave: DM embed only, never in #chat. Autorole + join/leave log.
@@ -8,11 +9,13 @@ import { WELCOME_DELETE_MS, cleanWelcomeText } from '../lib/welcomeText.js';
 // Admin /welcome-test and /leave-test simulate the same messages for the
 // invoker (or a chosen member) without roles or real join/leave logs.
 let sendWelcomeFn, sendLeaveFn, isAdminFn;
+// Catch-up module reuses the exact same welcome for missed joins.
+export const welcomeApi = { send: (member) => sendWelcomeFn?.(member) };
 export default {
   name: 'welcome',
   commands: ['welcome-test', 'leave-test'],
   register(ctx) {
-    const { client, config, embed, SEP, roleOf, channelOf, log, isEnabled, isOwner } = ctx;
+    const { client, config, embed, SEP, roleOf, channelOf, log, isEnabled, isOwner, getDb, save } = ctx;
     const welcomed = new Map(); // memberId -> ts, duplicate-event guard
     const mention = (guild, key) => {
       const ch = channelOf(guild, key);
@@ -66,14 +69,27 @@ export default {
       const now = Date.now();
       if (now - (welcomed.get(member.id) || 0) < 60_000) return; // never twice
       welcomed.set(member.id, now);
+      // Persist welcomed ids so offline catch-up never welcomes twice.
+      const db = getDb(); db.catchup ??= {}; db.catchup.welcomed ??= [];
+      if (!db.catchup.welcomed.includes(member.id))
+        db.catchup.welcomed = [...db.catchup.welcomed.slice(-499), member.id];
+      save();
       for (const [id, ts] of welcomed) if (now - ts > 3_600_000) welcomed.delete(id);
-      for (const key of ['member', 'updates']) {
-        const r = roleOf(member.guild, key);
-        if (r) await member.roles.add(r, 'Desire autorole').catch(() => {});
-      }
+      const auto = await grantAutoRoles(member, roleOf);
+      if (auto.errors.length)
+        await log(member.guild, 'auto member role failed',
+          `» ${member.user.tag} (${member.id})\n» ${auto.errors.join('\n» ')}`, 'bot');
       await sendWelcome(member);
       await log(member.guild, 'member joined',
         `» ${member.user.tag} (${member.id})\n» ${member.guild.memberCount} members now`, 'join');
+    });
+    // Membership screening: role lands when they pass, not before.
+    client.on(Events.GuildMemberUpdate, async (oldM, newM) => {
+      if (newM.user.bot || !oldM.pending || newM.pending) return;
+      const auto = await grantAutoRoles(newM, roleOf);
+      if (auto.errors.length)
+        await log(newM.guild, 'auto member role failed',
+          `» ${newM.user.tag} (${newM.id})\n» ${auto.errors.join('\n» ')}`, 'bot');
     });
     client.on(Events.GuildMemberRemove, async (member) => {
       if (!isEnabled('welcome') || member.user.bot) return;
