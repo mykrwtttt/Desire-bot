@@ -75,22 +75,22 @@ client.on(Events.InteractionCreate, async (interaction) => {
     // /setup exempt taaki galat set ho to fix kar sake).
     const cmdsId = ctx.channelId(interaction.guild, 'cmds');
     // Moderation/utility act on the current channel, so they run anywhere.
-    const anywhere = ['setup', 'help', 'commands', 'stats', 'load', 'ping',
+    const anywhere = ['setup', 'help', 'commands', 'stats', 'load', 'ping', 'rank', 'leaderboard', 'level',
       'purge', 'ban', 'kick', 'timeout', 'untimeout', 'warn', 'slowmode', 'lock', 'unlock'];
     if (cmdsId && interaction.channel.id !== cmdsId &&
         !anywhere.includes(interaction.commandName) &&
         !interaction.channel.name?.startsWith('ticket-'))
-      return interaction.reply({ ephemeral: true, content: 'commands sirf cmds channel me chalte hai' });
+      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 commands', 'Commands sirf #cmds me chalte hai.')] });
     const mod = byCommand.get(interaction.commandName);
     if (!mod || !ctx.isEnabled(mod.name))
-      return interaction.reply({ ephemeral: true, content: 'ye feature abhi off hai' });
+      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 Desire', 'Ye feature abhi off hai.')] });
     await mod.onCommand(interaction, ctx);
   } catch (e) {
     console.error('interaction error:', e);
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred)
-      await interaction.reply({ ephemeral: true, content: 'kuch gadbad hui, phir try karo' }).catch(() => {});
+      await interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 Desire', 'Kuch gadbad hui, phir try karo.')] }).catch(() => {});
     else if (interaction.deferred)
-      await interaction.editReply('kuch gadbad hui, phir try karo').catch(() => {});
+      await interaction.editReply({ embeds: [ctx.embed('🤍 Desire', 'Kuch gadbad hui, phir try karo.')] }).catch(() => {});
   }
 });
 
