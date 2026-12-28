@@ -12,7 +12,7 @@ export default {
     const { client, config, getDb, save, embed, SEP, roleOf, log } = ctx;
     const guild = interaction.guild, db = getDb();
     this.creating ??= new Set();
-    if (this.creating.has(interaction.user.id)) return interaction.reply({ ephemeral: true, embeds: [embed('🎫 ticket', 'One second, your ticket is being created…')] });
+    if (this.creating.has(interaction.user.id)) return interaction.reply({ ephemeral: true, embeds: [embed('ticket', 'One second, your ticket is being created…')] });
     this.creating.add(interaction.user.id);
     try { return await this.createTicket(interaction, ctx); } finally { this.creating.delete(interaction.user.id); }
   },
@@ -23,7 +23,7 @@ export default {
     const existing = Object.entries(db.tickets).find(([, t]) => t.userId === interaction.user.id && t.open);
     if (existing) {
       const alive = await guild.channels.fetch(existing[0]).catch(() => null);
-      if (alive) return interaction.editReply({ embeds: [embed('🎫 ticket already open', `You already have an open ticket: <#${existing[0]}>`)] });
+      if (alive) return interaction.editReply({ embeds: [embed('ticket already open', `You already have an open ticket: <#${existing[0]}>`)] });
       existing[1].open = false; save();
     }
     const overwrites = [
@@ -44,27 +44,27 @@ export default {
     const reason = (interaction.options.getString('reason') || 'no reason given').slice(0, 500);
     await ch.send({
       content: `${interaction.user}`,
-      embeds: [embed('🎫 ticket', `${SEP}\n» ${reason}\n» staff will reply here. close with the button below.`)],
+      embeds: [embed('ticket', `${SEP}\n» ${reason}\n» staff will reply here. close with the button below.`)],
       components: [new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('ticket_close').setLabel('close ticket').setStyle(ButtonStyle.Secondary))],
     });
     const reportCh = ctx.channelOf(guild, 'report');
-    if (reportCh?.isTextBased()) await reportCh.send({ embeds: [embed('🎫 new ticket',
+    if (reportCh?.isTextBased()) await reportCh.send({ embeds: [embed('new ticket',
       `» ${interaction.user.tag} · ${reason}\n\n» Ticket: <#${ch.id}>`)] }).catch(() => {});
-    await log(guild, '🎫 ticket opened', `» ${interaction.user.tag} · ${reason} · <#${ch.id}>`, 'mod');
-    return interaction.editReply({ embeds: [embed('🎫 ticket opened', `Staff will reply soon: ${ch} 🤍`)] });
+    await log(guild, 'ticket opened', `» ${interaction.user.tag} · ${reason} · <#${ch.id}>`, 'mod');
+    return interaction.editReply({ embeds: [embed('ticket opened', `Staff will reply soon: ${ch}`)] });
   },
   async onButton(interaction, ctx) {
     if (interaction.customId !== 'ticket_close') return false;
     const db = ctx.getDb(), t = db.tickets[interaction.channel.id];
-    if (!t) { await interaction.reply({ ephemeral: true, embeds: [ctx.embed('🎫 ticket', 'This is not a ticket channel.')] }); return true; }
+    if (!t) { await interaction.reply({ ephemeral: true, embeds: [ctx.embed('ticket', 'This is not a ticket channel.')] }); return true; }
     if (interaction.user.id !== t.userId && !ctx.isStaff(interaction.member)) {
-      await interaction.reply({ ephemeral: true, embeds: [ctx.embed('🎫 ticket', 'Only the ticket owner or staff can close this.')] });
+      await interaction.reply({ ephemeral: true, embeds: [ctx.embed('ticket', 'Only the ticket owner or staff can close this.')] });
       return true;
     }
     t.open = false; ctx.save();
-    await ctx.log(interaction.guild, '🎫 ticket closed', `» <#${interaction.channel.id}> closed by ${interaction.user.tag}`, 'mod');
-    await interaction.reply({ embeds: [ctx.embed('🎫 ticket closing', 'This ticket is closing… 🤍')] });
+    await ctx.log(interaction.guild, 'ticket closed', `» <#${interaction.channel.id}> closed by ${interaction.user.tag}`, 'mod');
+    await interaction.reply({ embeds: [ctx.embed('ticket closing', 'This ticket is closing…')] });
     setTimeout(() => interaction.channel.delete().catch(() => {}), 2_000);
     return true;
   },
