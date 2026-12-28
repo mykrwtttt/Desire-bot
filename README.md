@@ -1,7 +1,7 @@
 # Desire Bot — Node.js (discord.js) for HostMyBot
 
 Custom Desire bot: server ka sab kuch ek hi bot manage karta hai — welcome,
-levels, automod, tickets, sticky, supporter, buddy, streak **aur real
+levels, automod, tickets, sticky, supporter, partner, streak **aur real
 music**. **Sab Desire ke liye hardcoded hai** — guild, channels/roles by
 name, setup-on-boot. Sirf bot token host env/secret se aata hai.
 Settings hardcoded/stateless defaults hai (koi /setup command ni).
@@ -18,7 +18,7 @@ is kept light (see Music).
 - **automod**: invite links, mention spam, flood, repeats (caps allowed).
   Flagged message delete + log. Staff exempt.
 - **social**: `/ping`, `/daily` IST streak +25 XP,
-  `/buddy set|show|remove` mutual accept.
+  `/partner looking|found` looking-for-partner role.
 - **tickets**: `/report [reason]` private channel (user + mod/admin + owner), grey
   close button, no panel, one open ticket per user.
 - **sticky**: #intro + #pic sticky embeds, reposted (debounced).
@@ -64,7 +64,7 @@ Turn any feature off without code change: `DISABLE_FEATURES=music,sticky`.
    Developer Portal me **Server Members** + **Message Content** intents ON.
 2. Host env me sirf `DISCORD_TOKEN` dalo (kabhi chat/files me ni).
 3. Bot khud server state dekh ke setup kar lega (channels/roles by name).
-4. Test: `/ping /rank /daily /buddy /supporter` cmds me, `/report`
+4. Test: `/ping /rank /daily /partner /supporter` cmds me, `/report`
    ticket open/close, join/leave log, sticky intro/progress, `/play`.
    Purane bots tab tak rakho jab tak har feature verify na ho; listing/bump
    bots kabhi mat hatao iske liye.
@@ -89,7 +89,7 @@ Stateless boot: server hi source of truth hai. Token daal ke naye host
 pe chalao to rules/sticky embeds history scan se mil jate hai, levels
 level-roles se seed hote hai, supporter counts help/resources forums
 scan karke rebuild hote hai, open tickets channels se rediscover hote
-hai. `data/db.json` sirf streak, buddy, warnings aur exact XP ke liye
+hai. `data/db.json` sirf streak, warnings aur exact XP ke liye
 chahiye; `data/config.json` /setup settings ke liye. Dono backup rakho,
 par data kho bhi jaye to server setup dobara ban jata hai.
 Music startup pe YouTube search self-test karta hai aur result #bot-logs me bhejta hai.
@@ -98,7 +98,7 @@ Music queue is in-memory only (restart = queue clear, by design).
 ## Tests
 
 ```sh
-npm test   # XP, automod, streak, buddy, supporter, commands, queue, music, setup
+npm test   # XP, automod, streak, partner, supporter, commands, queue, music, setup
 ```
 
 ## Hardcoded Desire setup (2026-12-28)
