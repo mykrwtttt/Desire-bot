@@ -225,3 +225,13 @@ test('effective streak stale',()=>{
   assert.equal(effectiveStreak({count:5,lastDate:'2026-12-27'},'2026-12-28'),5);
   assert.equal(effectiveStreak({count:5,lastDate:'2026-12-25'},'2026-12-28'),0);
 });
+import {PRESENCE,APP_DESCRIPTION} from '../src/lib/presence.js';
+test('presence streaming custom status',()=>{
+  assert.equal(PRESENCE.status,'online');
+  assert.equal(PRESENCE.activities.length,1);
+  assert.equal(PRESENCE.activities[0].name,'made with love by mykrwt');
+  assert.equal(PRESENCE.activities[0].type,1); // ActivityType.Streaming
+  assert.equal(PRESENCE.activities[0].url,'https://twitch.tv/mykrwt');
+});
+
+test('app description bio',()=>{assert.match(APP_DESCRIPTION,/^Serving at Desire/);assert.match(APP_DESCRIPTION,/discord\.gg\/ZUUQAH487w$/);});
