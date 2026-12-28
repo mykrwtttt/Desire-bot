@@ -59,22 +59,22 @@ export const HELP_GROUPS = [
     '/report [reason] · /ticket [reason] — private ticket',
     '/streak — progress streak · /streak leaderboard',
   ]],
-  ['🎧 Music (lounge me, focus silent hai)', [
-    '/play <song ya YouTube link> — play / queue',
+  ['🎧 Music (in lounge, focus stays silent)', [
+    '/play <song or YouTube link> — play / queue',
     '/skip · /stop · /pause · /resume',
-    '/queue — queue dekho',
+    '/queue — show the queue',
     '/volume <0-150> — volume',
     '/music join|loop|shuffle|remove|nowplaying|leave',
-    'prefix bhi chalega: !play, !skip, !stop, !queue, !pause, !resume, !volume',
+    'prefix also works: !play, !skip, !stop, !queue, !pause, !resume, !volume',
   ]],
   ['🛠️ Utility', [
     '/ping — bot latency',
-    '/stats (ya /load) — uptime, memory, CPU load, members',
-    '/help · /commands — ye list',
+    '/stats (or /load) — uptime, memory, CPU load, members',
+    '/help · /commands — this list',
     'prefix: !ping, !stats, !help',
   ]],
   ['🛡️ Moderation (mod/admin only)', [
-    '/purge <amount> [user] [bots] — messages saaf (max 1000, batches of 100)',
+    '/purge <amount> [user] [bots] — clear messages (max 1000, batches of 100)',
     '/ban <user> [reason] [delete-days] · /kick <user> [reason]',
     '/timeout <user> <duration> [reason] — 10m, 1h, 7d',
     '/untimeout <user> · /warn <user> [reason]',
@@ -84,9 +84,9 @@ export const HELP_GROUPS = [
 ];
 export const helpText = (sep) =>
   HELP_GROUPS.map(([title, lines]) => `**${title}**\n${lines.join('\n')}`).join(`\n${sep}\n`) +
-  `\n${sep}\nPrefix hai \`${PREFIX}\` · slash commands #cmds me, moderation commands kisi bhi channel me.`;
+  `\n${sep}\nPrefix is \`${PREFIX}\` · slash commands in #cmds, moderation commands in any channel.`;
 
 export const helpFields = () => [
   ...HELP_GROUPS.map(([name, lines]) => ({ name, value: lines.join('\n') })),
-  { name: '🤍 Note', value: `Prefix hai \`${PREFIX}\` · slash commands #cmds me, moderation commands kisi bhi channel me.` },
+  { name: '🤍 Note', value: `Prefix is \`${PREFIX}\` · slash commands in #cmds, moderation commands in any channel.` },
 ];
