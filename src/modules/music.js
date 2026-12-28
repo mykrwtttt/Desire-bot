@@ -7,7 +7,7 @@ import {
   getVoiceConnection,
 } from '@discordjs/voice';
 import { GuildQueue, formatDuration } from '../lib/queue.js';
-import { parseQuery, ytdlpTarget, tracksFromInfo } from '../lib/musicQuery.js';
+import { parseQuery, ytdlpTarget, tracksFromInfo, searchVariants, autocompleteChoices } from '../lib/musicQuery.js';
 import { YT_CLIENTS, YT_FORMATS, SELF_TEST_URL, attemptPlan, nextAttemptIndex, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText, verboseTailChunks, potObtainedFrom, redactVerbose } from '../lib/ytdlp.js';
 import { startPotProvider, potReadyPromise, potUrl, potEnv, pluginDir, canImpersonate, jsRuntime } from '../lib/potProvider.js';
 import { ytdlpCommand, pipEnv } from '../lib/ytdlpBin.js';
@@ -23,7 +23,10 @@ import { progressBar } from '../lib/ui.js';
 // or the lounge channel when the user is not in voice.
 // The focus channel stays silent (no music).
 
-// YouTube only, via yt-dlp, no cookies, no SoundCloud. Bot-check on
+// Song-name search + autocomplete use SoundCloud's full public catalog
+// (scsearch) because YouTube bot-checks datacenter IPs; yt: prefix and
+// YouTube links still try YouTube (PO-token ladder below) and fall back
+// to a SoundCloud match when the stream is blocked. No cookies. Bot-check on
 // datacenter IPs (GitHub Actions) is fought with: bundled bgutil PO-token
 // provider on localhost + plugin, client ladder web -> mweb -> android_vr
 // -> tv_downgraded -> web_embedded rotated on bot-check/403, node JS
@@ -46,6 +49,7 @@ const ytdlpSpawn = (config, args) => {
 };
 // Resolve a query/URL to tracks via yt-dlp JSON (search or playlist, capped).
 async function resolveTracks(config, parsed, requestedBy) {
+  if (parsed.source === 'soundcloud') return resolveSoundCloud(config, parsed, requestedBy);
   let lastErr;
   for (const client of YT_CLIENTS) {
     try { return await resolveOnce(config, parsed, requestedBy, client); }
@@ -65,10 +69,10 @@ async function resolveTracks(config, parsed, requestedBy) {
 function resolveOnce(config, parsed, requestedBy, client) {
   return new Promise((resolve, reject) => {
     const args = ['--dump-single-json', '--flat-playlist', '--playlist-end', '50', '--retries', '3',
-      '--no-warnings', '--quiet', ...ytArgs(client), ytdlpTarget(parsed)];
+      '--no-warnings', '--quiet', ...(client ? ytArgs(client) : []), ytdlpTarget(parsed)];
     const proc = ytdlpSpawn(config, args);
     let out = '', err = '';
-    const timer = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('search timeout')); }, 45_000); // tv_samsung JS solving is slow
+    const timer = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('search timeout')); }, client ? 45_000 : 20_000); // tv_samsung JS solving is slow
     proc.stdout.on('data', d => { out += d; });
     proc.stderr.on('data', d => { err += d; });
     proc.on('error', e => { clearTimeout(timer); reject(e); });
@@ -79,6 +83,37 @@ function resolveOnce(config, parsed, requestedBy, client) {
       catch { reject(new Error('yt-dlp bad output')); }
     });
   });
+}
+
+// SoundCloud resolve: no PO-token/client args needed. Search tries the
+// exact query, then a cleaned variant, merging hits so the catalog
+// feels broad (not a tiny list) even for messy song names.
+async function resolveSoundCloud(config, parsed, requestedBy) {
+  if (parsed.kind === 'url') return resolveOnce(config, parsed, requestedBy, null);
+  const seen = new Set(); const out = [];
+  for (const q of searchVariants(parsed.target)) {
+    const tracks = await resolveOnce(config,
+      { kind: 'search', source: 'soundcloud', target: q }, requestedBy, null)
+      .catch(() => []);
+    for (const t of tracks) if (!seen.has(t.url)) { seen.add(t.url); out.push(t); }
+    if (out.length >= 10) break;
+  }
+  if (!out.length) throw new Error('nothing found on SoundCloud');
+  return out;
+}
+// Autocomplete search with a short cache; Discord gives ~3s, so keep
+// it to one scsearch15 call (flat, no per-track extraction).
+const acCache = new Map();
+async function autocompleteSearch(config, query) {
+  const key = query.toLowerCase();
+  const hit = acCache.get(key);
+  if (hit && Date.now() - hit.at < 60_000) return hit.choices;
+  const tracks = await resolveOnce(config,
+    { kind: 'search', source: 'soundcloud', target: query }, null, null);
+  const choices = autocompleteChoices(tracks);
+  acCache.set(key, { at: Date.now(), choices });
+  if (acCache.size > 100) acCache.delete(acCache.keys().next().value);
+  return choices;
 }
 
 // Professional now-playing card.
@@ -139,9 +174,11 @@ function playCurrent(guildId, ctx) {
   if (s.attemptTrack !== track) { s.attemptTrack = track; s.attemptIdx = 0; }
   const plan = attemptPlan();
   const attempt = plan[Math.min(s.attemptIdx || 0, plan.length - 1)];
-  const proc = ytdlpSpawn(ctx.config,
-    ['-f', attempt.format, '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3',
-     ...ytArgs(attempt.client), track.url]);
+  const isSC = track.source === 'soundcloud';
+  const proc = ytdlpSpawn(ctx.config, isSC
+    ? ['-f', 'bestaudio/best', '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3', track.url]
+    : ['-f', attempt.format, '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3',
+       ...ytArgs(attempt.client), track.url]);
   s.proc = proc;
   let err = '';
   s.streamError = null; s.streamBytes = 0;
@@ -162,6 +199,22 @@ function playCurrent(guildId, ctx) {
         const next = attemptPlan()[s.attemptIdx];
         console.error(`music stream failed (${why}), trying ${next.client} / ${next.format}`);
         return playCurrent(guildId, ctx);
+      }
+      // YouTube blocked this host: swap in a SoundCloud match by title
+      // instead of failing the song outright.
+      if (!isSC && !track.scFallbackTried) {
+        track.scFallbackTried = true;
+        try {
+          const alt = await resolveSoundCloud(ctx.config,
+            { kind: 'search', source: 'soundcloud', target: track.title }, track.requestedBy);
+          if (alt.length && s.queue.current === track) {
+            Object.assign(track, alt[0], { announced: false });
+            s.attemptIdx = 0; s.attemptTrack = null;
+            ctx.log?.(s.guild, '🎧 music SoundCloud fallback',
+              `» YouTube blocked, playing SoundCloud match: ${track.title}`, 'bot').catch?.(() => {});
+            return playCurrent(guildId, ctx);
+          }
+        } catch {}
       }
       s.streamError = why;
       console.error('music stream failed:', why);
@@ -335,6 +388,17 @@ export default {
     else ctx.client.once('ready', boot);
   },
   commands: ['play', 'skip', 'stop', 'queue', 'pause', 'resume', 'volume', '247', 'nowplaying', 'loop', 'shuffle'],
+  // /play typing suggestions: SoundCloud catalog search, pick to play
+  // exactly that track. Links / yt: queries get no suggestions.
+  async onAutocomplete(interaction, ctx) {
+    const focused = interaction.options.getFocused(true);
+    const q = (focused.value || '').trim();
+    if (focused.name !== 'query' || q.length < 2 || /^https?:\/\//i.test(q) || /^yt:/i.test(q))
+      return interaction.respond([]);
+    const choices = await autocompleteSearch(ctx.config, q.replace(/^sc:\s*/i, ''))
+      .catch(() => []);
+    return interaction.respond(choices).catch(() => {});
+  },
   // Leave when the voice channel empties of humans (60s grace).
   async onVoiceState(oldState, newState, ctx) {
     const guildId = (newState.guild || oldState.guild).id;
@@ -362,7 +426,7 @@ export default {
         getInteger: (n) => n === 'percent' ? Math.max(0, Math.min(150, parseInt(rest[0]) || 100)) : null,
       },
       reply: (p) => msg.channel.send(typeof p === 'string' ? { content: p } : p),
-      deferReply: async () => { deferred = await msg.channel.send({ embeds: [ctx.embed('music', 'Searching YouTube…')] }).catch(() => null); },
+      deferReply: async () => { deferred = await msg.channel.send({ embeds: [ctx.embed('music', 'Searching…')] }).catch(() => null); },
       editReply: async (p) => {
         const payload = typeof p === 'string' ? { content: p } : p;
         if (deferred) return deferred.edit(payload).catch(() => msg.channel.send(payload));
@@ -397,9 +461,9 @@ export default {
     }
     if (sub === 'play') {
       const parsed = parseQuery(interaction.options.getString('query', true));
-      if (parsed.kind === 'empty') return reply('Give me a song name or a YouTube link.');
+      if (parsed.kind === 'empty') return reply('Give me a song name, a SoundCloud link, or a YouTube link.');
       if (parsed.kind === 'unsupported')
-        return reply('Only YouTube links work here. Share a YouTube link or a song name.');
+        return reply('That link is not supported. Share a song name, a SoundCloud link, or a YouTube link.');
       await interaction.deferReply();
       let tracks;
       try { tracks = await resolveTracks(ctx.config, parsed, interaction.user.id); }
@@ -412,7 +476,7 @@ export default {
       }
       // Search: play the first hit. URL/playlist: queue everything found.
       if (parsed.kind === 'search') tracks = tracks.slice(0, 1);
-      if (!tracks.length) return interaction.editReply({ embeds: [ctx.embed('music', 'Nothing found on YouTube. Try a different name.')] });
+      if (!tracks.length) return interaction.editReply({ embeds: [ctx.embed('music', 'Nothing found. Try a different name, or pick from the suggestions while typing.')] });
       const joined = await ensureConnection(interaction, ctx).catch(e => ({ error: e.message }));
       if (joined.error) return interaction.editReply({ embeds: [ctx.embed('music', joined.error)] });
       s.connection = joined.connection; s.textChannel = interaction.channel; s.guild = interaction.guild;
