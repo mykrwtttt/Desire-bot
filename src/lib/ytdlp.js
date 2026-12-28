@@ -4,10 +4,13 @@
 // Strongest no-cookie setup against YouTube's datacenter-IP bot-check:
 //   1. bgutil PO-token provider on localhost (spawned by potProvider.js)
 //      + the bgutil yt-dlp plugin in bin/yt-dlp-plugins (postinstall).
-//   2. Client ladder, rotated on bot-check/403: web and mweb are the
-//      clients PO tokens are minted for, so they go first with the
-//      provider up; android_vr / tv_downgraded / web_embedded often
-//      need no token at all and cover the provider being down.
+//   2. Client ladder, rotated on bot-check/403. Dec 2026 yt-dlp
+//      logged-out defaults are tv_samsung + visionos (web dropped:
+//      SABR-only formats, no direct URLs), so those lead; mweb /
+//      web_safari follow (the WebPO clients bgutil mints GVS tokens
+//      for); android_vr / tv_downgraded / web_embedded / ios_producer
+//      are the no-token fallbacks. There is no tv_embedded client in
+//      current yt-dlp — naming one errors the whole extraction.
 //   3. A supported JS runtime for signature/n-challenge solving.
 //      yt-dlp needs Deno >=2.3 or Node >=22; the Actions workflow runs
 //      Node 20, which yt-dlp reports as "(unsupported)" and then cannot
@@ -15,12 +18,13 @@
 //      and every spawn passes --js-runtimes deno:<abs path>.
 //   4. --impersonate chrome when the standalone yt-dlp binary (which
 //      bundles curl_cffi) is in use; never with the zipapp build.
-export const YT_CLIENTS = ['mweb', 'web_safari', 'web', 'android_vr', 'tv_downgraded', 'web_embedded'];
+export const YT_CLIENTS = ['visionos', 'tv_samsung', 'mweb', 'web_safari', 'android_vr', 'tv_downgraded', 'web_embedded', 'ios_producer'];
 // WebPO clients bgutil can mint for (player + GVS contexts).
 export const POT_CLIENTS = ['mweb', 'web_safari', 'web'];
-// Format fallback ladder for streaming: best audio first, then any
-// combined format, then smallest (last resort on odd videos).
-export const YT_FORMATS = ['bestaudio/best', 'best', 'worstaudio/worst'];
+// Format fallback ladder for streaming: direct https audio first
+// (HLS/SABR-only formats pipe poorly and 403 mid-stream), then any
+// audio/combined format, then smallest (last resort on odd videos).
+export const YT_FORMATS = ['bestaudio[protocol^=http]/bestaudio/best', 'best[protocol^=http]/best', 'worstaudio/worst'];
 // Known-stable video for the startup self-test (first YouTube video).
 export const SELF_TEST_URL = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
 // Every client x format combo, client-major: exhaust formats on one
@@ -46,13 +50,18 @@ export function jsRuntimeArg({ denoPath, nodePath } = {}) {
 // anything. Skip straight to the next client; format errors rotate
 // formats on the same client first.
 export function nextAttemptIndex(plan, idx, error) {
-  if (!isBotCheck(error)) return idx + 1;
+  if (!isBotCheck(error) && !isClientDead(error)) return idx + 1;
   const client = plan[idx]?.client;
   const next = plan.findIndex((a, i) => i > idx && a.client !== client);
   return next === -1 ? plan.length : next;
 }
 export const isBotCheck = (e) =>
   /sign in to confirm|not a bot|po token|bot-check|http error 403|403: forbidden/i
+    .test(String(e || ''));
+// SABR / missing-URL / no-format verdicts are per-client too: every
+// format on that client was skipped, so rotate clients, not formats.
+export const isClientDead = (e) =>
+  /requested format is not available|missing a url|sabr|only images are available|no video formats/i
     .test(String(e || ''));
 export const isImpersonateError = (e) =>
   /impersonate target .* (is )?not available|no impersonate target/i.test(String(e || ''));
@@ -63,16 +72,22 @@ export function ytArgs(client, opts = {}) {
   const args = ['--js-runtimes', opts.jsRuntime || 'node'];
   if (opts.pluginDir) args.push('--plugin-dirs', opts.pluginDir);
   if (client) {
-    // mweb first + player_skip=webpage,configs: the watch page is
-    // the tokenless request YouTube bot-checks on datacenter IPs;
-    // skipping it forces the innertube player request, which is
-    // where the PO token attaches. fetch_pot=always because yt-dlp's
-    // default auto only fetches when client policy requires it and
-    // web/mweb declare player tokens not-required. formats=
-    // missing_pot keeps token-gated formats. pot_trace (probe only)
+    // player_skip=webpage only: the watch page is the tokenless
+    // request YouTube bot-checks on datacenter IPs; skipping it
+    // forces the innertube player request, where the PO token
+    // attaches. Do NOT skip configs — Dec 2026 yt-dlp needs the
+    // client config (player URL / signature timestamp) to build
+    // format URLs; skipping it yields no formats at all.
+    // fetch_pot=always because yt-dlp's default auto only fetches
+    // when client policy requires it and web/mweb declare player
+    // tokens not-required; always also mints the GVS token the
+    // media URLs need. Do NOT pass formats=missing_pot: that
+    // re-enables the broken tokenless formats yt-dlp skipped
+    // precisely because they 403 — bestaudio then picks a dead
+    // https format over a working HLS one. pot_trace (probe only)
     // logs token fetching so #bot-logs shows why obtained is NO.
     const pot = opts.potUrl && POT_CLIENTS.includes(client)
-      ? `;player_skip=webpage,configs;fetch_pot=always;formats=missing_pot${opts.potTrace ? ';pot_trace=true' : ''}` : '';
+      ? `;player_skip=webpage;fetch_pot=always${opts.potTrace ? ';pot_trace=true' : ''}` : '';
     args.push('--extractor-args', `youtube:player_client=${client}${pot}`);
   }
   // HTTP server mode only. The Rust plugin also registers a CLI
