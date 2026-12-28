@@ -5,7 +5,7 @@ import {
   getVoiceConnection,
 } from '@discordjs/voice';
 import { GuildQueue, formatDuration } from '../lib/queue.js';
-import { parseQuery, autocompleteChoices } from '../lib/musicQuery.js';
+import { parseQuery, autocompleteChoices, MUSIC_PAUSED, MUSIC_PAUSED_TEXT } from '../lib/musicQuery.js';
 import { resolveYouTube, searchYouTube, openYouTubeStream, musicFailText } from '../lib/youtube.js';
 import { progressBar } from '../lib/ui.js';
 
@@ -196,7 +196,9 @@ async function joinLounge247(ctx, log) {
 export default {
   name: 'music',
   // Startup: YouTube self-test (non-fatal).
+  // Paused: no self-test, no 24/7 voice join, nothing tries to play.
   register(ctx) {
+    if (MUSIC_PAUSED) return;
     const log = (title, desc) => {
       console.error(title, desc);
       const guild = ctx.client.guilds?.cache.get(ctx.config.guildId) || ctx.client.guilds?.cache.first();
@@ -212,6 +214,7 @@ export default {
   // /play typing suggestions: YouTube search, pick to play
   // exactly that track. Links get no suggestions.
   async onAutocomplete(interaction, ctx) {
+    if (MUSIC_PAUSED) return interaction.respond([]).catch(() => {});
     const focused = interaction.options.getFocused(true);
     const q = (focused.value || '').trim();
     if (focused.name !== 'query' || q.length < 2 || /^https?:\/\//i.test(q))
@@ -222,6 +225,7 @@ export default {
   },
   // Leave when the voice channel empties of humans (60s grace).
   async onVoiceState(oldState, newState, ctx) {
+    if (MUSIC_PAUSED) return;
     const guildId = (newState.guild || oldState.guild).id;
     const s = sessions.get(guildId); if (!s?.connection) return;
     const channelId = s.connection.joinConfig.channelId;
@@ -259,6 +263,12 @@ export default {
     return false;
   },
   async onCommand(interaction, ctx) {
+    // Paused: every music command (slash and !prefix alike, the prefix
+    // shim routes through here) gets the same reply. No search, no
+    // voice join, no play attempt.
+    if (MUSIC_PAUSED)
+      return interaction.reply({ ephemeral: true,
+        embeds: [ctx.embed('music', MUSIC_PAUSED_TEXT)] });
     const sub = interaction.commandName;
     const guildId = interaction.guild.id;
     const s = getSession(guildId, ctx);
