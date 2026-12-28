@@ -8,7 +8,11 @@
 //      clients PO tokens are minted for, so they go first with the
 //      provider up; android_vr / tv_downgraded / web_embedded often
 //      need no token at all and cover the provider being down.
-//   3. --js-runtimes node for signature/n-challenge solving.
+//   3. A supported JS runtime for signature/n-challenge solving.
+//      yt-dlp needs Deno >=2.3 or Node >=22; the Actions workflow runs
+//      Node 20, which yt-dlp reports as "(unsupported)" and then cannot
+//      solve challenges. postinstall therefore bundles Deno into bin/
+//      and every spawn passes --js-runtimes deno:<abs path>.
 //   4. --impersonate chrome when the standalone yt-dlp binary (which
 //      bundles curl_cffi) is in use; never with the zipapp build.
 export const YT_CLIENTS = ['mweb', 'web_safari', 'web', 'android_vr', 'tv_downgraded', 'web_embedded'];
@@ -29,6 +33,24 @@ export function attemptPlan(clients = YT_CLIENTS, formats = YT_FORMATS) {
 export const POT_URL = 'http://127.0.0.1:4416';
 export const PLUGIN_DIR = 'bin/yt-dlp-plugins';
 
+// Which JS runtime yt-dlp should use. Bundled Deno wins; Node is only
+// a supported runtime from v22, older Node is passed anyway as a
+// best-effort fallback (no worse than no runtime).
+export function jsRuntimeArg({ denoPath, nodePath } = {}) {
+  if (denoPath) return `deno:${denoPath}`;
+  return nodePath ? `node:${nodePath}` : 'node';
+}
+// Next stream attempt after a failure. A bot-check/403 is a client/IP
+// verdict, not a format problem: retrying the other formats on the
+// same client just burns ~18 slow spawns before the user hears
+// anything. Skip straight to the next client; format errors rotate
+// formats on the same client first.
+export function nextAttemptIndex(plan, idx, error) {
+  if (!isBotCheck(error)) return idx + 1;
+  const client = plan[idx]?.client;
+  const next = plan.findIndex((a, i) => i > idx && a.client !== client);
+  return next === -1 ? plan.length : next;
+}
 export const isBotCheck = (e) =>
   /sign in to confirm|not a bot|po token|bot-check|http error 403|403: forbidden/i
     .test(String(e || ''));
@@ -38,7 +60,7 @@ export const isImpersonateError = (e) =>
 // opts: { potUrl, pluginDir, impersonate } — all optional; absent values
 // contribute no args, so yt-dlp still runs (weaker) if setup failed.
 export function ytArgs(client, opts = {}) {
-  const args = ['--js-runtimes', 'node'];
+  const args = ['--js-runtimes', opts.jsRuntime || 'node'];
   if (opts.pluginDir) args.push('--plugin-dirs', opts.pluginDir);
   if (client) {
     // mweb first + player_skip=webpage,configs: the watch page is
