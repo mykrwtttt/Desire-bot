@@ -51,7 +51,7 @@ test('supporter help50+learn3',()=>{
 test('commands defined',()=>{
   assert.deepEqual(COMMANDS.map(c=>c.name),
     ['ping','help','commands','stats','load','purge','ban','kick','timeout','untimeout','warn',
-     'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','volume',
+     'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
      'level','rank','leaderboard','xp','setlevel','daily','buddy','report','ticket','streak','supporter','setup','music']);
   const music=COMMANDS.find(c=>c.name==='music');
   assert.deepEqual(music.options.map(o=>o.name),
@@ -266,4 +266,11 @@ test('admin xp commands + settings',()=>{
   const keys=setup.options.find(o=>o.name==='value').options[0].choices.map(c=>c.value);
   for(const k of ['xp-min','xp-max','daily-hour','welcome-text']) assert.ok(keys.includes(k),k);
   assert.ok(keys.length<=25);
+});
+test('247 command + music-247 setting',()=>{
+  const c=COMMANDS.find(x=>x.name==='247');
+  assert.ok(c); assert.equal(c.default_member_permissions,'16');
+  const setup=COMMANDS.find(x=>x.name==='setup');
+  const keys=setup.options.find(o=>o.name==='value').options[0].choices.map(x=>x.value);
+  assert.ok(keys.includes('music-247'));
 });
