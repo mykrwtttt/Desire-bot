@@ -17,7 +17,7 @@ export const COMMANDS = [
   { name: 'purge', description: 'Mod only: clear messages (max 1000)', options: [
     { name: 'amount', description: 'How many messages (1-1000)', type: 4, required: true, min_value: 1, max_value: 1000 },
     userOpt(false),
-    { name: 'bots', description: 'Sirf bot messages', type: 5, required: false }] },
+    { name: 'bots', description: 'Bot messages only', type: 5, required: false }] },
   { name: 'ban', description: 'Mod only: ban a user', options: [
     userOpt(), reasonOpt,
     { name: 'delete-days', description: 'Days of messages to delete (0-7)', type: 4, required: false, min_value: 0, max_value: 7 }] },

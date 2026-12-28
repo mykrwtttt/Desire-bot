@@ -3,7 +3,8 @@ import { Events } from 'discord.js';
 // Rules embed: the bot itself posts + pins it in #rules on boot if missing.
 // Idempotent: tracked message id in data, else history/pin scan for own
 // rules embed. Existing embed is edited to current text, never duplicated.
-export const RULES_TITLE = 'Desire — read this first';
+export const RULES_TITLE = 'Read this first';
+const LEGACY_TITLES = [RULES_TITLE, 'Desire — read this first', '🤍 Desire — read this first'];
 export const rulesText = (SEP) =>
   `Desire: a really clean and well-managed server, made so you can just focus on yourself and not worry about anything else.\n\n${SEP}\n\n` +
   `**What we offer**\n\n` +
@@ -27,18 +28,20 @@ async function ensureRules(guild, ctx) {
   const ch = ctx.channelOf(guild, 'rules');
   if (!ch?.isTextBased()) return;
   const db = ctx.getDb(); db.rules ??= {};
-  const payload = { embeds: [ctx.embed(RULES_TITLE, rulesText(ctx.SEP))] };
+  // No author line (server name), no banner image. Same tracked
+  // message is edited in place on every boot — never delete + repost.
+  const payload = { embeds: [ctx.embed(RULES_TITLE, rulesText(ctx.SEP), { author: false })] };
   let msg = db.rules[guild.id]
     ? await ch.messages.fetch(db.rules[guild.id]).catch(() => null) : null;
   if (!msg) {
     const pins = await ch.messages.fetchPins().catch(() => null);
     msg = pins?.items?.map(i => i.message).find(m =>
-      m.author.id === ctx.client.user.id && [RULES_TITLE, `🤍 ${RULES_TITLE}`].includes(m.embeds[0]?.title)) || null;
+      m.author.id === ctx.client.user.id && LEGACY_TITLES.includes(m.embeds[0]?.title)) || null;
   }
   if (!msg) {
     const hist = await ch.messages.fetch({ limit: 50 }).catch(() => null);
     msg = hist?.find(m => m.author.id === ctx.client.user.id &&
-      [RULES_TITLE, `🤍 ${RULES_TITLE}`].includes(m.embeds[0]?.title)) || null;
+      LEGACY_TITLES.includes(m.embeds[0]?.title)) || null;
   }
   if (msg) {
     await msg.edit(payload).catch(() => {});
@@ -48,6 +51,17 @@ async function ensureRules(guild, ctx) {
     if (msg) await msg.pin().catch(() => {});
   }
   if (msg) { db.rules[guild.id] = msg.id; ctx.save(); }
+  // Cleanup: old duplicate rules/banner embeds (e.g. Discohook era with a
+  // banner image) are removed; the tracked rules message itself is only
+  // ever edited, never deleted.
+  const hist = await ch.messages.fetch({ limit: 50 }).catch(() => null);
+  for (const m of hist?.values() ?? []) {
+    if (msg && m.id === msg.id) continue;
+    const e = m.embeds[0];
+    if (e && (m.author.bot || m.webhookId) &&
+        (LEGACY_TITLES.includes(e.title) || /rules/i.test(e.title || '')))
+      await m.delete().catch(() => {});
+  }
 }
 export default {
   name: 'rules',
