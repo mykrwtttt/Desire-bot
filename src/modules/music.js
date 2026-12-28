@@ -129,7 +129,8 @@ function playCurrent(guildId, ctx) {
   const track = s.queue.current;
   if (!track) {
     clearTimeout(s.idleTimer);
-    s.idleTimer = setTimeout(() => destroySession(guildId), ctx.config.musicIdleLeaveSec * 1000);
+    if (!ctx.config.music247)
+      s.idleTimer = setTimeout(() => destroySession(guildId), ctx.config.musicIdleLeaveSec * 1000);
     return;
   }
   clearTimeout(s.idleTimer); killProc(s);
@@ -246,6 +247,21 @@ async function selfTest(ctx, log) {
     '» YouTube resolve failed on every client (web, mweb, android_vr, tv_downgraded, web_embedded). Music may not work on this host/IP.');
   return false;
 }
+// 24/7 mode: sit in lounge even when empty. One bot = one voice channel
+// per server (Discord limit), so music cannot play in several channels
+// at once without extra bot accounts; queue stays per guild.
+async function joinLounge247(ctx, log) {
+  const guild = ctx.client.guilds?.cache.get(ctx.config.guildId) || ctx.client.guilds?.cache.first();
+  const lounge = guild && ctx.channelOf(guild, 'lounge');
+  if (!guild || !lounge?.isVoiceBased()) return false;
+  const s = getSession(guild.id, ctx);
+  const fake = { guild, member: { voice: { channel: lounge } } };
+  const joined = await ensureConnection(fake, ctx).catch(e => ({ error: e.message }));
+  if (joined.error) { log?.('24/7 join failed', `» ${joined.error}`); return false; }
+  s.connection = joined.connection; s.guild = guild;
+  joined.connection.subscribe(s.player);
+  return true;
+}
 export default {
   name: 'music',
   // Startup: PO-token provider + yt-dlp nightly update check (non-fatal,
@@ -257,11 +273,12 @@ export default {
       if (guild) ctx.log(guild, title, desc, 'bot').catch(() => {});
     };
     const boot = () => { startPotProvider(log);
+      if (ctx.config.music247) setTimeout(() => joinLounge247(ctx, log).catch(() => {}), 5_000);
       setTimeout(() => selfTest(ctx, log).catch(() => {}), 20_000); };
     if (ctx.client.isReady?.()) boot();
     else ctx.client.once('ready', boot);
   },
-  commands: ['music', 'play', 'skip', 'stop', 'queue', 'pause', 'resume', 'volume'],
+  commands: ['music', 'play', 'skip', 'stop', 'queue', 'pause', 'resume', 'volume', '247'],
   // Leave when the voice channel empties of humans (60s grace).
   async onVoiceState(oldState, newState, ctx) {
     const guildId = (newState.guild || oldState.guild).id;
@@ -270,7 +287,7 @@ export default {
     const channel = (newState.guild || oldState.guild).channels.cache.get(channelId);
     const humans = channel ? channel.members.filter(m => !m.user.bot).size : 0;
     clearTimeout(s.emptyTimer);
-    if (humans === 0) s.emptyTimer = setTimeout(() => destroySession(guildId), 60_000);
+    if (humans === 0 && !ctx.config.music247) s.emptyTimer = setTimeout(() => destroySession(guildId), 60_000);
   },
   // Prefix: !play <song/link> · !skip · !stop · !queue · !pause · !resume · !volume 80
   async onMessage(msg, ctx) {
@@ -308,6 +325,21 @@ export default {
     const reply = (content) => interaction.reply({ ephemeral: true,
       embeds: [ctx.embed('music', content)] });
 
+    if (sub === '247') {
+      if (!ctx.isStaff(interaction.member)) return reply('Only mods can toggle 24/7 mode.');
+      ctx.config.music247 = !ctx.config.music247;
+      ctx.saveSettings?.();
+      clearTimeout(s.idleTimer); clearTimeout(s.emptyTimer);
+      if (ctx.config.music247) {
+        const ok = s.connection ? true : await joinLounge247(ctx, null);
+        return interaction.reply({ embeds: [ctx.embed('24/7 mode on',
+          ok ? 'I will stay in the lounge voice channel, even when it is empty.\n\nUse `/247` again to turn it off.'
+             : '24/7 is on, but I could not join the lounge. Check my Connect permission there.')] });
+      }
+      if (!s.queue.current) destroySession(guildId);
+      return interaction.reply({ embeds: [ctx.embed('24/7 mode off',
+        'I will leave voice when the queue ends or the channel is empty.')] });
+    }
     if (sub === 'play') {
       const parsed = parseQuery(interaction.options.getString('query', true));
       if (parsed.kind === 'empty') return reply('Give me a song name or a YouTube link.');
@@ -381,6 +413,11 @@ export default {
       return reply(`⏭️ Skipped: **${skipped}**`);
     }
     if (sub === 'stop' || sub === 'leave') {
+      if (sub === 'stop' && ctx.config.music247) {
+        killProc(s); s.queue.clear(); try { s.player.stop(true); } catch {}
+        return reply('⏹️ Music stopped, queue cleared. 24/7 is on, so I am staying in voice.');
+      }
+      if (sub === 'leave' && ctx.config.music247) { ctx.config.music247 = false; ctx.saveSettings?.(); }
       destroySession(guildId);
       return reply(sub === 'stop' ? '⏹️ Music stopped, queue cleared.' : '👋 Left the voice channel.');
     }
