@@ -85,7 +85,7 @@ export default {
       const mem = process.memoryUsage();
       const mb = (n) => `${(n / 1048576).toFixed(0)} MB`;
       return reply({ embeds: [ctx.embed('📊 Desire stats',
-        `${ctx.SEP}\n» ping: ${ctx.client.ws.ping}ms\n» uptime: ${formatUptime(process.uptime())}\n` +
+        `${ctx.SEP}\n» ping: **${Math.max(0, ctx.client.ws.ping)}ms**\n» uptime: ${formatUptime(process.uptime())}\n` +
         `» memory: ${mb(mem.rss)} (heap ${mb(mem.heapUsed)})\n` +
         `» CPU load (1/5/15m): ${loadavg().map(n => n.toFixed(2)).join(' / ')}\n` +
         `» system RAM free: ${mb(freemem())} / ${mb(totalmem())}\n` +
@@ -192,7 +192,7 @@ export default {
     if (!msg.content.startsWith(PREFIX)) return true;
     const parts = msg.content.slice(PREFIX.length).trim().split(/\s+/);
     const cmd = (parts.shift() || '').toLowerCase();
-    if (cmd === 'ping') { await msg.reply({ embeds: [ctx.embed('🏓 pong', `» Latency: **${ctx.client.ws.ping}ms**`)] }).catch(() => {}); return false; }
+    if (cmd === 'ping') { await msg.reply({ embeds: [ctx.embed('🏓 pong', `» Latency: **${Math.max(0, ctx.client.ws.ping)}ms**`)] }).catch(() => {}); return false; }
     if (!this.commands.includes(cmd)) return true; // music/other prefix handlers
     const mentioned = msg.mentions.members?.first() || null;
     const nums = parts.filter(p => /^\d+$/.test(p)).map(Number);
