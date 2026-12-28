@@ -1366,3 +1366,35 @@ test('advice forum + promotion replace daily, link rules, 24h cooldown',()=>{
   assert.match(boot,/isRemovedDailyChannel/);
   assert.match(boot,/#daily deleted \(removed\)/);
 });
+
+import {formatLog,formatBanner,redactSecrets,createLogger} from '../src/lib/logger.js';
+test('colored console logger: clean, secret-safe, plain fallback',()=>{
+  const now=new Date('2026-12-28T19:00:00Z'); // 12:30 AM IST
+  const plain=formatLog('success','online','Desire bot online as Desire#4226',[],{color:false,now});
+  assert.equal(plain,'[00:30:00 IST] ✓ ONLINE     Desire bot online as Desire#4226');
+  assert.doesNotMatch(plain,/\x1b\[/);
+  const colored=formatLog('warn','setup','check channels',[],{color:true,now});
+  assert.match(colored,/\x1b\[33m⚠\x1b\[0m/);
+  assert.match(colored,/\x1b\[35mSETUP/);
+  assert.match(formatBanner({color:false}),/DESIRE · self improvement bot/);
+  assert.doesNotMatch(formatBanner({color:false}),/\x1b\[/);
+  const secret='abcdefghijklmnopqrstuvwx.abcdef.abcdefghijklmnopqrstuvwxyz123';
+  const safe=formatLog('error','bot',`failed DISCORD_TOKEN=${secret}`,[new Error(`Bearer ${secret}`)],{color:false,now});
+  assert.doesNotMatch(safe,new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+  assert.match(safe,/\[redacted\]/);
+  assert.equal(redactSecrets('TOKEN=abc123'),'TOKEN=[redacted]');
+  // Non-TTY / NO_COLOR fallback writes plain readable lines.
+  let out=''; const stream={isTTY:true,write:s=>{out+=s;}};
+  createLogger({stream,errorStream:stream,env:{NO_COLOR:'1'},now:()=>now})
+    .info('features','automod, sticky');
+  assert.doesNotMatch(out,/\x1b\[/); assert.match(out,/FEATURES/);
+  out=''; const tty={isTTY:true,write:s=>{out+=s;}};
+  createLogger({stream:tty,errorStream:tty,env:{},now:()=>now})
+    .success('commands','registered');
+  assert.match(out,/\x1b\[32m✓\x1b\[0m/);
+  // No raw console.* left in bot code.
+  for(const f of ['src/index.js','src/modules/bootsetup.js','src/modules/catchup.js','src/modules/automod.js']){
+    const src=readFileSync(new URL('../'+f,import.meta.url),'utf8');
+    assert.doesNotMatch(src,/console\.(log|warn|error)/,f);
+  }
+});

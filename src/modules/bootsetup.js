@@ -3,6 +3,7 @@ import { STRUCTURE, ROLES, styledCategory, normalizeName, isRemovedDailyChannel 
 import { syncMemberRole } from '../lib/autorole.js';
 import { isTicketChannel } from '../lib/stateless.js';
 import { isObsoleteStaffChannel } from '../lib/logs.js';
+import { logger } from '../lib/logger.js';
 
 // Setup-on-boot: the Desire bot ALONE sets the whole server up.
 // Finds channels/roles by name, creates missing categories (《 name 》),
@@ -223,7 +224,7 @@ async function setupGuild(guild, ctx) {
       await guild.channels.setPositions(ordered.map((channel, position) => ({ channel, position })));
   });
 
-  console.log(`setup-on-boot ${guild.name}: ${done.length} changes`, done, errors);
+  logger.success('setup', `${guild.name}: ${done.length} change${done.length === 1 ? '' : 's'}`, done, errors);
   const logs = byName('bot-logs');
   if (logs?.isTextBased()) await logs.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('bot setup',
     `${ctx.SEP}\n\n» **Setup:** complete\n\n` +
@@ -236,7 +237,7 @@ async function setupGuild(guild, ctx) {
 export default {
   name: 'bootsetup',
   register(ctx) {
-    const run = (guild) => setupGuild(guild, ctx).catch(e => console.error('setup-on-boot:', e.message));
+    const run = (guild) => setupGuild(guild, ctx).catch(e => logger.error('setup-on-boot', 'setup-on-boot', e.message));
     ctx.client.once(Events.ClientReady, async (c) => {
       const g = c.guilds.cache.get(ctx.config.guildId);
       if (g) await run(g);

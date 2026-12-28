@@ -1,6 +1,7 @@
 import { readFileSync, existsSync, renameSync } from 'node:fs';
 import { writeFile, rename, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { logger } from './lib/logger.js';
 // Tiny JSON store. Fine for one small server; back up data/db.json.
 // Writes are async + compact JSON, debounced 500ms with a 5s max-wait so
 // sustained chat can never starve persistence, and tmp+rename keeps the
@@ -15,7 +16,7 @@ try {
   db.promotion ??= { users: {} }; db.promotion.users ??= {};
   for (const rec of Object.values(db.users || {})) delete rec.lastDaily;
 } catch (e) {
-  console.error('db load failed, starting empty:', e.message);
+  logger.error('bot', 'db load failed, starting empty:', e.message);
   try { renameSync(FILE, FILE + '.corrupt-' + Date.now()); } catch {}
 }
 export function getDb() { return db; }
@@ -28,7 +29,7 @@ async function flush() {
     await mkdir(dirname(FILE), { recursive: true });
     await writeFile(FILE + '.tmp', JSON.stringify(db));
     await rename(FILE + '.tmp', FILE);
-  } catch (e) { console.error('db save failed:', e.message); }
+  } catch (e) { logger.error('db-save-failed', 'db save failed', e.message); }
   writing = false;
   if (redirty) { redirty = false; save(); }
 }

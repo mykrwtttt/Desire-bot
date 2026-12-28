@@ -1,5 +1,6 @@
 import { Events } from 'discord.js';
 import { checkContent, isFlooding, contentKey } from '../lib/automod.js';
+import { logger } from '../lib/logger.js';
 import {
   promotionCheck, recordPromotion, recordPromotionViolation,
   rebuildPromotionFromHistory, formatPromotionWait,
@@ -69,7 +70,7 @@ export default {
               id: thread.id, authorId: thread.ownerId,
               createdTimestamp: thread.createdTimestamp });
           if (rebuildPromotionFromHistory(ctx.getDb(), messages)) ctx.save();
-        } catch (e) { console.error('promotion catch-up:', e.message); }
+        } catch (e) { logger.error('promotion-catch-up', 'promotion catch-up', e.message); }
       }, 12_000);
     });
     // Edit bypass: post clean, edit in an invite — check edits too.

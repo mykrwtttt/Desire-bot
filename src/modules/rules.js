@@ -2,6 +2,7 @@ import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js
 import { findOwnEmbed } from '../lib/stateless.js';
 import { RULES_BANNER_B64 } from '../lib/rulesBanner.js';
 import { RULES_BUTTONS, serverMapText, guideText } from '../lib/rulesGuide.js';
+import { logger } from '../lib/logger.js';
 
 // Rules embed: the bot itself posts + pins it in #rules on boot if missing.
 // Idempotent: tracked message id in data, else history/pin scan for own
@@ -89,7 +90,7 @@ export default {
       setTimeout(async () => {
         const guild = c.guilds.cache.get(ctx.config.guildId);
         if (guild && ctx.isEnabled('rules'))
-          await ensureRules(guild, ctx).catch(e => console.error('rules:', e.message));
+          await ensureRules(guild, ctx).catch(e => logger.error('rules', 'rules', e.message));
       }, 12_000);
     });
     ctx.client.on(Events.GuildCreate, (g) =>

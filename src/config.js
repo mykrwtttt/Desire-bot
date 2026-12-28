@@ -1,3 +1,4 @@
+import { logger } from './lib/logger.js';
 // Desire bot — hardcoded for Desire | Self Improvement (da's server).
 // Migration to a new host = copy files + set DISCORD_TOKEN only.
 // Env vars / /setup can still override, but nothing needs setting up.
@@ -81,7 +82,7 @@ export const config = {
 // read these constants without a token. Only the bot entrypoint requires it.
 export function requireToken() {
   if (!config.token) {
-    console.error('DISCORD_TOKEN env missing. Set it in the host env/secret.');
+    logger.error('bot', 'DISCORD_TOKEN env missing. Set it in the host env/secret.');
     process.exit(1);
   }
   return config.token;

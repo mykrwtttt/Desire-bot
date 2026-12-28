@@ -9,6 +9,7 @@ import { addWarning, warningsToShow, clearWarnings } from '../lib/warnings.js';
 import { announceTargetError } from '../lib/announce.js';
 import { NO_MENTIONS, denialText, cooldownText, withNoMentions } from '../lib/access.js';
 import { UI_BUTTONS, actionButton, linkButton } from '../lib/ui.js';
+import { logger } from '../lib/logger.js';
 
 // Moderation + utility, slash AND prefix (!). Hardcoded Desire behaviour:
 // mod/admin role OR the matching Discord permission; guild owner bypasses.
@@ -369,7 +370,7 @@ export default {
     try {
       await this.run(cmd, a, { guild: msg.guild, member: msg.member, channel: msg.channel, reply }, ctx);
     } catch (e) {
-      console.error('moderation prefix:', e.message);
+      logger.error('moderation-prefix', 'moderation prefix', e.message);
       await reply({ embeds: [ctx.embed('error', 'Something went wrong, please check permissions.')] }).catch(() => {});
     }
     return false;
