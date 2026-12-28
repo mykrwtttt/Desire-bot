@@ -1,3 +1,4 @@
+import { Events } from 'discord.js';
 import { checkContent, isFlooding, contentKey } from '../lib/automod.js';
 
 // Automod/security: invite links, mention spam, flood, repeats.
@@ -5,6 +6,21 @@ import { checkContent, isFlooding, contentKey } from '../lib/automod.js';
 const recent = new Map(); // userId -> {times:[], lastKey, dup}
 export default {
   name: 'automod',
+  register(ctx) {
+    // Edit bypass: post clean, edit in an invite — check edits too.
+    ctx.client.on(Events.MessageUpdate, async (_old, msg) => {
+      try {
+        if (!msg.guild || msg.author?.bot || !ctx.isEnabled('automod')) return;
+        const own = (ctx.config.invite || '').split('/').pop();
+        const reasons = checkContent(msg.content, own);
+        if (reasons.length && !ctx.isStaff(msg.member)) {
+          await ctx.log(msg.guild, 'automod flag',
+            `» ${msg.author.tag} in #${msg.channel.name} (edited)\n» ${reasons.join(', ')}\n» ${(msg.content||'').slice(0, 300)}`, 'mod');
+          await msg.delete().catch(() => {});
+        }
+      } catch {}
+    });
+  },
   async onMessage(msg, ctx) {
     const { config, log, isStaff } = ctx;
     const now = Date.now();
@@ -14,7 +30,7 @@ export default {
     st.dup = key && key === st.lastKey ? st.dup + 1 : 0; st.lastKey = key;
     recent.set(msg.author.id, st);
     if (recent.size > 500) for (const [k,v] of recent) if (now - (v.times.at(-1)||0) > 60_000) recent.delete(k);
-    const reasons = checkContent(msg.content);
+    const reasons = checkContent(msg.content, (config.invite || '').split('/').pop());
     if (isFlooding(st.times, now)) reasons.push('message flood');
     if (st.dup >= 2) reasons.push('repeated same message');
     if (reasons.length && !isStaff(msg.member)) {

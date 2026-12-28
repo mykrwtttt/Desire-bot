@@ -65,7 +65,7 @@ export default {
       (isOwner(member) || member.permissions.has(PermissionFlagsBits.Administrator));
 
     client.on(Events.GuildMemberAdd, async (member) => {
-      if (!isEnabled('welcome') || member.user.bot) return;
+      if (!isEnabled('welcome') || member.user.bot || member.pending) return; // screening first
       const now = Date.now();
       if (now - (welcomed.get(member.id) || 0) < 60_000) return; // never twice
       welcomed.set(member.id, now);
@@ -87,6 +87,7 @@ export default {
     client.on(Events.GuildMemberUpdate, async (oldM, newM) => {
       if (newM.user.bot || !oldM.pending || newM.pending) return;
       const auto = await grantAutoRoles(newM, roleOf);
+      await sendWelcome(newM);
       if (auto.errors.length)
         await log(newM.guild, 'auto member role failed',
           `» ${newM.user.tag} (${newM.id})\n» ${auto.errors.join('\n» ')}`, 'bot');
@@ -94,6 +95,8 @@ export default {
     client.on(Events.GuildMemberRemove, async (member) => {
       if (!isEnabled('welcome') || member.user.bot) return;
       welcomed.delete(member.id);
+      const db = getDb();
+      if (db.catchup?.welcomed) { db.catchup.welcomed = db.catchup.welcomed.filter(id => id !== member.id); save(); }
       await sendLeave(member);
       await log(member.guild, 'member left',
         `» ${member.user.tag} (${member.id}) left\n» ${member.guild.memberCount} members remain`, 'join');

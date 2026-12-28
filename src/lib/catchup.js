@@ -3,12 +3,14 @@
 // here is idempotent — running it twice changes nothing the second time.
 import { HELPER_TARGET } from './forum.js';
 import { istParts } from './daily.js';
+import { STREAK_EPOCH, migrateStreakEpoch } from './streak.js';
 
 const dayNum = (d) => Math.round(Date.parse(d) / 86_400_000);
 
 // Streak rebuilt from activity dates ('YYYY-MM-DD' IST strings).
 export function streakFromDates(dates, today) {
-  const uniq = [...new Set((dates || []).filter(Boolean))].sort();
+  // Epoch floor: pre-launch dates never count; future dates are invalid.
+  const uniq = [...new Set((dates || []).filter(d => d && d >= STREAK_EPOCH && d <= today))].sort();
   if (!uniq.length) return { count: 0, lastDate: null, best: 0 };
   let best = 1, run = 1;
   for (let i = 1; i < uniq.length; i++) {
@@ -24,6 +26,7 @@ export function streakFromDates(dates, today) {
 // Merge a history scan into the stored streak. Never downgrades a
 // newer/longer stored streak; best is always the max seen.
 export function mergeStreak(rec, dates, today) {
+  migrateStreakEpoch(rec, today); // repair pre-epoch/inflated stored data first
   const scanned = streakFromDates(dates, today);
   const prev = rec.progressStreak || { count: 0, lastDate: null, best: 0 };
   if (!scanned.lastDate) return { changed: false, streak: prev };
@@ -84,6 +87,11 @@ const PROMPT_STAGE = {
   'is your issue resolved?': 'resolved',
   'do you still need help?': 'need',
   'are you still looking for a partner?': 'partner',
+  // Answered states: restoring these prevents auto-closing answered posts.
+  'no problem': 'wait',
+  'help needed': 'helpers',
+  'partner match': 'partners',
+  'post closed': 'close',
 };
 export function forumPromptState(messages, botId) {
   let latest = null;

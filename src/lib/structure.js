@@ -5,8 +5,8 @@ export const ROLES = ['member', 'updates', 'supporter', 'lvl 5', 'lvl 10', 'mod'
 
 // perm values: true = allow, false = deny (for @everyone)
 const read = { view: true, history: true, reactions: true, externalEmoji: true, send: false, threads: false, threadSend: false, appCommands: false };
-const post = { view: true, history: true, reactions: true, externalEmoji: true, send: true, threads: true, threadSend: true, attach: true, embed: true, appCommands: false };
-const forum = { view: true, history: true, reactions: true, externalEmoji: true, send: true, threads: true, threadSend: true, attach: true, embed: true, appCommands: false };
+const post = { view: true, history: true, reactions: true, externalEmoji: true, send: true, threads: true, threadSend: true, attach: true, embed: true, appCommands: true };
+const forum = { view: true, history: true, reactions: true, externalEmoji: true, send: true, threads: true, threadSend: true, attach: true, embed: true, appCommands: true };
 const staff = { view: false };
 
 export const STRUCTURE = [

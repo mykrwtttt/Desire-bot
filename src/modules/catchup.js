@@ -1,11 +1,13 @@
 import { Events } from 'discord.js';
 import { FORUMS, HELPER_ROLE, SUPPORTER_BUMPS, isBumpSuccess } from '../lib/forum.js';
-import { missedJoins, mergeHelperCounts, mergeStreak, unseenBumps } from '../lib/catchup.js';
+import { missedJoins, mergeHelperCounts, mergeStreak, unseenBumps, streakFromDates } from '../lib/catchup.js';
+import { STREAK_EPOCH, migrateStreakEpoch } from '../lib/streak.js';
 import { syncMemberRole, grantAutoRoles } from '../lib/autorole.js';
 import { syncRewardRoles } from './levels.js';
 import { levelFromXp } from '../lib/xp.js';
 import { isMeaningful } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
+import { DISBOARD_BOT_ID } from '../lib/moderation.js';
 import { welcomeApi } from './welcome.js';
 
 // Offline catch-up: bot offline gaya, phir online aaya -> jo kaam miss
@@ -50,7 +52,7 @@ async function reconcile(ctx) {
     catch (e) { errors.push(`${label}: ${e.message}`); }
   };
   try {
-    const guild = ctx.client.guilds.cache.get(ctx.config.guildId) || ctx.client.guilds.cache.first();
+    const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
     if (!guild) return;
     const db = ctx.getDb(); db.catchup ??= {}; db.catchup.welcomed ??= [];
     await guild.members.fetch().catch(() => {});
@@ -64,7 +66,7 @@ async function reconcile(ctx) {
     await step('level roles', async () => {
       let n = 0;
       for (const m of humans) {
-        const { added } = await syncRewardRoles(m, levelFromXp(ctx.user(m.id).xp || 0), ctx);
+        const { added } = await syncRewardRoles(m, levelFromXp(ctx.user(m.id).xp || 0), ctx, { remove: false }); // never strip on catch-up
         n += added.length;
       }
       return n ? `${n} level role(s) synced` : null;
@@ -87,7 +89,8 @@ async function reconcile(ctx) {
     // 3. Helper counts from forum history; streak dates ONLY from #progress.
     const helperScan = {};   // userId -> {forum: count}
     const streakDates = {};  // userId -> Set of IST dates
-    const addDate = (id, ts) => { (streakDates[id] ??= new Set()).add(istDateString(new Date(ts))); };
+    const perThread = {};
+    const addDate = (id, ts) => { const d = istDateString(new Date(ts)); if (d >= STREAK_EPOCH) (streakDates[id] ??= new Set()).add(d); };
     await step('history scan', async () => {
       const progress = ctx.channelOf(guild, 'progress');
       const pmsgs = await progress?.messages?.fetch({ limit: 100 }).catch(() => null);
@@ -105,6 +108,9 @@ async function reconcile(ctx) {
             // Forums never count for the streak (only #progress does).
             // Helper: meaningful replies in someone else's thread.
             if (th.ownerId !== m.author.id && isMeaningful(m.content, { minWords: 4 })) {
+              const key = `${m.author.id}:${th.id}`;
+              perThread[key] = (perThread[key] || 0) + 1;
+              if (perThread[key] > 3) continue; // same anti-farm cap as live
               const rec = helperScan[m.author.id] ??= {};
               rec[f] = (rec[f] || 0) + 1;
             }
@@ -130,8 +136,26 @@ async function reconcile(ctx) {
     await step('streaks', async () => {
       let changed = 0;
       const today = istDateString();
-      for (const [id, dates] of Object.entries(streakDates))
-        if (mergeStreak(ctx.user(id), [...dates], today).changed) changed++;
+      // Repair every stored record against the launch epoch first.
+      for (const rec of Object.values(db.users))
+        if (migrateStreakEpoch(rec, today)) changed++;
+      if (db.streakEpochMigrated !== STREAK_EPOCH) {
+        // One-time authoritative rebuild: pre-fix records may have been
+        // earned under old rules / pre-launch history, so recompute from
+        // the epoch-filtered #progress scan, allowing downgrades once.
+        for (const [id, rec] of Object.entries(db.users)) {
+          const dates = streakDates[id] ? [...streakDates[id]] : [];
+          const exact = streakFromDates(dates, today);
+          if (JSON.stringify(rec.progressStreak || null) !== JSON.stringify(exact)) {
+            rec.progressStreak = exact; changed++;
+            if (rec.streakNotice?.date === today) delete rec.streakNotice;
+          }
+        }
+        db.streakEpochMigrated = STREAK_EPOCH; changed++;
+      } else {
+        for (const [id, dates] of Object.entries(streakDates))
+          if (mergeStreak(ctx.user(id), [...dates], today).changed) changed++;
+      }
       if (changed) ctx.save();
       return changed ? `${changed} streak(s) rebuilt` : null;
     });
@@ -143,7 +167,7 @@ async function reconcile(ctx) {
       if (!msgs) return null;
       db.bumpMsgs ??= [];
       const successes = [...msgs.values()].filter(m =>
-        m.author.bot && /disboard/i.test(m.author.username) &&
+        m.author.id === DISBOARD_BOT_ID &&
         isBumpSuccess([m.content, ...m.embeds.map(e => `${e.title || ''} ${e.description || ''}`)].join(' ')));
       let counted = 0, granted = 0;
       for (const m of unseenBumps(successes, db.bumpMsgs)) {
@@ -178,6 +202,7 @@ export default {
       setTimeout(() => reconcile(ctx).catch(e => console.error('catch-up:', e.message)), 40_000);
       // Heartbeat: while online, lastSeenAt keeps moving.
       setInterval(() => {
+        if (!ctx.client.isReady()) return; // disconnected time is offline time
         const db = ctx.getDb(); db.catchup ??= {};
         db.catchup.lastSeenAt = Date.now(); ctx.save();
       }, 5 * 60_000).unref?.();

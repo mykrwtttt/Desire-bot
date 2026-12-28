@@ -51,16 +51,16 @@ export function purgeBatches(amount) {
 
 export const HELP_GROUPS = [
   ['Desire', [
-    '/daily — today\'s quote + task (streak from real activity)',
-    '/level [user] · /rank [user] — level, XP, rank card',
+    '/daily — today\'s quote + task',
+    '/rank [user] — level, XP, rank card',
     '/leaderboard — top members by XP',
     '/partner looking|found — looking-for-partner role on/off (found also closes your partner posts)',
     '/supporter — supporter progress',
-    '/report [reason] · /ticket [reason] — private ticket',
-    '/streak — progress streak · /streak leaderboard',
+    '/report [reason] — private ticket',
+    '/streak show [user] · /streak leaderboard — progress streak',
     '/translate <text> — translate to English (only you see it); or right-click a message → Apps → Translate to English',
   ]],
-  ['🎧 Music (in lounge, focus stays silent)', [
+  ['Music — paused for now (working on it)', [
     '/play <song or YouTube link> — play / queue',
     '/skip · /stop · /pause · /resume',
     '/queue — show the queue',

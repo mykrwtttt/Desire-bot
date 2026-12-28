@@ -18,6 +18,7 @@ async function maybeGrant(member, rec, result, ctx, announce = true) {
     return false;
   }
   if (!result.done) return false;
+  if (rec.supporterGranted) return false; // staff removed it: stays removed
   if (!await member.roles.add(r, 'supporter: help + resources target complete')
     .then(() => true).catch(() => false)) return false;
   rec.supporterGranted = true; ctx.save();
@@ -40,7 +41,7 @@ export default {
   register(ctx) {
     ctx.client.once(Events.ClientReady, (c) => {
       setTimeout(async () => {
-        const guild = c.guilds.cache.get(ctx.config.guildId) || c.guilds.cache.first();
+        const guild = c.guilds.cache.get(ctx.config.guildId);
         if (!guild || !ctx.isEnabled('supporter')) return;
         await guild.members.fetch().catch(() => {});
         // Stateless rebuild: scan help/resources forums and rebuild
@@ -83,10 +84,10 @@ export default {
     if (helpId && parentId === helpId && msg.channel.id !== helpId) {
       if (msg.webhookId || msg.channel.ownerId === msg.author.id) return true; // self-reply farming
       if (!isMeaningful(msg.content, { minWords: 4 })) return true;
-      if (!threadCap(threadCounts, `${msg.channel.id}:${msg.author.id}`, 3)) return true;
       const rec = ctx.user(msg.author.id);
       const hash = contentHash(msg.content);
       if (hash && hash === rec.lastHelpHash) return true;
+      if (!threadCap(threadCounts, `${msg.channel.id}:${msg.author.id}`, 3)) return true;
       if (!dailyCap(rec, 'helpDay', istDateString(), 10)) return true;
       rec.lastHelpHash = hash;
       await maybeGrant(msg.member, rec, bumpSupporter(rec, 'help', targetOf(ctx)), ctx); ctx.save();
@@ -113,8 +114,8 @@ export default {
   async onCommand(interaction, ctx) {
     const p = supporterProgress(ctx.user(interaction.user.id), targetOf(ctx));
     return interaction.reply({ ephemeral: true, embeds: [ctx.embed('supporter progress',
-      `🆘 **Help** ${progressBar(p.help, p.helpTarget)} ${p.help}/${p.helpTarget}\n\n` +
-      `📚 **Resources** ${progressBar(p.learn, p.learnTarget)} ${p.learn}/${p.learnTarget}\n\n${ctx.SEP}\n\n` +
+      `**Help** ${progressBar(p.help, p.helpTarget)} ${p.help}/${p.helpTarget}\n\n` +
+      `**Resources** ${progressBar(p.learn, p.learnTarget)} ${p.learn}/${p.learnTarget}\n\n${ctx.SEP}\n\n` +
       (p.done ? '» target complete — the supporter role is yours'
               : '» complete both targets = supporter role, automatic'))] });
   },

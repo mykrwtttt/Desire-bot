@@ -1,17 +1,61 @@
 // Progress streak: consecutive IST days posting in #progress. Unlimited —
 // Day 1, 2, 3, 4, 5... unlimited. Missed day = reset
 // to Day 1 with a kind message, best streak remembered.
+//
+// STREAK_EPOCH: the feature launched 2026-12-28 (Asia/Kolkata). Activity
+// before that date must NEVER count — history rebuilds and stored records
+// from before launch inflated launch-day streaks to Day 2. Every streak
+// path (live, catch-up, leaderboard, stored data) clamps to the epoch.
+export const STREAK_EPOCH = '2026-12-28';
+const dayMs = 86_400_000;
+export const daysBetween = (a, b) =>
+  Math.round((Date.parse(b) - Date.parse(a)) / dayMs);
+// Max streak physically possible with lastDate = d (epoch day itself = 1).
+export const maxStreakOn = (d) => (d && d >= STREAK_EPOCH ? daysBetween(STREAK_EPOCH, d) + 1 : 0);
+const sane = (n) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+
+// Repair a stored record against the epoch. Idempotent. Returns true if
+// anything changed. Pre-epoch records are wiped (count/best/hash/notice);
+// inflated counts/best are clamped to what is possible since launch.
+export function migrateStreakEpoch(rec, today) {
+  const prev = rec.progressStreak;
+  if (!prev) return false;
+  let changed = false;
+  if (!prev.lastDate || prev.lastDate < STREAK_EPOCH || prev.lastDate > today) {
+    if (prev.count || prev.best || prev.lastDate) changed = true;
+    rec.progressStreak = { count: 0, lastDate: null, best: 0 };
+    if (rec.lastStreakHash) { delete rec.lastStreakHash; changed = true; }
+    if (rec.streakNotice) { delete rec.streakNotice; changed = true; }
+    return changed;
+  }
+  const count = Math.min(sane(prev.count), maxStreakOn(prev.lastDate));
+  const best = Math.max(count, Math.min(sane(prev.best), maxStreakOn(today)));
+  if (count !== prev.count || best !== prev.best) {
+    rec.progressStreak = { count, lastDate: prev.lastDate, best };
+    // Re-announce the corrected day on the next #progress post.
+    if (rec.streakNotice?.date === today) delete rec.streakNotice;
+    changed = true;
+  }
+  return changed;
+}
+
 export function nextProgressStreak(rec = {}, today) {
-  const prev = rec.progressStreak || { count: 0, lastDate: null, best: 0 };
+  // Before launch nothing counts.
+  if (!today || today < STREAK_EPOCH)
+    return { count: 0, lastDate: null, best: 0, alreadyToday: false, reset: false };
+  let prev = rec.progressStreak || { count: 0, lastDate: null, best: 0 };
+  // Pre-epoch (or future-dated) stored record = no record at all.
+  if (!prev.lastDate || prev.lastDate < STREAK_EPOCH || prev.lastDate > today)
+    prev = { count: 0, lastDate: null, best: 0 };
+  const prevCount = Math.min(sane(prev.count), maxStreakOn(prev.lastDate));
+  const prevBest = Math.min(sane(prev.best), maxStreakOn(today));
   if (prev.lastDate === today)
-    return { ...prev, alreadyToday: true, reset: false };
-  const dayMs = 86_400_000;
-  const diff = prev.lastDate
-    ? Math.round((Date.parse(today) - Date.parse(prev.lastDate)) / dayMs) : null;
-  const pc = Number.isFinite(prev.count) ? prev.count : 0;
-  const count = diff === 1 ? pc + 1 : 1;
-  return { count, lastDate: today, best: Math.max(Number.isFinite(prev.best) ? prev.best : 0, count),
-    alreadyToday: false, reset: diff !== null && diff > 1 && prev.count > 0 };
+    return { count: prevCount, lastDate: today, best: Math.max(prevBest, prevCount),
+      alreadyToday: true, reset: false };
+  const diff = prev.lastDate ? daysBetween(prev.lastDate, today) : null;
+  const count = Math.min(diff === 1 ? prevCount + 1 : 1, maxStreakOn(today));
+  return { count, lastDate: today, best: Math.max(prevBest, count),
+    alreadyToday: false, reset: diff !== null && diff > 1 && prevCount > 0 };
 }
 export const streakFlame = (n) => n >= 30 ? '🔥🔥🔥' : n >= 7 ? '🔥🔥' : '🔥';
 // Streak confirmation is shown only in #progress. The first progress post
@@ -42,7 +86,13 @@ export function streakNoticeText(kind, r, author) {
   return `Your streak has started for today ${author} — **Day ${r.count}** ${streakFlame(r.count)}\n\nCome back tomorrow — Day ${r.count + 1} is waiting for you.\n\n» Best streak: **${r.best} days**`;
 }
 export function effectiveStreak(s = {}, today) {
-  if (!s.lastDate || !Number.isFinite(s.count)) return 0;
-  const diff = Math.round((Date.parse(today) - Date.parse(s.lastDate)) / 86_400_000);
-  return diff === 0 || diff === 1 ? s.count : 0;
+  if (!s.lastDate || s.lastDate < STREAK_EPOCH || s.lastDate > today) return 0;
+  const diff = daysBetween(s.lastDate, today);
+  return diff === 0 || diff === 1
+    ? Math.min(sane(s.count), maxStreakOn(s.lastDate)) : 0;
+}
+export function effectiveBest(s = {}, today) {
+  if (!s.lastDate || s.lastDate < STREAK_EPOCH) return 0;
+  return Math.max(effectiveStreak(s, today),
+    Math.min(sane(s.best), maxStreakOn(today)));
 }

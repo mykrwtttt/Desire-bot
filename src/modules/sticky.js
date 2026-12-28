@@ -45,7 +45,7 @@ export default {
       // was only just created and cache is cold).
       for (const delay of [8_000, 30_000]) {
         setTimeout(async () => {
-          const guild = c.guilds.cache.get(ctx.config.guildId) || c.guilds.cache.first();
+          const guild = c.guilds.cache.get(ctx.config.guildId);
           if (!guild) return;
           await guild.channels.fetch().catch(() => {});
           for (const key of ['intro', 'progress', 'bump']) {
@@ -105,12 +105,18 @@ export default {
     const payload = this.payloadFor(channel); if (!payload) return;
     this.lastRefreshAt ??= {};
     const db = getDb();
-    // Server is source of truth: scan history first, saved id fallback.
-    const title = payload.embeds[0].data.title;
-    const hist = await channel.messages.fetch({ limit: 50 }).catch(() => null);
-    let oldId = hist?.find(m => m.author.id === client.user.id &&
-      [title, `🤍 ${title}`, `📸 ${title}`].includes(m.embeds[0]?.title))?.id
-      || db.sticky[channel.id];
+    // Fast path: once this boot has history-scanned the channel (dedupe),
+    // the tracked id is authoritative — no 50-message fetch per refresh.
+    this.scanned ??= {};
+    let oldId = db.sticky[channel.id];
+    if (!this.scanned[channel.id]) {
+      const title = payload.embeds[0].data.title;
+      const hist = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+      if (hist) this.scanned[channel.id] = true; // failed scan retries next refresh
+      oldId = hist?.find(m => m.author.id === client.user.id &&
+        [title, `🤍 ${title}`, `📸 ${title}`].includes(m.embeds[0]?.title))?.id
+        || oldId;
+    }
     // Edit in place when the sticky is already the bottom message
     // (boot/content refresh); only repost when it must move to bottom.
     if (oldId && channel.lastMessageId === oldId) {

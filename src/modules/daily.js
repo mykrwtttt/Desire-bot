@@ -14,11 +14,15 @@ export default {
     setInterval(tick, 60_000).unref?.();
   },
   async maybePost() {
+    if (this.posting) return; this.posting = true;
+    try { await this.postInner(); } finally { this.posting = false; }
+  },
+  async postInner() {
     const { client, config, channelOf, getDb, save, embed, SEP, isEnabled } = this.ctx;
     if (!isEnabled('daily') || !client.isReady()) return;
     const db = getDb();
     if (!shouldPostDaily(db.lastDailyPost, new Date(), config.dailyPostHourIST)) return;
-    const guild = client.guilds.cache.get(config.guildId) || client.guilds.cache.first();
+    const guild = client.guilds.cache.get(config.guildId);
     const ch = guild && channelOf(guild, 'daily');
     if (!ch?.isTextBased()) return;
     const { date } = istParts();
@@ -31,6 +35,9 @@ export default {
     const msg = await ch.send({ embeds: [embed('daily',
       `${SEP}\n**${quote}**\n\n🎯 **Today's small task**\n${task}\n\n` +
       `React when done. Reply in a thread with your goal.`)] }).catch(() => null);
-    if (msg) { db.lastDailyPost = date; save(); }
+    if (msg) {
+      db.lastDailyPost = date; save();
+      await msg.startThread({ name: `daily goal — ${date}` }).catch(() => {});
+    }
   },
 };

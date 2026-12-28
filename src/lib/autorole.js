@@ -5,7 +5,7 @@ export const AUTO_JOIN_ROLES = ['member', 'updates'];
 
 export async function grantAutoRoles(member, roleOf, keys = AUTO_JOIN_ROLES) {
   const added = [], errors = [];
-  if (!member || member.user?.bot) return { added, errors };
+  if (!member || member.user?.bot || member.pending) return { added, errors };
   for (const key of keys) {
     const role = roleOf(member.guild, key);
     if (!role) { errors.push(`${key}: role not found`); continue; }

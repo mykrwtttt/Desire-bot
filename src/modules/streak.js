@@ -1,4 +1,4 @@
-import { nextProgressStreak, streakFlame, effectiveStreak, streakNoticeKind, markStreakNotice, streakNoticeText } from '../lib/streak.js';
+import { nextProgressStreak, streakFlame, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, streakNoticeText } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
 import { isMeaningful, contentHash } from '../lib/anticheat.js';
 
@@ -9,16 +9,17 @@ export default {
   name: 'streak',
   commands: ['streak'],
   async onMessage(msg, ctx) {
-    const parentId = msg.channel.parentId || msg.channel.id;
-    const inProgress = parentId === ctx.channelId(msg.guild, 'progress');
+    const progressId = ctx.channelId(msg.guild, 'progress');
+    const inProgress = msg.channel.id === progressId || msg.channel.parentId === progressId;
     if (!inProgress) return true;
     if (msg.webhookId || msg.system) return true;
     const hasAtt = (msg.attachments?.size || 0) > 0;
     if (!isMeaningful(msg.content, { minWords: 1, hasAttachment: hasAtt, allowAttachment: true })) return true;
+    const today = istDateString(msg.createdAt);
+    if (today < STREAK_EPOCH) return true; // feature did not exist yet
     const rec = ctx.user(msg.author.id);
     // Copy-paste / delete-repost same content on a later day does not count.
     const hash = contentHash(msg.content) || [...(msg.attachments?.values()||[])].map(a=>a.name+a.size).join(',');
-    const today = istDateString(msg.createdAt);
     if (hash && rec.lastStreakHash === hash && rec.progressStreak?.lastDate !== today) return true;
     if (hash) rec.lastStreakHash = hash;
     const r = nextProgressStreak(rec, today);
@@ -41,18 +42,17 @@ export default {
       const sorted = Object.entries(db.users)
         .map(([uid, r]) => ({ uid, s: r.progressStreak || { count: 0, best: 0 } }))
         .map(x => ({ ...x, eff: effectiveStreak(x.s, istDateString()) })).filter(x => x.eff > 0).sort((a, b) => b.eff - a.eff || (b.s.best||0)-(a.s.best||0)).slice(0, 10);
-      const medals = ['🥇', '🥈', '🥉'];
       const lines = await Promise.all(sorted.map(async (x, i) => {
-        const u = await ctx.client.users.fetch(x.uid).catch(() => null);
-        return `${medals[i] || `**${i + 1}.**`} ${u ? u.username : `<@${x.uid}>`} — ${streakFlame(x.eff)} Day ${x.eff} · best ${x.s.best}`;
+        const u = ctx.client.users.cache.get(x.uid) || await ctx.client.users.fetch(x.uid).catch(() => null);
+        return `**${i + 1}.** ${u ? u.username : `<@${x.uid}>`} — ${streakFlame(x.eff)} Day ${x.eff} · best ${effectiveBest(x.s, istDateString())}`;
       }));
       return interaction.reply({ embeds: [ctx.embed('streak leaderboard',
         lines.join('\n') || 'No streaks yet. Post in #progress to start Day 1.')] });
     }
     const target = interaction.options.getUser?.('user') || interaction.user;
-    const raw = ctx.user(target.id).progressStreak || { count: 0, best: 0, lastDate: null };
+    const raw = db.users[target.id]?.progressStreak || { count: 0, best: 0, lastDate: null }; // read-only: no record for lookups
     const today = istDateString();
-    const s = { ...raw, count: effectiveStreak(raw, today) };
+    const s = { ...raw, count: effectiveStreak(raw, today), best: effectiveBest(raw, today) };
     return interaction.reply({ embeds: [ctx.embed(`${target.username} · streak`,
       s.count
         ? `**Day ${s.count}** ${s.lastDate === today ? '(done for today ✅)' : '(post in #progress today)'}\n\n» Best streak: **${s.best} days**\n\nPost in #progress every day and the streak keeps growing — there is no limit.`

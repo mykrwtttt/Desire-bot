@@ -19,17 +19,28 @@ export const embed = (title, description, opts = {}) => {
 // ctx = { client, config, db helpers, embed, SEP, roleOf, channelOf,
 //         channelId, log, logTo, isStaff, isOwner, isEnabled, saveSettings }
 export function makeContext(client, config, store, extra = {}) {
+  // Resolved-id caches: name scans are linear; ids are stable. Entries are
+  // validated against the live cache, so deletes/renames self-heal.
+  const roleIds = new Map(), channelIds = new Map();
   const roleOf = (guild, key) => {
     const r = config.roles[key];
-    if (!r) return null;
-    return (r.id && guild.roles.cache.get(r.id)) ||
+    if (!r || !guild) return null;
+    const ck = `${guild.id}:${key}`, hit = roleIds.get(ck);
+    if (hit && guild.roles.cache.has(hit)) return guild.roles.cache.get(hit);
+    const found = (r.id && guild.roles.cache.get(r.id)) ||
       (r.name && guild.roles.cache.find(x => x.name.toLowerCase() === r.name)) || null;
+    if (found) roleIds.set(ck, found.id); else roleIds.delete(ck);
+    return found;
   };
   const channelOf = (guild, key) => {
     const c = config.channels[key];
     if (!c || !guild) return null;
-    return (c.id && guild.channels.cache.get(c.id)) ||
+    const ck = `${guild.id}:${key}`, hit = channelIds.get(ck);
+    if (hit && guild.channels.cache.has(hit)) return guild.channels.cache.get(hit);
+    const found = (c.id && guild.channels.cache.get(c.id)) ||
       (c.name && guild.channels.cache.find(x => x.name.toLowerCase() === c.name)) || null;
+    if (found) channelIds.set(ck, found.id); else channelIds.delete(ck);
+    return found;
   };
   const channelId = (guild, key) => channelOf(guild, key)?.id || config.channels[key]?.id || '';
   // ctx.embed carries the bot logo automatically.

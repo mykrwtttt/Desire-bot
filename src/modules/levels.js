@@ -14,7 +14,7 @@ const REWARDS = LEVEL_REWARDS;
 // (lvl 5 / lvl 10, with their permissions), remove unearned. Failures
 // are logged to #bot-logs, never swallowed — a silent catch hid why
 // /xp add gave no role (e.g. bot role below the reward role).
-export async function syncRewardRoles(member, level, ctx) {
+export async function syncRewardRoles(member, level, ctx, { remove = true } = {}) {
   if (!member) return { added: [], removed: [], failed: [] };
   const roleByKey = {};
   const held = [];
@@ -29,7 +29,7 @@ export async function syncRewardRoles(member, level, ctx) {
     try { await member.roles.add(r, `level ${level} reward`); added.push(r.name); }
     catch (e) { failed.push(`add @${r.name}: ${e.message}`); }
   }
-  for (const key of plan.remove) {
+  for (const key of remove ? plan.remove : []) {
     const r = roleByKey[key]; if (!r) continue;
     try { await member.roles.remove(r, 'level below reward'); removed.push(r.name); }
     catch (e) { failed.push(`remove @${r.name}: ${e.message}`); }
@@ -76,22 +76,23 @@ export default {
   register(ctx) {
     ctx.client.once(Events.ClientReady, (c) => {
       setTimeout(async () => {
-        const guild = c.guilds.cache.get(ctx.config.guildId) || c.guilds.cache.first();
+        const guild = c.guilds.cache.get(ctx.config.guildId);
         if (guild && ctx.isEnabled('levels'))
           await seedFromRoles(guild, ctx).catch(e => console.error('level seed:', e.message));
-      }, 15_000);
+      }, 6_000); // seed before catch-up role sync (40s)
     });
   },
   async onMessage(msg, ctx) {
     const { config, user, save, embed, SEP, roleOf, channelOf, channelId } = ctx;
     const rec = user(msg.author.id), now = Date.now();
     if (msg.webhookId || msg.system || msg.content.startsWith('!')) return true;
-    const parentId = msg.channel.parentId || msg.channel.id;
-    const excluded = config.xpExcludeIds.includes(msg.channel.id) || config.xpExcludeIds.includes(parentId) ||
-      parentId === channelId(msg.guild, 'lvl') || parentId === channelId(msg.guild, 'cmds') ||
-      parentId === channelId(msg.guild, 'bump');
+    const inChan = (key) => { const id = channelId(msg.guild, key);
+      return msg.channel.id === id || msg.channel.parentId === id; };
+    const excluded = config.xpExcludeIds.includes(msg.channel.id) ||
+      config.xpExcludeIds.includes(msg.channel.parentId) ||
+      inChan('lvl') || inChan('cmds') || inChan('bump');
     if (excluded || !canGainXp(rec.lastXpAt, now, config.xpCooldownSec * 1000)) return true;
-    if (!isMeaningful(msg.content, { minWords: 2 })) return true;
+    if (!isMeaningful(msg.content, { minWords: 2, hasAttachment: (msg.attachments?.size||0)>0, allowAttachment: inChan('progress') })) return true;
     const hash = contentHash(msg.content);
     if (hash && hash === rec.lastXpHash) return true; // repeat-message farming
     if (!dailyCap(rec, 'xpDay', istDateString(), 40)) return true; // ~40 gains/day cap
@@ -119,7 +120,11 @@ export default {
   async onCommand(interaction, ctx) {
     const db = ctx.getDb();
     if (interaction.commandName === 'xp' || interaction.commandName === 'setlevel') {
-      if (!ctx.isStaff(interaction.member) && !interaction.member.permissions?.has?.('Administrator'))
+      const adminRole = ctx.roleOf(interaction.guild, 'admin');
+      const isAdmin = ctx.isOwner(interaction.member) ||
+        interaction.member.permissions?.has?.('Administrator') ||
+        (adminRole && interaction.member.roles.cache.has(adminRole.id));
+      if (!isAdmin)
         return interaction.reply({ ephemeral: true, embeds: [ctx.embed('admin only', 'Only admins can change XP or levels.')] });
       const target = interaction.options.getUser('user', true);
       const rec = ctx.user(target.id); const before = rec.xp || 0;
@@ -143,18 +148,17 @@ export default {
         { thumbnail: target.displayAvatarURL() })] });
     }
     if (interaction.commandName === 'leaderboard') {
-      const { sorted } = rankOf(db, interaction.user.id);
-      const medals = ['🥇', '🥈', '🥉'];
+      const { sorted, position } = rankOf(db, interaction.user.id);
       const lines = await Promise.all(sorted.slice(0, 10).map(async (x, i) => {
         const u = ctx.client.users.cache.get(x.uid) || await ctx.client.users.fetch(x.uid).catch(() => null);
-        return `${medals[i] || `**${i + 1}.**`} ${u ? u.username : `<@${x.uid}>`} — lvl ${levelFromXp(x.xp)} · ${x.xp} XP`;
+        return `**${i + 1}.** ${u ? u.username : `<@${x.uid}>`} — lvl ${levelFromXp(x.xp)} · ${x.xp} XP`;
       }));
       return interaction.reply({ embeds: [ctx.embed('leaderboard',
         (lines.join('\n') || 'No XP yet. Chat to start levelling up.') +
-        `\n\n${ctx.SEP}\n» your position: #${rankOf(db, interaction.user.id).position}`)] });
+        `\n\n${ctx.SEP}\n» your position: #${position}`)] });
     }
     const target = interaction.options.getUser('user') || interaction.user;
-    const p = levelProgress(ctx.user(target.id).xp);
+    const p = levelProgress(db.users[target.id]?.xp || 0); // read-only lookup
     const { position, total } = rankOf(db, target.id);
     const span = p.intoLevel + p.neededForNext;
     return interaction.reply({ embeds: [ctx.embed(`${target.username} · level ${p.level}`,

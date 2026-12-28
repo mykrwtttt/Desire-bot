@@ -14,7 +14,7 @@ export default {
     if (interaction.commandName === 'daily') {
       const { quote, task } = dailyForDate(istDateString());
       return interaction.reply({ embeds: [embed('daily',
-        `**${quote}**\n\n🎯 **Today's task** — ${task}\n\n${SEP}\n\nStreak comes from real activity: post in #progress, #help, #resources or #partner.`)] });
+        `**${quote}**\n\n🎯 **Today's task** — ${task}\n\n${SEP}\n\nStreak comes from #progress: post your progress there every day.`)] });
     }
     if (interaction.commandName === 'partner') {
       const sub = interaction.options.getSubcommand();
