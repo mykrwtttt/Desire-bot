@@ -192,7 +192,7 @@ test('track thumbnail kept',()=>{
   assert.equal(t[0].thumbnail,'https://i1.sndcdn.com/x.jpg');
 });
 
-import {nextProgressStreak} from '../src/lib/streak.js';
+import {nextProgressStreak,streakNoticeKind,markStreakNotice,streakNoticeText} from '../src/lib/streak.js';
 test('progress streak unlimited',()=>{
   let rec={};
   let r=nextProgressStreak(rec,'2026-12-28'); assert.equal(r.count,1);
@@ -204,6 +204,22 @@ test('progress streak unlimited',()=>{
   }
   assert.equal(r.count,6); assert.equal(r.best,6); // Day 6, no cap at 3
   r=nextProgressStreak(rec,'2027-01-05'); assert.equal(r.count,1); assert.equal(r.reset,true); assert.equal(r.best,6);
+});
+test('streak notice only in progress, started then already-counted once',()=>{
+  const rec={};
+  // No streak message in help/partner/resources (inProgress=false).
+  assert.equal(streakNoticeKind(rec,'2026-12-28',false),null);
+  // First progress post of the day confirms the streak.
+  assert.equal(streakNoticeKind(rec,'2026-12-28',true),'started');
+  markStreakNotice(rec,'2026-12-28','started');
+  // One repeat the same day gets already-counted, then silence (no spam).
+  assert.equal(streakNoticeKind(rec,'2026-12-28',true),'already');
+  markStreakNotice(rec,'2026-12-28','already');
+  assert.equal(streakNoticeKind(rec,'2026-12-28',true),null);
+  // Next day starts fresh.
+  assert.equal(streakNoticeKind(rec,'2026-12-29',true),'started');
+  assert.match(streakNoticeText('started',{count:1,best:1,reset:false},'@da'),/streak has started.*Day 1/);
+  assert.match(streakNoticeText('already',{count:1,best:1},'@da'),/Already counted for today[\s\S]*Day 2/);
 });
 
 import {COMMANDS} from '../src/lib/commands.js';
