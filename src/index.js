@@ -77,6 +77,13 @@ client.on(Events.InteractionCreate, async (interaction) => {
       for (const m of modules) if (ctx.isEnabled(m.name) && await m.onButton?.(interaction, ctx)) return;
       return;
     }
+    if (interaction.isAutocomplete()) {
+      const mod = byCommand.get(interaction.commandName);
+      if (mod?.onAutocomplete && ctx.isEnabled(mod.name))
+        await mod.onAutocomplete(interaction, ctx).catch(() => {});
+      else await interaction.respond([]).catch(() => {});
+      return;
+    }
     if (!interaction.isChatInputCommand()) return;
     // Commands only in #cmds (tickets exempt, owner exempt).
     const cmdsId = ctx.channelId(interaction.guild, 'cmds');
