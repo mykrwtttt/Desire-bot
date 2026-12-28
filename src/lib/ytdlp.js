@@ -38,14 +38,26 @@ export const isImpersonateError = (e) =>
 export function ytArgs(client, opts = {}) {
   const args = ['--js-runtimes', 'node'];
   if (opts.pluginDir) args.push('--plugin-dirs', opts.pluginDir);
-  if (client) args.push('--extractor-args', `youtube:player_client=${client}${['web','mweb'].includes(client) ? ';player_skip=webpage,configs' : ''}`);
+  if (client) {
+    // No player_skip on web/mweb: skipping webpage/configs also skips
+    // the innertube player request a PO token attaches to, so the
+    // provider was never asked (self-test: obtained NO, cli fine).
+    // fetch_pot=always is the actual fix: yt-dlp's default auto only
+    // fetches when the client's policy requires it, and web/mweb
+    // declare player PO tokens not-required — so the player request
+    // went out tokenless and got bot-checked on datacenter IPs.
+    // formats=missing_pot keeps token-gated formats in the list
+    // instead of yt-dlp silently dropping them.
+    const pot = opts.potUrl && ['web', 'mweb'].includes(client)
+      ? ';fetch_pot=always;formats=missing_pot' : '';
+    args.push('--extractor-args', `youtube:player_client=${client}${pot}`);
+  }
+  // HTTP server mode only. The Rust plugin also registers a CLI
+  // provider; passing cli_path too made both providers compete and
+  // the CLI one shadowed HTTP in verbose logs. Server mode is the
+  // recommended path and the binary already runs as the server.
   if (opts.potUrl)
     args.push('--extractor-args', `youtubepot-bgutilhttp:base_url=${opts.potUrl}${opts.disableInnertube ? ';disable_innertube=1' : ''}`);
-  // Rust plugin also registers a CLI provider; without an explicit
-  // absolute cli_path it errors "bgutil:cli No CLI path / executable
-  // bgutil-pot doesn't exist" (bin/ is not on PATH).
-  if (opts.potCliPath)
-    args.push('--extractor-args', `youtubepot-bgutilcli:cli_path=${opts.potCliPath}`);
   if (opts.impersonate) args.push('--impersonate', 'chrome');
   return args;
 }

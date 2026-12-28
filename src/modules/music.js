@@ -9,7 +9,7 @@ import {
 import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, ytdlpTarget, tracksFromInfo } from '../lib/musicQuery.js';
 import { YT_CLIENTS, YT_FORMATS, SELF_TEST_URL, attemptPlan, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText } from '../lib/ytdlp.js';
-import { startPotProvider, potUrl, potCliPath, potEnv, pluginDir, canImpersonate, STANDALONE } from '../lib/potProvider.js';
+import { startPotProvider, potUrl, potEnv, pluginDir, canImpersonate, STANDALONE } from '../lib/potProvider.js';
 import { progressBar } from '../lib/ui.js';
 
 // Real music, kept light for HostMyBot free (256MB RAM / 50% CPU):
@@ -32,7 +32,7 @@ import { progressBar } from '../lib/ui.js';
 let impersonateOff = false;
 function ytArgs(client) {
   return buildYtArgs(client, {
-    potUrl: potUrl(), potCliPath: potCliPath(), pluginDir: pluginDir(),
+    potUrl: potUrl(), pluginDir: pluginDir(),
     impersonate: canImpersonate() && !impersonateOff,
   });
 }
@@ -235,7 +235,10 @@ async function ensureConnection(interaction, ctx) {
 // instead of on the first /play.
 function verboseProbe(ctx) {
   return new Promise(resolve => {
-    const proc = spawn(ytdlpBin(ctx.config), ['-v', '--skip-download', '--no-playlist', ...ytArgs('mweb'), SELF_TEST_URL], { env: potEnv() });
+    // web client, no player_skip, format selected: this forces both
+    // the player request and GVS format handling, so a PO token is
+    // actually requested (fetch_pot=always) instead of skipped.
+    const proc = spawn(ytdlpBin(ctx.config), ['-v', '--skip-download', '--no-playlist', '-f', 'bestaudio/best', ...ytArgs('web'), SELF_TEST_URL], { env: potEnv() });
     let err=''; const t=setTimeout(()=>{proc.kill('SIGKILL');resolve(err);},45_000);
     proc.stderr.on('data',d=>{err=(err+d).slice(-8000);});
     proc.stdout.on('data',d=>{err=(err+d).slice(-8000);});
@@ -245,9 +248,10 @@ function verboseProbe(ctx) {
 }
 async function selfTest(ctx, log) {
   const verbose = await verboseProbe(ctx);
-  const potLines = verbose.split('\n').filter(l=>/PO Token Providers|bgutil|pot token|visitor/i.test(l)).slice(0,6);
-  const potObtained = /po token.*(obtained|fetched|generated|success)|obtained.*po token|bgutil.*token/i.test(verbose) && !/no cli path|doesn't exist|does not exist/i.test(verbose);
-  log('music PO-token check', `» PO token obtained: ${potObtained ? 'YES' : 'NO'} · cli_path: ${potCliPath() || 'MISSING bin/bgutil-pot'}\n` + (potLines.length ? '» '+potLines.join('\n» ').slice(0,900) : '» No bgutil PO-token provider line in yt-dlp verbose output — plugin NOT loaded.'));
+  const potLines = verbose.split('\n').filter(l=>/PO Token Providers|bgutil|pot token|generating a|fetching.*token|visitor/i.test(l)).slice(0,10);
+  const potObtained = /(generating|fetching|fetched|obtained|generated).*po token|po token.*(obtained|fetched|generated|success)/i.test(verbose)
+    && !/unavailable|failed to (fetch|generate|obtain)|no po token/i.test(verbose);
+  log('music PO-token check', `» PO token obtained: ${potObtained ? 'YES' : 'NO'} · provider: ${potUrl() || 'NOT READY'} (http only)\n` + (potLines.length ? '» '+potLines.join('\n» ').slice(0,1400) : '» No bgutil PO-token provider line in yt-dlp verbose output — plugin NOT loaded.'));
   for (const client of YT_CLIENTS) {
     try {
       const tracks = await resolveOnce(ctx.config,
