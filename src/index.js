@@ -75,7 +75,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     // /setup exempt taaki galat set ho to fix kar sake).
     const cmdsId = ctx.channelId(interaction.guild, 'cmds');
     // Moderation/utility act on the current channel, so they run anywhere.
-    const anywhere = ['setup', 'help', 'commands', 'stats', 'load', 'ping', 'rank', 'leaderboard', 'level',
+    const anywhere = ['setup', 'help', 'commands', 'stats', 'load', 'ping', 'rank', 'leaderboard', 'level', 'streak', 'ticket', 'report',
       'purge', 'ban', 'kick', 'timeout', 'untimeout', 'warn', 'slowmode', 'lock', 'unlock'];
     if (cmdsId && interaction.channel.id !== cmdsId &&
         !anywhere.includes(interaction.commandName) &&
@@ -87,6 +87,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
     await mod.onCommand(interaction, ctx);
   } catch (e) {
     console.error('interaction error:', e);
+    if (interaction.guild) ctx.log(interaction.guild, '🤖 command error',
+      `» /${interaction.commandName || 'button'} by ${interaction.user?.tag}\n» ${e.message}`, 'bot').catch(() => {});
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred)
       await interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 Desire', 'Kuch gadbad hui, phir try karo.')] }).catch(() => {});
     else if (interaction.deferred)
