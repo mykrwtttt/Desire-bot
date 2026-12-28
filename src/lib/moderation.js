@@ -53,6 +53,7 @@ export const HELP_GROUPS = [
   ['Desire', [
     '/daily — today\'s quote + task',
     '/rank [user] — level, XP, rank card',
+    '/profile [user] — level, streak, supporter, helper roles, bumps',
     '/leaderboard — top members by XP',
     '/partner looking|found — looking-for-partner role on/off (found also closes your partner posts)',
     '/supporter — supporter progress',
@@ -83,6 +84,8 @@ export const HELP_GROUPS = [
     '/setlevel <user> <level> — admin only',
     '/welcome-test [user] · /leave-test [user] — admin only, simulate join/leave message',
     '/partner-test · /support-test — staff only, force the partner/help prompt now (mode:test previews); timers reset from the forced prompt',
+    '/warnings show|clear <user> — staff only, warning history',
+    '/announce <message> [channel] [ping:none|updates] — staff only, announcement embed (default #news)',
     '/slowmode <seconds> · /lock · /unlock',
     'prefix: !purge 100, !purge bots 100, !ban @user reason, !kick, !timeout @user 1h, !warn, !slowmode 5, !lock, !unlock',
   ]],

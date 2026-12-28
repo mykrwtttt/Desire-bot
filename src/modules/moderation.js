@@ -4,6 +4,8 @@ import {
   PREFIX, parseDuration, MAX_TIMEOUT_MS, formatUptime,
   purgeBatches, PURGE_MAX, PURGE_OLD_INDIVIDUAL_CAP, helpText, helpFields,
 } from '../lib/moderation.js';
+import { addWarning, warningsToShow, clearWarnings } from '../lib/warnings.js';
+import { announceTargetError } from '../lib/announce.js';
 
 // Moderation + utility, slash AND prefix (!). Hardcoded Desire behaviour:
 // mod/admin role OR the matching Discord permission; guild owner bypasses.
@@ -13,6 +15,7 @@ const NEED = {
   purge: P.ManageMessages, ban: P.BanMembers, kick: P.KickMembers,
   timeout: P.ModerateMembers, untimeout: P.ModerateMembers, warn: P.ModerateMembers,
   slowmode: P.ManageChannels, lock: P.ManageChannels, unlock: P.ManageChannels,
+  warnings: P.ManageMessages, announce: P.ManageMessages,
 };
 const MOD_COMMANDS = Object.keys(NEED);
 
@@ -94,6 +97,57 @@ export default {
     if (!allowed(ctx, member, cmd))
       return err('This command is for mods/admins only.');
 
+    if (cmd === 'warnings') {
+      const targetUser = a.targetUser;
+      if (!targetUser) return err('user not found');
+      const db = ctx.getDb();
+      if (a.subcommand === 'clear') {
+        const cleared = clearWarnings(db, targetUser.id);
+        ctx.save();
+        await log('warnings cleared',
+          `${targetUser.tag} (${targetUser.id}) · ${cleared} warning(s) cleared · by ${member.user.tag}`);
+        return ok('warnings cleared', cleared
+          ? `Cleared **${cleared}** warning(s) for **${targetUser.tag}**.`
+          : `**${targetUser.tag}** had no warnings to clear.`);
+      }
+      const { total, shown, hidden } = warningsToShow(db, targetUser.id);
+      if (!total)
+        return ok('warnings', `**${targetUser.tag}** has no warnings. Clean record.`);
+      const lines = shown.map((w, i) =>
+        `**${hidden + i + 1}.** ${String(w.reason || 'no reason given').slice(0, 300)}\n» by <@${w.by}>`);
+      return ok(`warnings · ${targetUser.username}`,
+        `Total warnings: **${total}**\n\n${ctx.SEP}\n\n${lines.join('\n\n')}` +
+        (hidden ? `\n\n» ${hidden} older warning(s) not shown.` : ''));
+    }
+    if (cmd === 'announce') {
+      const target = a.announceChannel || ctx.channelOf(guild, 'news');
+      const ping = a.ping || 'none';
+      const updatesRole = ping === 'updates' ? ctx.roleOf(guild, 'updates') : null;
+      const me = guild.members.me;
+      const perms = target?.permissionsFor?.(me);
+      const problem = announceTargetError({
+        guildId: guild.id,
+        targetGuildId: target?.guildId || target?.guild?.id,
+        isText: !!target?.isTextBased?.(),
+        canSend: !!perms?.has?.(P.SendMessages),
+        canEmbed: !!perms?.has?.(P.EmbedLinks),
+        ping,
+        hasUpdatesRole: !!updatesRole,
+      });
+      if (problem) return err(problem);
+      const message = String(a.message || '').trim();
+      if (!message) return err('Give the announcement message first.');
+      const sent = await target.send({
+        content: ping === 'updates' ? `<@&${updatesRole.id}>` : undefined,
+        embeds: [ctx.embed('announcement', message)],
+        allowedMentions: ping === 'updates' ? { roles: [updatesRole.id] } : { parse: [] },
+      }).catch(() => null);
+      if (!sent) return err('I could not post there. Check my permissions in that channel.');
+      await log('announcement',
+        `${member.user.tag} announced in #${target.name} · ping: ${ping}\n» ${message.slice(0, 300)}`);
+      return ok('announcement posted',
+        `Posted in <#${target.id}>${ping === 'updates' ? ' with an @updates ping' : ''}.\n\n[Jump to announcement](${sent.url})`);
+    }
     if (cmd === 'purge') {
       const amount = Math.min(PURGE_MAX, Math.max(1, a.amount || 0));
       const filter = a.userId ? { userId: a.userId } : a.bots ? { bots: true } : null;
@@ -156,11 +210,9 @@ export default {
       return ok('timeout removed', `Timeout removed for **${target.user.tag}**.`);
     }
     if (cmd === 'warn') {
-      const db = ctx.getDb();
-      db.warnings ??= {};
-      (db.warnings[target.id] ??= []).push({ by: member.id, reason, at: Date.now() });
+      const count = addWarning(ctx.getDb(), target.id,
+        { by: member.id, reason, at: Date.now() });
       ctx.save();
-      const count = db.warnings[target.id].length;
       await target.send({ embeds: [ctx.embed('Desire warning', `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nPlease follow the rules. We are all here to get better.`)] }).catch(() => {});
       await log('warn', `${target.user.tag} · warning #${count} · by ${member.user.tag} · ${reason}`);
       return ok('warning', `**${target.user.tag}** warned · total **${count}**\n\n» Reason: ${reason}`);
@@ -173,12 +225,15 @@ export default {
     const targetUser = o.getUser?.('user');
     const a = {
       amount: o.getInteger?.('amount'), bots: o.getBoolean?.('bots'),
-      userId: targetUser?.id,
+      userId: targetUser?.id, targetUser,
       targetMember: targetUser ? await interaction.guild.members.fetch(targetUser.id).catch(() => null) : null,
       reason: o.getString?.('reason'), duration: o.getString?.('duration'),
       deleteDays: o.getInteger?.('delete-days'), seconds: o.getInteger?.('seconds'),
+      subcommand: o.getSubcommand?.(false) || null,
+      message: o.getString?.('message'), ping: o.getString?.('ping'),
+      announceChannel: o.getChannel?.('channel') || null,
     };
-    const ephemeral = ['help', 'stats'].includes(cmd);
+    const ephemeral = ['help', 'stats', 'warnings', 'announce'].includes(cmd);
     await interaction.deferReply({ ephemeral }).catch(() => {});
     const reply = async (content, opts = {}) => {
       const payload = typeof content === 'string' ? { content } : content;

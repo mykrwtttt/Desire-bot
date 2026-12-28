@@ -43,8 +43,8 @@ test('commands defined',()=>{
   assert.deepEqual(COMMANDS.map(c=>c.name),
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
-     'rank','leaderboard','xp','setlevel','daily','partner','report','streak','supporter',
-     'nowplaying','loop','shuffle','translate','Translate to English','welcome-test','leave-test','partner-test','support-test']);
+     'rank','profile','leaderboard','xp','setlevel','daily','partner','report','streak','supporter',
+     'nowplaying','loop','shuffle','translate','Translate to English','welcome-test','leave-test','partner-test','support-test','warnings','announce']);
 });
 test('music queue',()=>{
   const q=new GuildQueue(3), t=n=>({title:n,url:'https://youtu.be/'+n});
@@ -682,4 +682,141 @@ test('staff force/test forum prompts',()=>{
   assert.match(c,/'partner-test':'8192', 'support-test':'8192'/);
   const idx=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
   assert.match(idx,/'partner-test', 'support-test'/);
+});
+
+import {profileData} from '../src/lib/profile.js';
+import profileModule from '../src/modules/profile.js';
+import {addWarning,warningsToShow,clearWarnings,WARNING_CAP} from '../src/lib/warnings.js';
+import {announceTargetError,ANNOUNCE_PINGS} from '../src/lib/announce.js';
+import moderationModule from '../src/modules/moderation.js';
+test('profile, warnings, announce commands',async()=>{
+  // Definitions: valid, staff-gated where needed, no @everyone ping choice.
+  assert.deepEqual(validateCommands(COMMANDS),[]);
+  const warnings=COMMANDS.find(c=>c.name==='warnings');
+  assert.deepEqual(warnings.options.map(o=>o.name),['show','clear']);
+  assert.equal(warnings.default_member_permissions,'8192');
+  const announce=COMMANDS.find(c=>c.name==='announce');
+  assert.equal(announce.default_member_permissions,'8192');
+  assert.deepEqual(announce.options.find(o=>o.name==='ping').choices.map(c=>c.value),['none','updates']);
+  assert.deepEqual(ANNOUNCE_PINGS,['none','updates']);
+  assert.ok(COMMANDS.find(c=>c.name==='profile'));
+  assert.ok(COMMANDS.find(c=>c.name==='partner-test')&&COMMANDS.find(c=>c.name==='support-test'));
+
+  // Profile aggregation: rank/streak/supporter/helpers/looking/bumps.
+  const db={users:{
+    u1:{xp:300,helpMessages:50,learnPosts:3,bumps:5,supporterGranted:true,
+      progressStreak:{count:2,lastDate:'2027-01-10',best:4}},
+    u2:{xp:100},u3:{xp:300}}};
+  const d=profileData(db,'u1',{today:'2027-01-10',
+    held:{supporter:true,lookingPartner:true,helpers:['help-helper','partner-helper']}});
+  assert.equal(d.level,2); assert.equal(d.rank,1); assert.equal(d.total,3);
+  assert.equal(d.streak,2); assert.equal(d.bestStreak,4);
+  assert.equal(d.supporter.isSupporter,true); assert.equal(d.bumps,5);
+  assert.deepEqual(d.helpers,['help helper','partner helper']);
+  assert.equal(d.lookingForPartner,true);
+  const none=profileData(db,'ghost',{today:'2026-12-29'});
+  assert.equal(none.hasData,false); assert.equal(none.level,0);
+  assert.equal(none.streak,0); assert.equal(none.supporter.isSupporter,false);
+  assert.equal(db.users.ghost,undefined); // lookup creates nothing
+
+  // Profile module: self default, bot target handled cleanly.
+  const pctx={getDb:()=>db,config:{supporterHelpTarget:50,supporterLearnTarget:3},
+    embed:(title,description,opts={})=>({title,description,...opts}),SEP:'---',
+    roleOf:(g,k)=>({id:'r-'+k})};
+  const member={displayName:'Da',roles:{cache:{has:id=>['r-supporter','r-help-helper'].includes(id)}}};
+  let payload=null;
+  await profileModule.onCommand({
+    user:{id:'u1',username:'da',displayAvatarURL:()=>'ava'},
+    guild:{members:{cache:new Map([['u1',member]]),fetch:async()=>member}},
+    options:{getUser:()=>null},reply:async p=>{payload=p;}},pctx);
+  assert.match(payload.embeds[0].title,/Da · profile/);
+  assert.match(payload.embeds[0].description,/Level 2/);
+  assert.match(payload.embeds[0].description,/Bumps:\*\* 5/);
+  assert.equal(payload.embeds[0].thumbnail,'ava');
+  await profileModule.onCommand({
+    user:{id:'u1',username:'da'},
+    guild:{members:{cache:new Map(),fetch:async()=>null}},
+    options:{getUser:()=>({id:'b1',username:'botty',bot:true,displayAvatarURL:()=>'b'})},
+    reply:async p=>{payload=p;}},pctx);
+  assert.equal(payload.ephemeral,true);
+  assert.match(payload.embeds[0].description,/Bots do not have/);
+
+  // Warnings persist bounded, show newest slice, clear removes.
+  const wdb={warnings:{}};
+  for(let i=0;i<WARNING_CAP+5;i++) addWarning(wdb,'u1',{by:'mod1',reason:'r'+i,at:i});
+  assert.equal(wdb.warnings.u1.length,WARNING_CAP);
+  assert.equal(wdb.warnings.u1[0].reason,'r5'); // oldest dropped
+  const shown=warningsToShow(wdb,'u1',3);
+  assert.equal(shown.total,WARNING_CAP); assert.equal(shown.hidden,WARNING_CAP-3);
+  assert.equal(shown.shown.at(-1).reason,'r'+(WARNING_CAP+4));
+  assert.equal(clearWarnings(wdb,'u1'),WARNING_CAP);
+  assert.deepEqual(warningsToShow(wdb,'u1'),{total:0,shown:[],hidden:0});
+
+  // Announce validation.
+  const okArgs={guildId:'g1',targetGuildId:'g1',isText:true,canSend:true,canEmbed:true,ping:'none',hasUpdatesRole:false};
+  assert.equal(announceTargetError(okArgs),null);
+  assert.match(announceTargetError({...okArgs,targetGuildId:'g2'}),/not in this server/);
+  assert.match(announceTargetError({...okArgs,isText:false}),/text channel/);
+  assert.match(announceTargetError({...okArgs,canSend:false}),/cannot post/);
+  assert.match(announceTargetError({...okArgs,ping:'everyone'}),/none or updates/);
+  assert.match(announceTargetError({...okArgs,ping:'updates'}),/updates role/);
+  assert.equal(announceTargetError({...okArgs,ping:'updates',hasUpdatesRole:true}),null);
+
+  // Moderation handler: staff gate, warnings show/clear, announce post.
+  const logs=[]; let saved=0;
+  const mdb={warnings:{u9:[{by:'mod1',reason:'spam links',at:1}]}};
+  const news={id:'news1',name:'news',guildId:'g1',isTextBased:()=>true,
+    permissionsFor:()=>({has:()=>true}),
+    send:async p=>{news.sent=p; return {url:'https://discord.com/channels/g1/news1/1'};}};
+  const mctx={embed:(title,description,opts={})=>({title,description,...opts}),SEP:'---',
+    getDb:()=>mdb,save:()=>{saved++;},isOwner:()=>false,
+    isStaff:m=>!!m?.staff,channelOf:(g,k)=>k==='news'?news:null,
+    roleOf:(g,k)=>k==='updates'?{id:'upd1'}:null,
+    log:async(g,title,desc,kind)=>logs.push({title,desc,kind})};
+  const staff={id:'mod1',staff:true,user:{tag:'mod#1'},permissions:{has:()=>true},
+    roles:{cache:new Map(),highest:{position:5}}};
+  const guild={id:'g1',members:{me:{id:'bot'},fetch:async()=>null}};
+  const mkInteraction=(commandName,opts,member=staff)=>{
+    const calls={defer:[],edit:[]};
+    return {calls,commandName,guild,member,channel:news,
+      options:{getUser:()=>opts.user||null,getInteger:()=>null,getBoolean:()=>null,
+        getString:k=>opts[k]??null,getChannel:()=>opts.channel||null,
+        getSubcommand:()=>opts.subcommand||null},
+      deferReply:async p=>calls.defer.push(p),
+      editReply:async p=>{calls.edit.push(p); return {delete:async()=>{}};}};
+  };
+  const targetUser={id:'u9',tag:'bad#9',username:'bad'};
+  let ix=mkInteraction('warnings',{user:targetUser,subcommand:'show'});
+  await moderationModule.onCommand(ix,mctx);
+  assert.deepEqual(ix.calls.defer,[{ephemeral:true}]);
+  assert.match(ix.calls.edit[0].embeds[0].description,/spam links/);
+  assert.match(ix.calls.edit[0].embeds[0].description,/<@mod1>/);
+  ix=mkInteraction('warnings',{user:targetUser,subcommand:'clear'});
+  await moderationModule.onCommand(ix,mctx);
+  assert.equal(mdb.warnings.u9,undefined); assert.ok(saved>0);
+  assert.ok(logs.some(l=>l.title==='warnings cleared'&&l.kind==='mod'));
+  // Non-staff denied, nothing cleared/posted.
+  mdb.warnings.u9=[{by:'mod1',reason:'again',at:2}];
+  const plain={id:'u2',staff:false,user:{tag:'u#2'},permissions:{has:()=>false},
+    roles:{cache:new Map(),highest:{position:1}}};
+  ix=mkInteraction('warnings',{user:targetUser,subcommand:'clear'},plain);
+  await moderationModule.onCommand(ix,mctx);
+  assert.match(ix.calls.edit[0].embeds[0].description,/mods\/admins only/);
+  assert.equal(mdb.warnings.u9.length,1);
+  // Announce defaults to #news, updates ping mentions role once outside embed.
+  ix=mkInteraction('announce',{message:'Hello [site](https://example.com)',ping:'updates'});
+  await moderationModule.onCommand(ix,mctx);
+  assert.equal(news.sent.content,'<@&upd1>');
+  assert.deepEqual(news.sent.allowedMentions,{roles:['upd1']});
+  assert.match(news.sent.embeds[0].description,/\[site\]\(https:\/\/example\.com\)/);
+  assert.match(ix.calls.edit[0].embeds[0].description,/Jump to announcement/);
+  assert.ok(logs.some(l=>l.title==='announcement'&&l.kind==='mod'));
+  // Announce to another guild rejected, no post.
+  news.sent=null;
+  ix=mkInteraction('announce',{message:'hi',ping:'none',
+    channel:{id:'x',name:'x',guildId:'other',isTextBased:()=>true,
+      permissionsFor:()=>({has:()=>true}),send:async()=>{throw new Error('must not post');}}});
+  await moderationModule.onCommand(ix,mctx);
+  assert.match(ix.calls.edit[0].embeds[0].description,/not in this server/);
+  assert.equal(news.sent,null);
 });
