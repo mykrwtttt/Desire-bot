@@ -1,5 +1,6 @@
-import { Events } from 'discord.js';
+import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { findOwnEmbed } from '../lib/stateless.js';
+import { RULES_BANNER_B64 } from '../lib/rulesBanner.js';
 
 // Rules embed: the bot itself posts + pins it in #rules on boot if missing.
 // Idempotent: tracked message id in data, else history/pin scan for own
@@ -34,9 +35,19 @@ async function ensureRules(guild, ctx) {
   const ch = ctx.channelOf(guild, 'rules');
   if (!ch?.isTextBased()) return;
   const db = ctx.getDb(); db.rules ??= {};
-  // No author line (server name), no banner image. Same tracked
-  // message is edited in place on every boot — never delete + repost.
-  const payload = { embeds: [ctx.embed(RULES_TITLE, rulesText(ctx.SEP), { author: false })] };
+  // No author line (server name). Banner image at BOTTOM of embed,
+  // server map / guide link buttons below. Same tracked message is
+  // edited in place on every boot — never delete + repost, so text,
+  // banner and buttons stay changeable without reposting.
+  const chUrl = (key) => `https://discord.com/channels/${guild.id}/${ctx.channelId(guild, key)}`;
+  const payload = {
+    embeds: [ctx.embed(RULES_TITLE, rulesText(ctx.SEP),
+      { author: false, image: 'attachment://rules-banner.jpg' })],
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setLabel('server map').setStyle(ButtonStyle.Link).setURL(chUrl('news')),
+      new ButtonBuilder().setLabel('guide').setStyle(ButtonStyle.Link).setURL(chUrl('intro')))],
+    files: [{ attachment: Buffer.from(RULES_BANNER_B64, 'base64'), name: 'rules-banner.jpg' }],
+  };
   // Server is source of truth (stateless boot): scan pins + history
   // first; saved id is only a fallback cache.
   const pins = await ch.messages.fetchPins().catch(() => null);
@@ -48,7 +59,8 @@ async function ensureRules(guild, ctx) {
   if (!msg && db.rules[guild.id])
     msg = await ch.messages.fetch(db.rules[guild.id]).catch(() => null);
   if (msg) {
-    await msg.edit(payload).catch(() => {});
+    // Edit in place; if re-attaching the banner fails, edit text/buttons only.
+    await msg.edit(payload).catch(() => msg.edit({ embeds: payload.embeds, components: payload.components }).catch(() => {}));
     if (!msg.pinned) await msg.pin().catch(() => {});
   } else {
     msg = await ch.send(payload).catch(() => null);
