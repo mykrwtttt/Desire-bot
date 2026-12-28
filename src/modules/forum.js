@@ -63,8 +63,12 @@ async function sweep(ctx) {
         if (db.forums[thread.id]) { delete db.forums[thread.id]; ctx.save(); }
         continue;
       }
-      // Stateless rebuild: unknown thread -> derive, ask.
-      if (!db.forums[thread.id]) { await ask(thread, ctx, f); continue; }
+      // Stateless rebuild: unknown thread -> wait until it is 2 days old.
+      if (!db.forums[thread.id]) {
+        db.forums[thread.id] = { owner: thread.ownerId, parent: thread.parentId, forum: f,
+          stage: 'new', askedAt: thread.createdTimestamp || Date.now() };
+        ctx.save();
+      }
       const st = { forum: f, ...db.forums[thread.id] };
       const act = dueAction(st, Date.now());
       if (act === 'close') await closeThread(thread, ctx, 'No reply for 7 days, closing this post.');
@@ -100,8 +104,13 @@ export default {
   },
   async onThreadCreate(thread, ctx) {
     const forum = forumOf(ctx, thread.guild, thread.parentId);
-    if (forum && LIFECYCLE_FORUMS.includes(forum) && thread.ownerId)
-      setTimeout(() => ask(thread, ctx, forum).catch(() => {}), 60_000);
+    if (forum && LIFECYCLE_FORUMS.includes(forum) && thread.ownerId) {
+      // First prompt after 2 days (sweep sends it), never immediately.
+      const db = ctx.getDb(); db.forums ??= {};
+      db.forums[thread.id] = { owner: thread.ownerId, parent: thread.parentId, forum,
+        stage: 'new', askedAt: thread.createdTimestamp || Date.now() };
+      ctx.save();
+    }
   },
   async onMessage(msg, ctx) {
     const forum = forumOf(ctx, msg.guild, msg.channel.parentId);
