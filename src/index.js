@@ -84,11 +84,12 @@ client.on(Events.InteractionCreate, async (interaction) => {
       else await interaction.respond([]).catch(() => {});
       return;
     }
-    if (!interaction.isChatInputCommand()) return;
+    if (!interaction.isChatInputCommand() && !interaction.isMessageContextMenuCommand()) return;
     // Commands only in #cmds (tickets exempt, owner exempt).
     const cmdsId = ctx.channelId(interaction.guild, 'cmds');
     // Moderation/utility act on the current channel, so they run anywhere.
     const anywhere = ['help', 'stats', 'ping', 'rank', 'leaderboard', 'streak', 'report',
+      'translate', 'Translate to English', // on-demand, ephemeral: useful in #chat itself
       'purge', 'ban', 'kick', 'timeout', 'untimeout', 'warn', 'slowmode', 'lock', 'unlock'];
     if (cmdsId && interaction.channel.id !== cmdsId &&
         !anywhere.includes(interaction.commandName) &&
