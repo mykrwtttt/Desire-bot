@@ -42,7 +42,7 @@ export default {
         for (const member of guild.members.cache.values()) {
           if (member.user.bot) continue;
           const rec = ctx.user(member.id);
-          await maybeGrant(member, rec, supporterProgress(rec, targetOf(ctx)), ctx)
+          await maybeGrant(member, rec, supporterProgress(rec, targetOf(ctx)), ctx, false)
             .catch(() => {});
         }
       }, 18_000);
