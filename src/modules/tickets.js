@@ -2,12 +2,33 @@ import {
   PermissionFlagsBits, ChannelType,
   ActionRowBuilder, ButtonBuilder, ButtonStyle,
 } from 'discord.js';
+import { Events } from 'discord.js';
+import { isTicketChannel, ticketOwnerFromChannel } from '../lib/stateless.js';
 
 // Tickets: /report [reason] -> private channel (user + mod/admin), grey close
 // button, no public panel. One open ticket per user.
 export default {
   name: 'tickets',
   commands: ['report', 'ticket'],
+  // Stateless boot: rediscover open ticket channels from the server.
+  register(ctx) {
+    ctx.client.once(Events.ClientReady, async (c) => {
+      const guild = c.guilds.cache.get(ctx.config.guildId) || c.guilds.cache.first();
+      if (!guild) return;
+      await guild.channels.fetch().catch(() => {});
+      const db = ctx.getDb(); let found = 0;
+      const staff = [guild.ownerId, ctx.config.ownerId].filter(Boolean);
+      for (const ch of guild.channels.cache.values()) {
+        if (!isTicketChannel(ch)) continue;
+        const owner = ticketOwnerFromChannel(ch, c.user.id, staff);
+        if (owner && !db.tickets[ch.id]?.open) {
+          db.tickets[ch.id] = { userId: owner, open: true, createdAt: ch.createdTimestamp || Date.now(), rediscovered: true };
+          found++;
+        }
+      }
+      if (found) { ctx.save(); console.log(`tickets: rediscovered ${found} open ticket(s)`); }
+    });
+  },
   async onCommand(interaction, ctx) {
     const { client, config, getDb, save, embed, SEP, roleOf, log } = ctx;
     const guild = interaction.guild, db = getDb();
@@ -38,6 +59,7 @@ export default {
       name: `ticket-${interaction.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 90),
       type: ChannelType.GuildText,
       parent: ctx.channelId(guild, 'ticket-category') || undefined,
+      topic: `ticket-owner:${interaction.user.id}`,
       permissionOverwrites: overwrites,
     });
     db.tickets[ch.id] = { userId: interaction.user.id, open: true, createdAt: Date.now() }; save();
@@ -56,7 +78,13 @@ export default {
   },
   async onButton(interaction, ctx) {
     if (interaction.customId !== 'ticket_close') return false;
-    const db = ctx.getDb(), t = db.tickets[interaction.channel.id];
+    const db = ctx.getDb();
+    let t = db.tickets[interaction.channel.id];
+    if (!t && isTicketChannel(interaction.channel)) { // data lost: rediscover
+      const owner = ticketOwnerFromChannel(interaction.channel, ctx.client.user.id,
+        [interaction.guild.ownerId, ctx.config.ownerId].filter(Boolean));
+      if (owner) t = db.tickets[interaction.channel.id] = { userId: owner, open: true };
+    }
     if (!t) { await interaction.reply({ ephemeral: true, embeds: [ctx.embed('ticket', 'This is not a ticket channel.')] }); return true; }
     if (interaction.user.id !== t.userId && !ctx.isStaff(interaction.member)) {
       await interaction.reply({ ephemeral: true, embeds: [ctx.embed('ticket', 'Only the ticket owner or staff can close this.')] });
