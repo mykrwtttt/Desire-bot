@@ -53,7 +53,7 @@ test('commands defined',()=>{
   assert.deepEqual(COMMANDS.map(c=>c.name),
     ['ping','help','commands','stats','load','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','volume',
-     'level','daily','buddy','report','supporter','setup','music']);
+     'level','rank','leaderboard','daily','buddy','report','supporter','setup','music']);
   const music=COMMANDS.find(c=>c.name==='music');
   assert.deepEqual(music.options.map(o=>o.name),
     ['play','join','pause','resume','skip','queue','nowplaying','loop','shuffle','remove','stop','volume','leave']);
@@ -97,7 +97,7 @@ test('setup settings (hardcoded Desire defaults, /setup overrides)',()=>{
     supporterHelpTarget:50,supporterLearnTarget:3,dailyXp:25,xpCooldownSec:60,
     stickyIntroText:'',stickyProgressText:'',stickyBumpText:'x'};
   // fill rest of channel/role keys like real config
-  for(const k of ['lvl','help','resources','intro','progress','daily','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category']) cfg.channels[k]={id:'',name:k};
+  for(const k of ['lvl','help','resources','intro','progress','daily','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category','mod-logs','join-logs','message-logs','voice-logs']) cfg.channels[k]={id:'',name:k};
   for(const k of ['updates','supporter','lvl5','lvl10','mod','admin','bump']) cfg.roles[k]={id:'',name:k};
   assert.equal(applySetting(cfg,'channel','cmds','111').ok,true);
   assert.equal(cfg.channels.cmds.id,'111');
@@ -134,7 +134,7 @@ test('daily post IST 7am',()=>{
 test('structure hardcoded Desire',()=>{
   assert.deepEqual(STRUCTURE.map(g=>g.category),['start','social','self improvement','voice','staff']);
   const names=STRUCTURE.flatMap(g=>g.channels.map(c=>c.name));
-  for(const n of ['rules','news','intro','lvl','bump','chat','cmds','daily','progress','help','resources','partner','lounge','focus','logs','report','storage'])
+  for(const n of ['rules','news','intro','lvl','bump','chat','cmds','daily','progress','help','resources','partner','lounge','focus','logs','mod-logs','join-logs','message-logs','voice-logs','report','storage'])
     assert.ok(names.includes(n),n);
   const bump=STRUCTURE[0].channels.find(c=>c.name==='bump');
   assert.equal(bump.slowmode,5); assert.equal(bump.perms.appCommands,true); assert.equal(bump.perms.send,false);
@@ -170,4 +170,19 @@ test('moderation helpers',()=>{
   assert.deepEqual(purgeBatches(5000),Array(10).fill(100)); // cap 1000
   const h=helpText('---');
   for(const k of ['/purge','/ban','/play','/volume','/stats','!purge']) assert.ok(h.includes(k),k);
+});
+
+import {progressBar,pct} from '../src/lib/ui.js';
+import {helpFields} from '../src/lib/moderation.js';
+test('ui + help fields',()=>{
+  assert.equal(progressBar(0,10),'▱'.repeat(12));
+  assert.equal(progressBar(10,10),'▰'.repeat(12));
+  assert.equal(pct(1,4),25);
+  const fields=helpFields();
+  assert.ok(fields.length>=4 && fields.every(x=>x.name&&x.value));
+  assert.ok(fields.some(x=>x.value.includes('/leaderboard')));
+});
+test('track thumbnail kept',()=>{
+  const t=tracksFromInfo({entries:[{title:'A',id:'abc',ie_key:'Youtube',thumbnail:'https://i.ytimg.com/x.jpg'}]},'u1');
+  assert.equal(t[0].thumbnail,'https://i.ytimg.com/x.jpg');
 });
