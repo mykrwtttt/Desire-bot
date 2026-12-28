@@ -9,7 +9,7 @@ import { isTicketChannel, ticketOwnerFromChannel } from '../lib/stateless.js';
 // button, no public panel. One open ticket per user.
 export default {
   name: 'tickets',
-  commands: ['report', 'ticket'],
+  commands: ['report'],
   // Stateless boot: rediscover open ticket channels from the server.
   register(ctx) {
     ctx.client.once(Events.ClientReady, async (c) => {
