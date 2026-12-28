@@ -37,24 +37,37 @@ export function serverMapText(mention, SEP) {
 // divider between sections. (The map already explains the channels.)
 export function guideText(mention, SEP) {
   return `${SEP}\n\n` +
+    `**help, partner, bump and mentions**\n\n` +
+    `🆘 **Help**\n\n` +
+    `Post in ${mention('help')}. After 2 days, the bot asks if it is resolved.\n\n` +
+    `**Yes** — the post closes. **No** — the bot asks if you still need help.\n\n` +
+    `**Yes** — it mentions 2–3 helpers, online first, best match first. **No** — it waits 7 days and asks again.\n\n` +
+    `No reply for 7 days — the post closes.\n\n` +
+    `${SEP}\n\n` +
+    `🤝 **Partner**\n\n` +
+    `Post in ${mention('partner')} and you get the **@looking for partner** role. After 2 days, the bot asks if you are still looking.\n\n` +
+    `**Yes** — it mentions people who selected looking for a partner in onboarding, online first, best match first. **No** — your role is removed and the post closes.\n\n` +
+    `Found one sooner? Use \`/partner found\` — role off, post closed. No reply for 7 days — the post closes, but your role stays.\n\n` +
+    `${SEP}\n\n` +
+    `🤍 **Bump and supporter**\n\n` +
+    `Use \`/bump\` in ${mention('bump')}. Bump 5 times and the bot gives you supporter.\n\n` +
+    `Vote on Top.gg from ${mention('bump')} to help Desire grow.\n\n` +
+    `${SEP}\n\n` +
     `**features & commands**\n\n` +
-    `🤝 **Partner** — post in ${mention('partner')} or use \`/partner looking\` to get the looking-for-partner role. Found one? Use \`/partner found\` — role off, partner posts closed.
-
-` +
     `🎯 **Daily** — \`/daily\` shows today's quote and one small task. The same post lands in ${mention('daily')} every morning — react, reply in the thread, and do the task.\n\n` +
-    `🔥 **Streak** — \`/streak show\` is your streak, \`/streak leaderboard\` is the top streaks. Only real activity counts: posting in ${mention('progress')}, ${mention('help')}, ${mention('resources')} or ${mention('partner')} on consecutive days. Chat does not count.\n\n` +
+    `🔥 **Streak** — \`/streak show\` is your streak, \`/streak leaderboard\` is the top streaks. Only posting in ${mention('progress')} on consecutive days counts. Chat, help, resources and partner do not count.\n\n` +
     `⭐ **Levels** — stay active to earn XP. \`/rank\` shows your level, XP and server position; \`/leaderboard\` shows the top members. Level ups land in ${mention('lvl')}.\n\n` +
-    `🎧 **Music** — join ${mention('lounge')} and use \`/play\` with a song name or YouTube link in ${mention('cmds')}. Also \`/skip\`, \`/stop\`, \`/queue\`, \`/pause\`, \`/resume\`, \`/volume\`, \`/nowplaying\`, \`/loop\` and \`/shuffle\`.\n\n` +
+    `🎧 **Music** — paused for now. \`/play\` in ${mention('cmds')} (for ${mention('lounge')}) will say it is being worked on.\n\n` +
     `🌐 **Translate** — do not understand a message? Right-click it → Apps → **Translate to English**, or use \`/translate\` with any text. Only you see the result, nothing in chat changes.\n\n` +
     `🆘 **Report** — \`/report\` opens a private ticket with the staff. Use it for problems, reports or anything private.\n\n` +
     `💛 **Supporter progress** — \`/supporter\` shows how close you are to the supporter role. Every command is listed by \`/help\` in ${mention('cmds')}.\n\n` +
     `${SEP}\n\n` +
     `**what posting earns you**\n\n` +
     `📸 ${mention('progress')} — post your daily win or progress pic: that day counts for your **streak**, and you earn XP.\n\n` +
-    `🆘 ${mention('help')} — reply and help others: **10 helpful replies** earn the **@help helper** role. Helping also counts for your streak and XP, and 50 help replies go toward supporter.\n\n` +
-    `📚 ${mention('resources')} — share free guides, courses and useful links: **10 shares** earn the **@resources helper** role, and 3 posts go toward supporter. Counts for your streak too.\n\n` +
-    `🤝 ${mention('partner')} — post what you are working on and support others: **10 contributions** earn the **@partner helper** role, and it counts for your streak. Posting there (or picking it in onboarding, or \`/partner looking\`) gives you the **@looking for partner** role and the bot mentions you when someone matching is still looking. Found one? Answer **No** on the bot check-in or use \`/partner found\` — role off, post closed.\n\n` +
-    `🚀 ${mention('bump')} — run \`/bump\` to bump Desire on DISBOARD: **5 successful bumps** earn the **@supporter** role. Voting on Top.gg from the pinned note helps Desire grow too.\n\n` +
+    `🆘 ${mention('help')} — reply and help others: **10 helpful replies** earn the **@help helper** role. Helping earns XP, and 50 help replies go toward supporter.\n\n` +
+    `📚 ${mention('resources')} — share free guides, courses and useful links: **10 shares** earn the **@resources helper** role, and 3 posts go toward supporter.\n\n` +
+    `🤝 ${mention('partner')} — post what you are working on and support others: **10 contributions** earn the **@partner helper** role.\n\n` +
+    `🚀 ${mention('bump')} — **5 successful bumps** earn the **@supporter** role.\n\n` +
     `💬 ${mention('chat')} and ${mention('intro')} — talking and introducing yourself earn XP toward your levels. ${mention('daily')} is for reacting and replying to the daily task — it does not count for the streak.\n\n` +
     `${SEP}\n\n` +
     `**roles & perks**\n\n` +
