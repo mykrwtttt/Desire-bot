@@ -84,7 +84,7 @@ async function reconcile(ctx) {
       return missed.length ? `${missed.length} missed join(s) welcomed` : null;
     });
 
-    // 3. Helper counts + streak dates from forum/progress history.
+    // 3. Helper counts from forum history; streak dates ONLY from #progress.
     const helperScan = {};   // userId -> {forum: count}
     const streakDates = {};  // userId -> Set of IST dates
     const addDate = (id, ts) => { (streakDates[id] ??= new Set()).add(istDateString(new Date(ts))); };
@@ -102,10 +102,7 @@ async function reconcile(ctx) {
           const msgs = await th.messages.fetch({ limit: 100 }).catch(() => null);
           for (const m of msgs?.values() ?? []) {
             if (m.author.bot || m.webhookId || m.system) continue;
-            // Streak: own-thread replies don't count (same as live).
-            const ownReply = th.ownerId === m.author.id && m.id !== th.id;
-            if (!ownReply && isMeaningful(m.content, { minWords: 3 }))
-              addDate(m.author.id, m.createdTimestamp);
+            // Forums never count for the streak (only #progress does).
             // Helper: meaningful replies in someone else's thread.
             if (th.ownerId !== m.author.id && isMeaningful(m.content, { minWords: 4 })) {
               const rec = helperScan[m.author.id] ??= {};
