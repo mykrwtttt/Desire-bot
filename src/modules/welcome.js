@@ -17,9 +17,9 @@ export default {
         `need help or want to report something? use \`/report\` in #cmds\n\n` +
         `${config.invite ? `save this link · ${config.invite}` : 'get a little better every day.'}`)] }).catch(() => {}); // DMs may be closed
       const ch = channelOf(member.guild, 'welcome');
-      if (ch?.isTextBased()) { const m = await ch.send({ content: `${member}`, embeds: [embed('🤍 welcome to Desire', `Welcome ${member} 🤍\n\nRead #rules, say hello in #intro, set today's goal in #chat.`)] }).catch(() => null);
+      if (ch?.isTextBased()) { const m = await ch.send({ content: `${member}`, embeds: [embed('welcome to Desire', `Welcome ${member}\n\nRead #rules, say hello in #intro, set today's goal in #chat.`)] }).catch(() => null);
         if (m) setTimeout(() => m.delete().catch(() => {}), 30_000); }
-      await log(member.guild, '👋 member joined', `» ${member.user.tag} (${member.id})\n» ${member.guild.memberCount} members now`, 'join');
+      await log(member.guild, 'member joined', `» ${member.user.tag} (${member.id})\n» ${member.guild.memberCount} members now`, 'join');
     });
     client.on(Events.GuildMemberRemove, async (member) => {
       if (!isEnabled('welcome')) return;
@@ -27,7 +27,7 @@ export default {
         `${SEP}\n» sad to see you go. the door stays open.\n` +
         `» whenever you're ready to get a little better again, come back.\n${SEP}\n` +
         `${config.invite ? `» rejoin: ${config.invite}` : '» door stays open.'}`)] }).catch(() => {}); // may fail after leaving
-      await log(member.guild, '👋 member left',
+      await log(member.guild, 'member left',
         `» ${member.user.tag} (${member.id}) left\n» ${member.guild.memberCount} members remain`, 'join');
     });
   },
