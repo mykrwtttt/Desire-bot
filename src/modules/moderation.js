@@ -7,10 +7,11 @@ import {
 import { addWarning, warningsToShow, clearWarnings } from '../lib/warnings.js';
 import { announceTargetError } from '../lib/announce.js';
 import { NO_MENTIONS, denialText, cooldownText, withNoMentions } from '../lib/access.js';
+import { UI_BUTTONS, actionButton, linkButton } from '../lib/ui.js';
 
 // Moderation + utility, slash AND prefix (!). Hardcoded Desire behaviour:
 // mod/admin role OR the matching Discord permission; guild owner bypasses.
-// Every action is logged to #logs. Music prefix commands live in music.js.
+// Every action is logged once to #mod-logs. Music prefix commands live in music.js.
 const P = PermissionFlagsBits;
 const NEED = {
   purge: P.ManageMessages, ban: P.BanMembers, kick: P.KickMembers,
@@ -59,6 +60,7 @@ async function doPurge(ctx, channel, amount, filter) {
     if (!msgs.length) break;
     const fresh = msgs.filter(m => m.createdTimestamp > cutoff);
     const old = msgs.filter(m => m.createdTimestamp <= cutoff);
+    for (const m of msgs) ctx.purgeDeletes?.mark(m.id);
     if (fresh.length === 1) { await fresh[0].delete().catch(() => {}); deleted += 1; }
     else if (fresh.length > 1) {
       const res = await channel.bulkDelete(fresh, true).catch(() => null);
@@ -84,19 +86,34 @@ export default {
   async run(cmd, a, env, ctx) {
     const { guild, member, channel, reply } = env;
     const log = (title, desc) => ctx.log(guild, title, desc, 'mod');
-    const ok = (title, desc, opts) => reply({ embeds: [ctx.embed(title, desc)] }, opts);
-    const err = (desc) => reply({ embeds: [ctx.embed('Desire', desc)] });
+    const ok = (title, desc, opts, extra = {}) =>
+      reply({ embeds: [ctx.embed(title, desc)], ...extra }, opts);
+    const err = (desc) => reply({ embeds: [ctx.embed('not allowed', desc)] });
     if (cmd === 'help')
-      return reply({ embeds: [ctx.embed('Desire commands', null, { fields: helpFields() })] });
+      return reply({
+        embeds: [ctx.embed('commands',
+          `${ctx.SEP}\n\n» Every Desire command, grouped below.\n\n${ctx.SEP}`,
+          { fields: helpFields() })],
+        components: ctx.buttons ? ctx.buttons([
+          actionButton(UI_BUTTONS.map, 'Server map'),
+          actionButton(UI_BUTTONS.guide, 'Guide'),
+          ...(ctx.channelButtons ? ctx.channelButtons(guild,
+            [['Find a partner', 'partner'], ['Get help', 'help']]) : []),
+        ]) : [],
+      });
     if (cmd === 'stats') {
       const mem = process.memoryUsage();
       const mb = (n) => `${(n / 1048576).toFixed(0)} MB`;
-      return reply({ embeds: [ctx.embed('Desire stats',
-        `${ctx.SEP}\n» ping: **${Math.max(0, ctx.client.ws.ping)}ms**\n» uptime: ${formatUptime(process.uptime())}\n` +
-        `» memory: ${mb(mem.rss)} (heap ${mb(mem.heapUsed)})\n` +
-        `» CPU load (1/5/15m): ${loadavg().map(n => n.toFixed(2)).join(' / ')}\n` +
-        `» system RAM free: ${mb(freemem())} / ${mb(totalmem())}\n` +
-        `» server: ${guild.name} · ${guild.memberCount} members · ${guild.channels.cache.size} channels`)] });
+      return reply({ embeds: [ctx.embed('stats', null, { fields: [
+        { name: 'Ping', value: `**${Math.max(0, ctx.client.ws.ping)}ms**`, inline: true },
+        { name: 'Uptime', value: formatUptime(process.uptime()), inline: true },
+        { name: 'Members', value: `${guild.memberCount}`, inline: true },
+        { name: 'Memory', value: `${mb(mem.rss)} (heap ${mb(mem.heapUsed)})`, inline: true },
+        { name: 'CPU load', value: loadavg().map(n => n.toFixed(2)).join(' / '), inline: true },
+        { name: 'Channels', value: `${guild.channels.cache.size}`, inline: true },
+        { name: 'System RAM free', value: `${mb(freemem())} / ${mb(totalmem())}`, inline: true },
+        { name: 'Server', value: guild.name, inline: true },
+      ] })] });
     }
     if (!allowed(ctx, member, cmd))
       return err(denialText(cmd));
@@ -109,7 +126,7 @@ export default {
         const cleared = clearWarnings(db, targetUser.id);
         ctx.save();
         await log('warnings cleared',
-          `${targetUser.tag} (${targetUser.id}) · ${cleared} warning(s) cleared · by ${member.user.tag}`);
+          `» **Member:** ${targetUser.tag} (${targetUser.id})\n\n» **Cleared:** ${cleared} warning(s)\n\n» **By:** ${member.user.tag}`);
         return ok('warnings cleared', cleared
           ? `Cleared **${cleared}** warning(s) for **${targetUser.tag}**.`
           : `**${targetUser.tag}** had no warnings to clear.`);
@@ -117,8 +134,11 @@ export default {
       const { total, shown, hidden } = warningsToShow(db, targetUser.id);
       if (!total)
         return ok('warnings', `**${targetUser.tag}** has no warnings. Clean record.`);
-      const lines = shown.map((w, i) =>
-        `**${hidden + i + 1}.** ${String(w.reason || 'no reason given').slice(0, 300)}\n» by <@${w.by}>`);
+      const lines = await Promise.all(shown.map(async (w, i) => {
+        const by = ctx.client?.users?.cache?.get(w.by)
+          || await ctx.client?.users?.fetch?.(w.by).catch(() => null);
+        return `**${hidden + i + 1}.** ${String(w.reason || 'no reason given').slice(0, 300)}\n\n» by **${by?.username || 'staff'}**`;
+      }));
       return ok(`warnings · ${targetUser.username}`,
         `Total warnings: **${total}**\n\n${ctx.SEP}\n\n${lines.join('\n\n')}` +
         (hidden ? `\n\n» ${hidden} older warning(s) not shown.` : ''));
@@ -150,17 +170,21 @@ export default {
       }).catch(() => null);
       if (!sent) return err('I could not post there. Check my permissions in that channel.');
       await log('announcement',
-        `${member.user.tag} announced in #${target.name} · ping: ${ping}\n» ${message.slice(0, 300)}`);
+        `» **By:** ${member.user.tag}\n\n» **Channel:** <#${target.id}> · ping: ${ping}\n\n» ${message.slice(0, 300)}`);
       return ok('announcement posted',
-        `Posted in <#${target.id}>${ping === 'updates' ? ' with an @updates ping' : ''}.\n\n[Jump to announcement](${sent.url})`);
+        `Posted in <#${target.id}>${ping === 'updates' ? ' with an @updates ping' : ''}.\n\n[Jump to announcement](${sent.url})`,
+        undefined,
+        { components: ctx.buttons ? ctx.buttons([linkButton('Jump to announcement', sent.url)]) : [] });
     }
     if (cmd === 'purge') {
       const amount = Math.min(PURGE_MAX, Math.max(1, a.amount || 0));
       const filter = a.userId ? { userId: a.userId } : a.bots ? { bots: true } : null;
       const r = await doPurge(ctx, channel, amount, filter);
-      await log('purge', `${member.user.tag} cleared ${r.deleted} messages in #${channel.name}` +
-        (filter?.bots ? ' (bots only)' : filter?.userId ? ` (<@${filter.userId}> only)` : '') +
-        (r.oldDeleted ? ` · ${r.oldDeleted} old (14d+) individually` : ''));
+      await log('purge',
+        `» **By:** ${member.user.tag}\n\n» **Channel:** <#${channel.id}>\n\n` +
+        `» **Cleared:** ${r.deleted} messages` +
+        (filter?.bots ? ' (bots only)' : filter?.userId ? ' (one member only)' : '') +
+        (r.oldDeleted ? `\n\n» ${r.oldDeleted} old (14d+) deleted individually` : ''));
       return ok('purge done', `**${r.deleted} messages** cleared in <#${channel.id}>` +
         (r.oldDeleted >= PURGE_OLD_INDIVIDUAL_CAP
           ? `\n\nMessages older than 14 days are deleted one by one, up to ${PURGE_OLD_INDIVIDUAL_CAP} per run. Run it again for more.` : ''),
@@ -169,7 +193,7 @@ export default {
     if (cmd === 'slowmode') {
       const sec = Math.max(0, Math.min(21600, a.seconds ?? 0));
       await channel.setRateLimitPerUser(sec, `slowmode by ${member.user.tag}`);
-      await log('slowmode', `${member.user.tag} · #${channel.name} · ${sec}s`);
+      await log('slowmode', `» **By:** ${member.user.tag}\n\n» **Channel:** <#${channel.id}>\n\n» **Slowmode:** ${sec}s`);
       return ok('slowmode', sec ? `**${sec}s** slowmode set in <#${channel.id}>.` : `Slowmode turned off in <#${channel.id}>.`);
     }
     if (cmd === 'lock' || cmd === 'unlock') {
@@ -181,7 +205,7 @@ export default {
         ? { SendMessages: false, CreatePublicThreads: false, SendMessagesInThreads: false }
         : { SendMessages: true, CreatePublicThreads: true, SendMessagesInThreads: true },
         { reason: `${cmd} by ${member.user.tag}` });
-      await log(cmd, `${member.user.tag} · #${channel.name}`);
+      await log(cmd, `» **By:** ${member.user.tag}\n\n» **Channel:** <#${channel.id}>`);
       return ok(cmd === 'lock' ? 'channel locked' : 'channel unlocked', `<#${channel.id}> is now ${cmd === 'lock' ? 'locked' : 'unlocked'}.`);
     }
     // user-target actions
@@ -193,13 +217,13 @@ export default {
       if (!target.bannable && !ctx.isOwner(member)) return err('I cannot ban them (role/permission).');
       await target.ban({ reason: `${reason} — by ${member.user.tag}`,
         deleteMessageSeconds: Math.min(7, a.deleteDays || 0) * 86400 });
-      await log('ban', `${target.user.tag} (${target.id}) · by ${member.user.tag} · ${reason}`);
+      await log('ban', `» **Member:** ${target.user.tag} (${target.id})\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
       return ok('banned', `**${target.user.tag}** has been banned.\n\n» Reason: ${reason}`);
     }
     if (cmd === 'kick') {
       if (!target.kickable && !ctx.isOwner(member)) return err('I cannot kick them (role/permission).');
       await target.kick(`${reason} — by ${member.user.tag}`);
-      await log('kick', `${target.user.tag} (${target.id}) · by ${member.user.tag} · ${reason}`);
+      await log('kick', `» **Member:** ${target.user.tag} (${target.id})\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
       return ok('kicked', `**${target.user.tag}** has been kicked.\n\n» Reason: ${reason}`);
     }
     if (cmd === 'timeout') {
@@ -207,20 +231,20 @@ export default {
       if (!ms) return err('Give the duration like this: `10m`, `1h`, `7d`.');
       if (ms > MAX_TIMEOUT_MS) return err('Timeout can be at most 28 days.');
       await target.timeout(ms, `${reason} — by ${member.user.tag}`);
-      await log('timeout', `${target.user.tag} · ${a.duration} · by ${member.user.tag} · ${reason}`);
+      await log('timeout', `» **Member:** ${target.user.tag}\n\n» **Duration:** ${a.duration}\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
       return ok('timeout', `**${target.user.tag}** timed out for **${a.duration}**.\n\n» Reason: ${reason}`);
     }
     if (cmd === 'untimeout') {
       await target.timeout(null, `untimeout by ${member.user.tag}`);
-      await log('untimeout', `${target.user.tag} · by ${member.user.tag}`);
+      await log('untimeout', `» **Member:** ${target.user.tag}\n\n» **By:** ${member.user.tag}`);
       return ok('timeout removed', `Timeout removed for **${target.user.tag}**.`);
     }
     if (cmd === 'warn') {
       const count = addWarning(ctx.getDb(), target.id,
         { by: member.id, reason, at: Date.now() });
       ctx.save();
-      await target.send({ allowedMentions: NO_MENTIONS, embeds: [ctx.embed('Desire warning', `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nPlease follow the rules. We are all here to get better.`)] }).catch(() => {});
-      await log('warn', `${target.user.tag} · warning #${count} · by ${member.user.tag} · ${reason}`);
+      await target.send({ allowedMentions: NO_MENTIONS, embeds: [ctx.embed('warning', `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nPlease follow the rules. We are all here to get better.`)] }).catch(() => {});
+      await log('warn', `» **Member:** ${target.user.tag}\n\n» **Warning:** #${count}\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
       return ok('warning', `**${target.user.tag}** warned · total **${count}**\n\n» Reason: ${reason}`);
     }
   },
@@ -302,7 +326,7 @@ export default {
       await this.run(cmd, a, { guild: msg.guild, member: msg.member, channel: msg.channel, reply }, ctx);
     } catch (e) {
       console.error('moderation prefix:', e.message);
-      await reply('Something went wrong, please check permissions').catch(() => {});
+      await reply({ embeds: [ctx.embed('error', 'Something went wrong, please check permissions.')] }).catch(() => {});
     }
     return false;
   },

@@ -70,15 +70,15 @@ export default {
         cleanText(config.stickyBumpText) || BUMP_STICKY_TEXT)] };
     if (key === 'intro')
       return { allowedMentions: { parse: [] }, embeds: [embed(TITLES.intro, cleanText(config.stickyIntroText) ||
-        `New here? Say hello properly.\n\n${SEP}\n\n` +
+        `${SEP}\n\nNew here? Say hello properly.\n\n${SEP}\n\n` +
         `👋 **Your name** — what should we call you?\n\n` +
         `🎯 **Your goal** — study, fitness, habits, anything\n\n` +
         `🧩 **Current problem** — where are you stuck right now?\n\n${SEP}\n\n` +
         `Intros only here. hi/hello and discussion → #chat.\n` +
-        `Small mistakes are fine. Repeated rule-breaking will get action.`)] };
+        `Small mistakes are fine. Repeated rule-breaking will get action.\n\n${SEP}`)] };
     if (key === 'progress')
       return { allowedMentions: { parse: [] }, embeds: [embed(TITLES.progress, cleanProgressText(config.stickyProgressText) ||
-        `Post your win here, however small.\n\n${SEP}\n\n` +
+        `${SEP}\n\nPost your win here, however small.\n\n${SEP}\n\n` +
         `📸 **Progress pics** — setup, food, workout, study desk\n\n` +
         `✅ **Daily wins** — goal done, streak kept, task finished\n\n` +
         `🤝 **Support others** — react and reply, small wins count too\n\n${SEP}\n\n` +

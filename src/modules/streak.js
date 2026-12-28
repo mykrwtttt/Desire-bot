@@ -1,6 +1,7 @@
 import { nextProgressStreak, streakFlame, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, streakNoticeText } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
 import { isMeaningful, contentHash } from '../lib/anticheat.js';
+import { UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 
 // Progress streak: ONLY #progress posts count (da order) — #help,
 // #partner, #resources, #chat and /daily never count and never get a
@@ -42,21 +43,29 @@ export default {
       const sorted = Object.entries(db.users)
         .map(([uid, r]) => ({ uid, s: r.progressStreak || { count: 0, best: 0 } }))
         .map(x => ({ ...x, eff: effectiveStreak(x.s, istDateString()) })).filter(x => x.eff > 0).sort((a, b) => b.eff - a.eff || (b.s.best||0)-(a.s.best||0)).slice(0, 10);
-      const lines = await Promise.all(sorted.map(async (x, i) => {
+      const rows = await Promise.all(sorted.map(async (x) => {
         const u = ctx.client.users.cache.get(x.uid) || await ctx.client.users.fetch(x.uid).catch(() => null);
-        return `**${i + 1}.** ${u ? u.username : 'member'} — ${streakFlame(x.eff)} Day ${x.eff} · best ${effectiveBest(x.s, istDateString())}`;
+        return `${u ? u.username : 'member'} — ${streakFlame(x.eff)} Day ${x.eff} · best ${effectiveBest(x.s, istDateString())}`;
       }));
-      return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('streak leaderboard',
-        lines.join('\n') || 'No streaks yet. Post in #progress to start Day 1.')] });
+      return interaction.reply({ allowedMentions: { parse: [] },
+        embeds: [ctx.embed('streak leaderboard',
+          `${ctx.SEP}\n\n${rows.length ? rankLines(rows) : 'No streaks yet. Post in #progress to start Day 1.'}\n\n${ctx.SEP}`)],
+        components: ctx.buttons ? ctx.buttons([
+          actionButton(UI_BUTTONS.streak(interaction.user.id), 'My streak'),
+          ...(ctx.channelButtons ? ctx.channelButtons(interaction.guild, [['Post progress', 'progress']]) : [])]) : [] });
     }
     const target = interaction.options.getUser?.('user') || interaction.user;
     const raw = db.users[target.id]?.progressStreak || { count: 0, best: 0, lastDate: null }; // read-only: no record for lookups
     const today = istDateString();
     const s = { ...raw, count: effectiveStreak(raw, today), best: effectiveBest(raw, today) };
-    return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed(`${target.username} · streak`,
-      s.count
-        ? `**Day ${s.count}** ${s.lastDate === today ? '(done for today ✅)' : '(post in #progress today)'}\n\n» Best streak: **${s.best} days**\n\nPost in #progress every day and the streak keeps growing — there is no limit.`
-        : 'Your streak has not started yet.\n\nPost today\'s win in #progress — that makes **Day 1**.',
-      { thumbnail: target.displayAvatarURL() })] });
+    return interaction.reply({ allowedMentions: { parse: [] },
+      embeds: [ctx.embed(`${target.username} · streak`,
+        s.count
+          ? `${ctx.SEP}\n\n**Day ${s.count}** ${s.lastDate === today ? '(done for today)' : '(post in #progress today)'}\n\n» Best streak: **${s.best} days**\n\nPost in #progress every day and the streak keeps growing — there is no limit.\n\n${ctx.SEP}`
+          : `${ctx.SEP}\n\nYour streak has not started yet.\n\nPost today's win in #progress — that makes **Day 1**.\n\n${ctx.SEP}`,
+        { thumbnail: target.displayAvatarURL() })],
+      components: ctx.buttons ? ctx.buttons([
+        actionButton(UI_BUTTONS.profile(target.id), 'Profile'),
+        ...(ctx.channelButtons ? ctx.channelButtons(interaction.guild, [['Post progress', 'progress']]) : [])]) : [] });
   },
 };

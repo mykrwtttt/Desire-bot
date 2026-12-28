@@ -1,9 +1,10 @@
-// Shared Desire look: dark embed, Desire author + logo, spacing, no ugly
-// bot footer. Pure helpers (no discord.js) so tests stay light.
-export const SEP = '━'.repeat(20);
+// Shared Desire look: dark embed, Desire author + logo, divider lines,
+// blank-line spacing, » bullets, no ugly bot footer, no emoji in titles.
+// Pure helpers (no discord.js) so tests stay light.
+export const SEP = '━'.repeat(12);
 export const EMBED_COLOR = 0x3A3D42;
-export const FOOTER = 'Desire · keep going';
 export const AUTHOR = 'Desire';
+
 // Text progress bar, e.g. progressBar(3,10) -> '▰▰▰▱▱▱▱▱▱▱'
 export function progressBar(done, total, width = 12) {
   if (!total || total <= 0) return '▱'.repeat(width);
@@ -11,3 +12,56 @@ export function progressBar(done, total, width = 12) {
   return '▰'.repeat(filled) + '▱'.repeat(width - filled);
 }
 export const pct = (done, total) => total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+
+// Strip leading emoji/symbols from a title: da rule — no emoji in embed
+// title or first line. Meaningful emoji belong on section lines only.
+const LEADING_EMOJI = /^[\s\p{Extended_Pictographic}\uFE0F\u200D]+/u;
+export const cleanTitle = (title) =>
+  String(title || '').replace(LEADING_EMOJI, '').trim() || 'Desire';
+
+// » bullets, blank line between points so it reads well on a phone.
+export const bullets = (lines) =>
+  (lines || []).filter(Boolean).map(l => `» ${l}`).join('\n\n');
+
+// One section: bold heading, blank line, body. Sections join with a
+// divider line and blank lines around it.
+export const section = (heading, body) =>
+  heading ? `**${heading}**\n\n${body}` : body;
+export const joinSections = (sections) =>
+  (sections || []).filter(Boolean).join(`\n\n${SEP}\n\n`);
+// Standard polished body: divider, then sections, then closing divider.
+export const polishedBody = (sections) => {
+  const body = joinSections(sections);
+  return body ? `${SEP}\n\n${body}\n\n${SEP}` : SEP;
+};
+
+// Field helper: aligned inline fields, values never empty.
+export const field = (name, value, inline = true) =>
+  ({ name: cleanTitle(name), value: String(value ?? '—') || '—', inline });
+// Masked blue link; plain label when no real URL is known.
+export const maskLink = (label, url) => url ? `[${label}](${url})` : label;
+// Leaderboard rows with blank-line spacing (phone-readable).
+export const rankLines = (rows) =>
+  (rows || []).map((r, i) => `**${i + 1}.** ${r}`).join('\n\n');
+
+// Button specs (pure): helpers turn these into discord.js rows.
+// kind 'link' needs url; kind 'action' needs customId. Every action
+// customId must have a handler — tests assert the registry below.
+export const UI_BUTTONS = {
+  guide: 'rules:guide',
+  map: 'rules:map',
+  streak: (userId) => `ui:streak:${userId}`,
+  leaderboard: 'ui:leaderboard',
+  profile: (userId) => `ui:profile:${userId}`,
+};
+export const actionButton = (customId, label, style = 'Secondary') =>
+  ({ kind: 'action', customId, label, style });
+export const linkButton = (label, url) =>
+  url ? { kind: 'link', label, url } : null;
+// Channel link button from a resolved channel id; null when unknown so
+// no dead/wrong link is ever rendered.
+export const channelButton = (label, guildId, channelId) =>
+  guildId && channelId
+    ? linkButton(label, `https://discord.com/channels/${guildId}/${channelId}`)
+    : null;
+export const buttonRow = (specs) => (specs || []).filter(Boolean).slice(0, 5);

@@ -1,6 +1,6 @@
 import { Events } from 'discord.js';
 import { xpGain, canGainXp, levelFromXp, levelProgress, xpForLevel, LEVEL_REWARDS, rewardSync } from '../lib/xp.js';
-import { progressBar, pct } from '../lib/ui.js';
+import { progressBar, pct, UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 import { isMeaningful, contentHash, dailyCap } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
 
@@ -36,7 +36,7 @@ export async function syncRewardRoles(member, level, ctx, { remove = true } = {}
   }
   if (failed.length)
     await ctx.log(member.guild, 'level role sync failed',
-      `» ${member.user.tag} · level ${level}\n» ${failed.join('\n» ')}\n» Check the Desire bot role sits above the lvl 5 / lvl 10 roles.`, 'bot').catch(() => {});
+      `» **Member:** ${member.user.tag} · level ${level}\n\n» ${failed.join('\n\n» ')}\n\n» Check the Desire bot role sits above the lvl 5 / lvl 10 roles.`, 'bot').catch(() => {});
   return { added, removed, failed };
 }
 
@@ -107,12 +107,15 @@ export default {
       if (ch?.isTextBased()) await ch.send({ allowedMentions: { parse: [], users: [msg.author.id] },
         content: `${msg.author}`,
         embeds: [embed('level up',
-          `**${msg.author.username}** reached **level ${after}**\n\n${SEP}\n\n` +
+          `${SEP}\n\n**${msg.author.username}** reached **level ${after}**\n\n${SEP}\n\n` +
           `${progressBar(p.intoLevel, p.intoLevel + p.neededForNext)} ${pct(p.intoLevel, p.intoLevel + p.neededForNext)}%\n\n` +
-          `» ${p.xp} XP total · ${p.neededForNext} XP to level ${after + 1}\n` +
-          (added.length ? `» New role unlocked: **@${added.join(', @')}**\n` : '') +
-          `» keep going. get a little better every day.`,
+          `» ${p.xp} XP total · ${p.neededForNext} XP to level ${after + 1}\n\n` +
+          (added.length ? `» New role unlocked: **@${added.join(', @')}**\n\n` : '') +
+          `» keep going. get a little better every day.\n\n${SEP}`,
           { thumbnail: msg.author.displayAvatarURL() })],
+        components: ctx.buttons ? ctx.buttons([
+          actionButton(UI_BUTTONS.profile(msg.author.id), 'Profile'),
+          actionButton(UI_BUTTONS.leaderboard, 'Leaderboard')]) : [],
       }).catch(() => {});
     }
     return true;
@@ -137,9 +140,9 @@ export default {
       const member = await interaction.guild.members.fetch(target.id).catch(() => null);
       const sync = await syncRewardRoles(member, levelFromXp(rec.xp), ctx);
       await ctx.log(interaction.guild, 'XP changed by admin',
-        `» ${target.tag} · ${before} → ${rec.xp} XP · level ${levelFromXp(rec.xp)} · by ${interaction.user.tag}` +
-        (sync.added.length ? `\n» roles added: @${sync.added.join(', @')}` : '') +
-        (sync.removed.length ? `\n» roles removed: @${sync.removed.join(', @')}` : ''), 'mod');
+        `» **Member:** ${target.tag}\n\n» **XP:** ${before} → ${rec.xp} · level ${levelFromXp(rec.xp)}\n\n» **By:** ${interaction.user.tag}` +
+        (sync.added.length ? `\n\n» roles added: @${sync.added.join(', @')}` : '') +
+        (sync.removed.length ? `\n\n» roles removed: @${sync.removed.join(', @')}` : ''), 'mod');
       return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('XP updated',
         `**${target.username}** is now **level ${levelFromXp(rec.xp)}**\n\n${ctx.SEP}\n\n» XP: ${before} → **${rec.xp}**` +
         (sync.added.length ? `\n\n» Role unlocked: **@${sync.added.join(', @')}**` : '') +
@@ -149,23 +152,32 @@ export default {
     }
     if (interaction.commandName === 'leaderboard') {
       const { sorted, position } = rankOf(db, interaction.user.id);
-      const lines = await Promise.all(sorted.slice(0, 10).map(async (x, i) => {
+      const rows = await Promise.all(sorted.slice(0, 10).map(async (x) => {
         const u = ctx.client.users.cache.get(x.uid) || await ctx.client.users.fetch(x.uid).catch(() => null);
-        return `**${i + 1}.** ${u ? u.username : 'member'} — lvl ${levelFromXp(x.xp)} · ${x.xp} XP`;
+        return `${u ? u.username : 'member'} — lvl ${levelFromXp(x.xp)} · ${x.xp} XP`;
       }));
-      return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('leaderboard',
-        (lines.join('\n') || 'No XP yet. Chat to start levelling up.') +
-        `\n\n${ctx.SEP}\n» your position: #${position}`)] });
+      return interaction.reply({ allowedMentions: { parse: [] },
+        embeds: [ctx.embed('leaderboard',
+          `${ctx.SEP}\n\n${rows.length ? rankLines(rows) : 'No XP yet. Chat to start levelling up.'}` +
+          `\n\n${ctx.SEP}\n\n» your position: #${position}`)],
+        components: ctx.buttons ? ctx.buttons([
+          actionButton(UI_BUTTONS.profile(interaction.user.id), 'My profile'),
+          actionButton(UI_BUTTONS.streak(interaction.user.id), 'My streak')]) : [] });
     }
     const target = interaction.options.getUser('user') || interaction.user;
     const p = levelProgress(db.users[target.id]?.xp || 0); // read-only lookup
     const { position, total } = rankOf(db, target.id);
     const span = p.intoLevel + p.neededForNext;
-    return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed(`${target.username} · level ${p.level}`,
-      `${progressBar(p.intoLevel, span)} ${pct(p.intoLevel, span)}%\n\n${ctx.SEP}\n\n` +
-      `» **Rank:** #${position} of ${total}\n\n` +
-      `» **XP:** ${p.xp} total\n\n` +
-      `» **Next level:** ${p.neededForNext} XP to level ${p.level + 1}`,
-      { thumbnail: target.displayAvatarURL() })] });
+    return interaction.reply({ allowedMentions: { parse: [] },
+      embeds: [ctx.embed(`${target.username} · level ${p.level}`,
+        `${ctx.SEP}\n\n${progressBar(p.intoLevel, span)} ${pct(p.intoLevel, span)}%\n\n${ctx.SEP}\n\n` +
+        `» **Rank:** #${position} of ${total}\n\n` +
+        `» **XP:** ${p.xp} total\n\n` +
+        `» **Next level:** ${p.neededForNext} XP to level ${p.level + 1}\n\n${ctx.SEP}`,
+        { thumbnail: target.displayAvatarURL() })],
+      components: ctx.buttons ? ctx.buttons([
+        actionButton(UI_BUTTONS.profile(target.id), 'Profile'),
+        actionButton(UI_BUTTONS.streak(target.id), 'Streak'),
+        actionButton(UI_BUTTONS.leaderboard, 'Leaderboard')]) : [] });
   },
 };

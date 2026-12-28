@@ -1,6 +1,7 @@
 // Desire server structure — single source of truth for setup-on-boot.
 // Bot finds channels/roles by name, creates what is missing, fixes
-// topics/permissions/slowmodes/tags. Never deletes anything.
+// topics/permissions/slowmodes/tags. Deletes only the exact obsolete
+// staff channels in lib/logs.js (logs/report only; storage kept).
 export const ROLES = ['member', 'updates', 'supporter', 'lvl 5', 'lvl 10', 'mod', 'admin', 'bump', 'help helper', 'resources helper', 'partner helper', 'looking for partner'];
 
 // perm values: true = allow, false = deny (for @everyone)
@@ -37,15 +38,17 @@ export const STRUCTURE = [
     { name: 'lounge', type: 'voice', perms: { view: true, connect: true, speak: true, stream: true } },
     { name: 'focus', type: 'voice', perms: { view: true, connect: true, speak: false, soundboard: false, stream: false } },
   ]},
+  // Staff logs, one job each. General #logs / #report were duplicates
+  // and are deleted on boot (see lib/logs.js) — never recreate them.
+  // #storage stays: private staff storage.
   { category: 'staff', channels: [
-    { name: 'logs', type: 'text', topic: 'General bot setup and server logs.', perms: staff, staffOnly: true },
-    { name: 'mod-logs', type: 'text', topic: 'Ban, kick, timeout, warn, purge and automod logs.', perms: staff, staffOnly: true },
-    { name: 'join-logs', type: 'text', topic: 'Member join and leave logs.', perms: staff, staffOnly: true },
+    { name: 'mod-logs', type: 'text', topic: 'Ban, kick, timeout, warn, purge, automod and ticket summaries.', perms: staff, staffOnly: true },
     { name: 'message-logs', type: 'text', topic: 'Deleted and edited message logs.', perms: staff, staffOnly: true },
+    { name: 'join-logs', type: 'text', topic: 'Member join and leave logs.', perms: staff, staffOnly: true },
     { name: 'voice-logs', type: 'text', topic: 'Voice join, leave and move logs.', perms: staff, staffOnly: true },
-    { name: 'bot-logs', type: 'text', topic: 'Bot startup, setup, errors and music failures.', perms: staff, staffOnly: true },
-    { name: 'report', type: 'text', topic: 'Staff reports.', perms: staff, staffOnly: true },
-    { name: 'storage', type: 'text', topic: 'Staff storage.', perms: staff, staffOnly: true },
+    { name: 'bot-logs', type: 'text', topic: 'Bot startup, setup, catch-up and errors.', perms: staff, staffOnly: true },
+    { name: 'transcripts', type: 'text', topic: 'Saved ticket transcripts. Staff only.', perms: staff, staffOnly: true },
+    { name: 'storage', type: 'text', topic: 'Staff storage. Private.', perms: staff, staffOnly: true },
   ]},
   // Last category: only /report ticket channels live here. Private —
   // @everyone cannot see it; each ticket channel has its own overwrites

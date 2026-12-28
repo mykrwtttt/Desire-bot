@@ -40,6 +40,8 @@ export default {
       embeds: [ctx.embed(embed.title, embed.description, {
         fields: embed.fields, footer: embed.footer.text,
       })],
+      components: ctx.buttons && target?.url
+        ? ctx.buttons([{ kind: 'link', label: 'Jump to message', url: target.url }]) : [],
       allowedMentions: { parse: [] }, // quoted mentions must never ping
     });
   },

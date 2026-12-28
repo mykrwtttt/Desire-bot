@@ -18,9 +18,9 @@ async function grantRole(member, key, ctx, why) {
   if (!await member.roles.add(r, why).then(() => true).catch(() => false)) return false;
   const lvl = ctx.channelOf(member.guild, 'lvl');
   if (lvl?.isTextBased()) await lvl.send({ content: `${member}`, allowedMentions: userMentions([member.id]),
-    embeds: [ctx.embed('role earned', `**${member.user.username}** earned the **${r.name}** role\n\n${ctx.SEP}\n\n» ${why}\n\nThank you for helping Desire grow.`,
+    embeds: [ctx.embed('role earned', `${ctx.SEP}\n\n**${member.user.username}** earned the **${r.name}** role\n\n${ctx.SEP}\n\n» ${why}\n\nThank you for helping Desire grow.\n\n${ctx.SEP}`,
       { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {});
-  await ctx.log(member.guild, 'role earned', `» ${member.user.tag} · ${r.name} · ${why}`, 'mod');
+  await ctx.log(member.guild, 'role earned', `» **Member:** ${member.user.tag}\n\n» **Role:** ${r.name}\n\n» ${why}`, 'mod');
   return true;
 }
 // Shared by the timer sweep and staff force commands: posting the prompt
@@ -29,7 +29,7 @@ async function ask(thread, ctx, forum) {
   const db = ctx.getDb(); db.forums ??= {};
   const spec = promptSpec(forum);
   const sent = await thread.send({ content: `<@${thread.ownerId}>`, allowedMentions: userMentions([thread.ownerId]),
-    embeds: [ctx.embed(spec.title, spec.lines)],
+    embeds: [ctx.embed(spec.title, `${ctx.SEP}\n\n${spec.lines}\n\n${ctx.SEP}`)],
     components: buttons(spec.kind) }).catch(() => null);
   if (!sent) return null; // failed prompt must not auto-close unasked
   db.forums[thread.id] = { owner: thread.ownerId, parent: thread.parentId, forum,
@@ -47,8 +47,8 @@ async function mentionMatches(thread, ctx, st, role, title, line) {
   const picked = rankMatches(members, st.owner, owner ? memberInfo(owner).roles : []);
   const mentions = picked.map(p => `<@${p.id}>`).join(' ');
   await thread.send({ content: mentions || undefined, allowedMentions: userMentions(picked.map(p => p.id)),
-    embeds: [ctx.embed(title, picked.length ? `» ${line}`
-      : '» Nobody matching is around right now. We will check again soon.')] }).catch(() => {});
+    embeds: [ctx.embed(title, `${ctx.SEP}\n\n${picked.length ? `» ${line}`
+      : '» Nobody matching is around right now. We will check again soon.'}\n\n${ctx.SEP}`)] }).catch(() => {});
   return picked;
 }
 async function closeThread(thread, ctx, why) {
@@ -56,7 +56,7 @@ async function closeThread(thread, ctx, why) {
   // Tombstone until archive succeeds, so sweep never re-prompts a closed post.
   db.forums[thread.id] = { ...(db.forums[thread.id] || {}), stage: 'close', askedAt: Date.now() };
   ctx.save();
-  await thread.send({ allowedMentions: NO_MENTIONS, embeds: [ctx.embed('post closed', `» ${why}\n\nThank you for being here.`)] }).catch(() => {});
+  await thread.send({ allowedMentions: NO_MENTIONS, embeds: [ctx.embed('post closed', `${ctx.SEP}\n\n» ${why}\n\nThank you for being here.\n\n${ctx.SEP}`)] }).catch(() => {});
   await thread.setLocked(true, why).catch(() => {});
   const archived = await thread.setArchived(true, why).then(() => true).catch(() => false);
   if (archived) { delete db.forums[thread.id]; ctx.save(); }
@@ -124,7 +124,7 @@ export default {
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('forumtest:yes').setLabel('Yes').setStyle(ButtonStyle.Success).setDisabled(true),
         new ButtonBuilder().setCustomId('forumtest:no').setLabel('No').setStyle(ButtonStyle.Secondary).setDisabled(true));
-      return reply(`${spec.lines}\n\n${ctx.SEP}\n\n**Test preview — nothing was posted and no timers changed.**\n\n${spec.flow}\n\nForce it with \`/${interaction.commandName} mode:force\` inside a #${forum} post, or pick the post with the thread option. Timers then run from the forced prompt: no reply closes the post in 7 days.`,
+      return reply(`${ctx.SEP}\n\n${spec.lines}\n\n${ctx.SEP}\n\n**Test preview — nothing was posted and no timers changed.**\n\n${spec.flow}\n\nForce it with \`/${interaction.commandName} mode:force\` inside a #${forum} post, or pick the post with the thread option. Timers then run from the forced prompt: no reply closes the post in 7 days.`,
         { components: [row] });
     }
     const err = forceTargetError(forum, thread && {
@@ -142,9 +142,9 @@ export default {
     if (!sent) return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed(spec.title,
       'Could not post the prompt in that post. Nothing was changed.')] });
     await ctx.log(interaction.guild, 'forum prompt forced',
-      `» #${forum} post ${thread.id} forced by ${interaction.user.tag}; timers reset from now`, 'bot');
+      `» **Forum:** #${forum}\n\n» **Post:** <#${thread.id}>\n\n» **By:** ${interaction.user.tag}\n\n» Timers reset from now`, 'bot');
     return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed(spec.title,
-      `Prompt posted in ${thread} and timers reset from now.\n\n${spec.flow}`)] });
+      `${ctx.SEP}\n\n» Prompt posted in <#${thread.id}> and timers reset from now.\n\n${spec.flow}\n\n${ctx.SEP}`)] });
   },
   register(ctx) {
     ctx.client.once(Events.ClientReady, () => {
@@ -231,7 +231,7 @@ export default {
     if (next === 'need') {
       db.forums[thread.id] = { ...st, forum: forumOf(ctx, thread.guild, thread.parentId) || st.forum || 'help', stage: 'need', askedAt: Date.now() }; ctx.save();
       await thread.send({ content: `<@${st.owner}>`, allowedMentions: userMentions([st.owner]),
-        embeds: [ctx.embed('do you still need help?', '» **Yes** — we will bring helpers here\n\n» **No** — we will check again in 7 days')],
+        embeds: [ctx.embed('do you still need help?', `${ctx.SEP}\n\n» **Yes** — we will bring helpers here\n\n» **No** — we will check again in 7 days\n\n${ctx.SEP}`)],
         components: buttons('need') }).catch(() => {});
       return true;
     }
@@ -252,7 +252,7 @@ export default {
     }
     // wait: check again in 7 days
     db.forums[thread.id] = { ...st, forum: forumOf(ctx, thread.guild, thread.parentId) || st.forum || 'help', stage: 'wait', askedAt: Date.now() }; ctx.save();
-    await thread.send({ allowedMentions: NO_MENTIONS, embeds: [ctx.embed('no problem', '» We will ask again in 7 days.')] }).catch(() => {});
+    await thread.send({ allowedMentions: NO_MENTIONS, embeds: [ctx.embed('no problem', `${ctx.SEP}\n\n» We will ask again in 7 days.\n\n${ctx.SEP}`)] }).catch(() => {});
     return true;
   },
 };
