@@ -8,7 +8,7 @@ import {
 } from '@discordjs/voice';
 import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, ytdlpTarget, tracksFromInfo } from '../lib/musicQuery.js';
-import { YT_CLIENTS, YT_FORMATS, SELF_TEST_URL, attemptPlan, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText } from '../lib/ytdlp.js';
+import { YT_CLIENTS, YT_FORMATS, SELF_TEST_URL, attemptPlan, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText, verboseTailChunks, potObtainedFrom } from '../lib/ytdlp.js';
 import { startPotProvider, potReadyPromise, potUrl, potEnv, pluginDir, canImpersonate, STANDALONE } from '../lib/potProvider.js';
 import { progressBar } from '../lib/ui.js';
 
@@ -240,18 +240,24 @@ function verboseProbe(ctx) {
     // #bot-logs shows obtained YES/NO with the reason.
     const proc = spawn(ytdlpBin(ctx.config), ['-v', '--skip-download', '--no-playlist', '-f', 'bestaudio/best', ...ytArgs('mweb', { potTrace: true }), SELF_TEST_URL], { env: potEnv() });
     let err=''; const t=setTimeout(()=>{proc.kill('SIGKILL');resolve(err);},45_000);
-    proc.stderr.on('data',d=>{err=(err+d).slice(-8000);});
-    proc.stdout.on('data',d=>{err=(err+d).slice(-8000);});
+    // Keep the full verbose output (64k cap): the old 8k tail cut the
+    // pot_trace lines, so bot-logs showed NO with no reason.
+    proc.stderr.on('data',d=>{err=(err+d).slice(-65536);});
+    proc.stdout.on('data',d=>{err=(err+d).slice(-65536);});
     proc.on('error',()=>{clearTimeout(t);resolve(err);});
     proc.on('close',()=>{clearTimeout(t);resolve(err);});
   });
 }
 async function selfTest(ctx, log) {
   const verbose = await verboseProbe(ctx);
-  const potLines = verbose.split('\n').filter(l=>/PO Token Providers|bgutil|pot token|generating a|fetching.*token|visitor|\[pot/i.test(l)).map(l=>l.replace(/([A-Za-z0-9_-]{40,})/g,'<redacted>')).slice(0,10);
-  const potObtained = /(generating|fetching|fetched|obtained|generated).*po token|po token.*(obtained|fetched|generated|success)/i.test(verbose)
-    && !/unavailable|failed to (fetch|generate|obtain)|no po token/i.test(verbose);
-  log('music PO-token check', `» PO token obtained: ${potObtained ? 'YES' : 'NO'} · provider: ${potUrl() || 'NOT READY'} (http only)\n` + (potLines.length ? '» '+potLines.join('\n» ').slice(0,1400) : '» No bgutil PO-token provider line in yt-dlp verbose output — plugin NOT loaded.'));
+  const potObtained = potObtainedFrom(verbose);
+  log('music PO-token check', `» PO token obtained: ${potObtained ? 'YES' : 'NO'} · provider: ${potUrl() || 'NOT READY'} (http only)\n» full verbose tail in next message(s), tokens redacted`);
+  // Full verbose stderr tail (redacted, chunked for embed limits) so
+  // the exact pot trace / plugin error is visible in #bot-logs.
+  const chunks = verboseTailChunks(verbose);
+  if (!chunks.length) log('music verbose tail', '» (empty — yt-dlp produced no output)');
+  chunks.forEach((c, i) => log(`music verbose tail ${i + 1}/${chunks.length}`,
+    '» ' + c.split('\n').join('\n» ')));
   for (const client of YT_CLIENTS) {
     try {
       const tracks = await resolveOnce(ctx.config,
