@@ -20,14 +20,14 @@ jobs:
               if [ -f "${d}.github/workflows/desire-bot.yml" ]; then SRC="${d%/}"; break; fi
             done
           fi
-          echo "Extracted contents:"
           find /tmp/extract -maxdepth 4 -type f | sort
           test -f "$SRC/.github/workflows/desire-bot.yml"
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp -a "$SRC"/. .
           rm -rf __MACOSX .DS_Store
-          rm -f desire-bot-actions.zip .github/workflows/temp-test.yml .github/workflows/unzip-bootstrap.yml
-          test -f .github/workflows/desire-bot.yml
+          rm -f desire-bot-actions.zip
+          mv .github/workflows/desire-bot.yml desire-bot-workflow.yml.txt
+          git checkout HEAD -- .github/workflows/temp-test.yml .github/workflows/unzip-bootstrap.yml
           ls -la
           ls -la .github/workflows
       - name: Commit extracted bot code
