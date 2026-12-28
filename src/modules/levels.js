@@ -45,7 +45,7 @@ function rankOf(db, id) {
 }
 export default {
   name: 'levels',
-  commands: ['level', 'rank', 'leaderboard'],
+  commands: ['level', 'rank', 'leaderboard', 'xp', 'setlevel'],
   register(ctx) {
     ctx.client.once(Events.ClientReady, (c) => {
       setTimeout(async () => {
@@ -62,7 +62,7 @@ export default {
       msg.channel.id === channelId(msg.guild, 'lvl') || msg.channel.id === channelId(msg.guild, 'cmds');
     if (excluded || !canGainXp(rec.lastXpAt, now, config.xpCooldownSec * 1000)) return true;
     const before = levelFromXp(rec.xp);
-    rec.xp += xpGain(); rec.lastXpAt = now; save();
+    rec.xp += xpGain(Math.random, config.xpMin, config.xpMax); rec.lastXpAt = now; save();
     const after = levelFromXp(rec.xp);
     if (after > before) {
       const p = levelProgress(rec.xp);
@@ -84,6 +84,29 @@ export default {
   },
   async onCommand(interaction, ctx) {
     const db = ctx.getDb();
+    if (interaction.commandName === 'xp' || interaction.commandName === 'setlevel') {
+      if (!ctx.isStaff(interaction.member) && !interaction.member.permissions?.has?.('Administrator'))
+        return interaction.reply({ ephemeral: true, embeds: [ctx.embed('admin only', 'Only admins can change XP or levels.')] });
+      const target = interaction.options.getUser('user', true);
+      const rec = ctx.user(target.id); const before = rec.xp || 0;
+      if (interaction.commandName === 'setlevel') rec.xp = xpForLevel(interaction.options.getInteger('level', true));
+      else {
+        const amt = interaction.options.getInteger('amount', true), sub = interaction.options.getSubcommand();
+        rec.xp = sub === 'add' ? before + amt : sub === 'remove' ? Math.max(0, before - amt) : amt;
+      }
+      ctx.save();
+      const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+      if (member) for (const [lvl, key] of REWARDS) {
+        const r = ctx.roleOf(interaction.guild, key); if (!r) continue;
+        if (levelFromXp(rec.xp) >= lvl && !member.roles.cache.has(r.id)) await member.roles.add(r, `lvl ${lvl}`).catch(() => {});
+        if (levelFromXp(rec.xp) < lvl && member.roles.cache.has(r.id)) await member.roles.remove(r, 'level lowered by admin').catch(() => {});
+      }
+      await ctx.log(interaction.guild, 'XP changed by admin',
+        `» ${target.tag} · ${before} → ${rec.xp} XP · level ${levelFromXp(rec.xp)} · by ${interaction.user.tag}`, 'mod');
+      return interaction.reply({ embeds: [ctx.embed('XP updated',
+        `**${target.username}** is now **level ${levelFromXp(rec.xp)}**\n\n${ctx.SEP}\n\n» XP: ${before} → **${rec.xp}**`,
+        { thumbnail: target.displayAvatarURL() })] });
+    }
     if (interaction.commandName === 'leaderboard') {
       const { sorted } = rankOf(db, interaction.user.id);
       const medals = ['🥇', '🥈', '🥉'];

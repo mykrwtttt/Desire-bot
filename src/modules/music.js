@@ -8,7 +8,7 @@ import {
 } from '@discordjs/voice';
 import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, ytdlpTarget, tracksFromInfo } from '../lib/musicQuery.js';
-import { YT_CLIENTS, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText } from '../lib/ytdlp.js';
+import { YT_CLIENTS, YT_FORMATS, SELF_TEST_URL, attemptPlan, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText } from '../lib/ytdlp.js';
 import { startPotProvider, potUrl, pluginDir, canImpersonate, STANDALONE } from '../lib/potProvider.js';
 import { progressBar } from '../lib/ui.js';
 
@@ -53,7 +53,9 @@ async function resolveTracks(config, parsed, requestedBy) {
         impersonateOff = true; // zipapp/no curl_cffi: retry ladder without it
         return resolveTracks(config, parsed, requestedBy);
       }
-      if (!isBotCheck(e.message)) throw e;
+      // Retry every client on ANY failure (bot-check, 403, format,
+      // network) — a different client often succeeds.
+      console.error(`music resolve ${client} failed:`, e.message);
     }
   }
   throw lastErr;
@@ -131,10 +133,12 @@ function playCurrent(guildId, ctx) {
     return;
   }
   clearTimeout(s.idleTimer); killProc(s);
-  const client = YT_CLIENTS[Math.min(s.ytClientIdx || 0, YT_CLIENTS.length - 1)];
+  if (s.attemptTrack !== track) { s.attemptTrack = track; s.attemptIdx = 0; }
+  const plan = attemptPlan();
+  const attempt = plan[Math.min(s.attemptIdx || 0, plan.length - 1)];
   const proc = spawn(ytdlpBin(ctx.config),
-    ['-f', 'bestaudio/best', '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3',
-     ...ytArgs(client), track.url]);
+    ['-f', attempt.format, '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3',
+     ...ytArgs(attempt.client), track.url]);
   s.proc = proc;
   let err = '';
   s.streamError = null; s.streamBytes = 0;
@@ -149,9 +153,10 @@ function playCurrent(guildId, ctx) {
         impersonateOff = true;
         return playCurrent(guildId, ctx);
       }
-      if (isBotCheck(why) && (s.ytClientIdx || 0) < YT_CLIENTS.length - 1) {
-        s.ytClientIdx = (s.ytClientIdx || 0) + 1;
-        console.error(`music bot-check, trying client ${YT_CLIENTS[s.ytClientIdx]}`);
+      if ((s.attemptIdx || 0) < attemptPlan().length - 1) {
+        s.attemptIdx = (s.attemptIdx || 0) + 1;
+        const next = attemptPlan()[s.attemptIdx];
+        console.error(`music stream failed (${why}), trying ${next.client} / ${next.format}`);
         return playCurrent(guildId, ctx);
       }
       s.streamError = why;
@@ -224,6 +229,23 @@ async function ensureConnection(interaction, ctx) {
   return { connection, channel: target };
 }
 
+// Startup self-test: resolve a known YouTube video through the client
+// ladder and report to #bot-logs, so a broken host/IP is visible at boot
+// instead of on the first /play.
+async function selfTest(ctx, log) {
+  for (const client of YT_CLIENTS) {
+    try {
+      const tracks = await resolveOnce(ctx.config,
+        { kind: 'url', target: SELF_TEST_URL }, null, client);
+      log('music self-test passed',
+        `» YouTube resolve OK via client ${client} · formats ${YT_FORMATS.join(' → ')} · ${tracks[0]?.title || 'known video'}`);
+      return true;
+    } catch (e) { console.error(`music self-test ${client}:`, e.message); }
+  }
+  log('music self-test failed',
+    '» YouTube resolve failed on every client (web, mweb, android_vr, tv_downgraded, web_embedded). Music may not work on this host/IP.');
+  return false;
+}
 export default {
   name: 'music',
   // Startup: PO-token provider + yt-dlp nightly update check (non-fatal,
@@ -234,8 +256,10 @@ export default {
       const guild = ctx.client.guilds?.cache.get(ctx.config.guildId) || ctx.client.guilds?.cache.first();
       if (guild) ctx.log(guild, title, desc, 'bot').catch(() => {});
     };
-    if (ctx.client.isReady?.()) startPotProvider(log);
-    else ctx.client.once('ready', () => startPotProvider(log));
+    const boot = () => { startPotProvider(log);
+      setTimeout(() => selfTest(ctx, log).catch(() => {}), 20_000); };
+    if (ctx.client.isReady?.()) boot();
+    else ctx.client.once('ready', boot);
   },
   commands: ['music', 'play', 'skip', 'stop', 'queue', 'pause', 'resume', 'volume'],
   // Leave when the voice channel empties of humans (60s grace).
