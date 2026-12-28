@@ -180,11 +180,7 @@ export default {
       if (next === 'partners') {
         // Onboarding opt-in role, whatever its exact name is in the server.
         const role = lookingRole(thread.guild, ctx);
-        // Never mention someone who already has a buddy, even if an old
-        // looking-for-partner role is still on them.
-        const paired = ctx.getDb().buddy?.pairs || {};
-        const liveRole = role && { members: new Map([...role.members].filter(([id]) => !paired[id])) };
-        await mentionMatches(thread, ctx, st, liveRole, 'partner match',
+        await mentionMatches(thread, ctx, st, role, 'partner match',
           'You match well with this member. Say hello and grow together.');
       } else {
         const role = ctx.roleOf(thread.guild, HELPER_ROLE[forum]);
