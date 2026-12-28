@@ -87,8 +87,18 @@ function playCurrent(guildId, ctx) {
     ['-f', 'bestaudio/best', '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3', track.url]);
   s.proc = proc;
   let err = '';
+  s.streamError = null; s.streamBytes = 0;
   proc.stderr.on('data', d => { err = (err + d).slice(-500); });
-  proc.on('error', e => { console.error('yt-dlp spawn failed:', e.message); });
+  proc.stdout.on('data', d => { s.streamBytes += d.length; });
+  proc.on('error', e => { s.streamError = e.message; console.error('yt-dlp spawn failed:', e.message); });
+  proc.on('close', code => {
+    if (code !== 0 && s.streamBytes === 0) {
+      s.streamError = err.trim().split('\n').pop() || `yt-dlp exit ${code}`;
+      console.error('music stream failed:', s.streamError);
+      ctx.log?.(s.guild, 'music stream failed', `» ${track.title}\n» ${s.streamError}`).catch?.(() => {});
+      s.textChannel?.send(`music stream fail ho gaya: ${s.streamError}\nYouTube kabhi server IP ko bot-check me rokta hai, dusra song ya SoundCloud try karo`).catch(() => {});
+    }
+  });
   proc.stdout.on('error', () => {});
   const resource = createAudioResource(proc.stdout, {
     inputType: StreamType.Arbitrary, metadata: track, inlineVolume: true,
@@ -120,7 +130,14 @@ async function ensureConnection(interaction, ctx) {
   const perms = target.permissionsFor(me);
   if (!perms?.has([PermissionFlagsBits.Connect, PermissionFlagsBits.Speak]))
     return { error: `mujhe ${target} me Connect + Speak permission chahiye` };
-  const existing = getVoiceConnection(guild.id);
+  let existing = getVoiceConnection(guild.id);
+  // Stale connection: cached state says Ready but bot is not actually in
+  // voice (seen live: 'playing' reply, bot never joined). Trust the
+  // guild voice state, not the cached connection.
+  if (existing && guild.members.me?.voice?.channelId !== existing.joinConfig.channelId) {
+    try { existing.destroy(); } catch {}
+    existing = null;
+  }
   if (existing && existing.joinConfig.channelId !== target.id) {
     const s = sessions.get(guild.id);
     if (s?.queue.current) return { error: `music already <#${existing.joinConfig.channelId}> me chal rha hai, wahi aao` };
@@ -206,12 +223,24 @@ export default {
       if (!tracks.length) return interaction.editReply('kuch ni mila, dusra naam try karo');
       const joined = await ensureConnection(interaction, ctx).catch(e => ({ error: e.message }));
       if (joined.error) return interaction.editReply(joined.error);
-      s.connection = joined.connection; s.textChannel = interaction.channel;
+      s.connection = joined.connection; s.textChannel = interaction.channel; s.guild = interaction.guild;
       joined.connection.subscribe(s.player);
       const wasPlaying = !!s.queue.current;
       const accepted = s.queue.add(tracks);
       if (!accepted) return interaction.editReply('queue full hai, pehle kuch khatam hone do');
-      if (!wasPlaying) { s.queue.next(); playCurrent(guildId, ctx); }
+      if (!wasPlaying) {
+        s.queue.next(); playCurrent(guildId, ctx);
+        // Only claim 'playing' once audio actually starts / bytes flow.
+        const started = await Promise.race([
+          entersState(s.player, AudioPlayerStatus.Playing, 12_000).then(() => true).catch(() => false),
+          new Promise(r => setTimeout(() => r(s.streamBytes > 0), 12_000)),
+        ]);
+        if (!started || s.streamError) {
+          const why = s.streamError || 'audio start ni hua (stream timeout)';
+          ctx.log?.(interaction.guild, 'music failed', `» ${tracks[0].title}\n» ${why}`).catch?.(() => {});
+          return interaction.editReply(`playing ni ho paya: ${why}\nYouTube server IP ko bot-check me rok sakta hai. dusra song/link ya SoundCloud try karo`);
+        }
+      }
       const first = tracks[0];
       return interaction.editReply({ embeds: [ctx.embed(wasPlaying ? 'queued' : 'playing',
         `${ctx.SEP}\n» **${first.title}** · ${formatDuration(first.duration)}` +
