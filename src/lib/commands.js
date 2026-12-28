@@ -58,6 +58,10 @@ export const COMMANDS = [
     { name: 'mode', description: 'off / track / queue', type: 3, required: true,
       choices: [{ name: 'off', value: 'off' }, { name: 'track', value: 'track' }, { name: 'queue', value: 'queue' }] }] },
   { name: 'shuffle', description: 'Shuffle the music queue' },
+  { name: 'translate', description: 'Translate text to English (only you see the result)', options: [
+    { name: 'text', description: 'Text to translate', type: 3, required: true, max_length: 1000 }] },
+  // Message context menu: right-click / long-press a message -> Apps.
+  { name: 'Translate to English', type: 3 },
   { name: 'welcome-test', description: 'Admin only: simulate the welcome message', options: [userOpt(false)] },
   { name: 'leave-test', description: 'Admin only: simulate the leave message', options: [userOpt(false)] },
 ];
