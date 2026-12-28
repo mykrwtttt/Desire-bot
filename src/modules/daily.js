@@ -1,5 +1,6 @@
 import { Events } from 'discord.js';
 import { dailyForDate, istParts, shouldPostDaily } from '../lib/daily.js';
+import { dailyAlreadyPosted } from '../lib/catchup.js';
 
 // Daily post in #daily at 7:00 AM IST: quote + one small task, text embed.
 // (Manga image cards cannot be generated inside the bot — text only.)
@@ -21,6 +22,11 @@ export default {
     const ch = guild && channelOf(guild, 'daily');
     if (!ch?.isTextBased()) return;
     const { date } = istParts();
+    // History guard: data lost / fresh host must not double-post today.
+    const hist = await ch.messages.fetch({ limit: 30 }).catch(() => null);
+    if (hist && dailyAlreadyPosted([...hist.values()], client.user.id, date)) {
+      db.lastDailyPost = date; save(); return;
+    }
     const { quote, task } = dailyForDate(date);
     const msg = await ch.send({ embeds: [embed('daily',
       `${SEP}\n**${quote}**\n\n🎯 **Today's small task**\n${task}\n\n` +

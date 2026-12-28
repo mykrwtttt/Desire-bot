@@ -1,6 +1,7 @@
 import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { FORUMS, LIFECYCLE_FORUMS, HELPER_ROLE, countContribution, countBump, isBumpSuccess, nextStage, dueAction, rankMatches } from '../lib/forum.js';
 import { isMeaningful } from '../lib/anticheat.js';
+import { forumPromptState } from '../lib/catchup.js';
 
 const forumOf = (ctx, guild, parentId) => FORUMS.find(f => ctx.channelId(guild, f) === parentId) || null;
 const buttons = (kind) => [new ActionRowBuilder().addComponents(
@@ -68,6 +69,16 @@ async function sweep(ctx) {
         db.forums[thread.id] = { owner: thread.ownerId, parent: thread.parentId, forum: f,
           stage: 'new', askedAt: thread.createdTimestamp || Date.now() };
         ctx.save();
+      }
+      // Catch-up: db lost but bot already asked -> restore stage from
+      // thread history instead of asking the same question again.
+      if (db.forums[thread.id].stage === 'new') {
+        const msgs = await thread.messages.fetch({ limit: 50 }).catch(() => null);
+        const restored = msgs && forumPromptState([...msgs.values()], ctx.client.user.id);
+        if (restored) {
+          db.forums[thread.id] = { ...db.forums[thread.id], ...restored };
+          ctx.save();
+        }
       }
       const st = { forum: f, ...db.forums[thread.id] };
       const act = dueAction(st, Date.now());

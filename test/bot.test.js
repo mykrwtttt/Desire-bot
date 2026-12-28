@@ -471,3 +471,71 @@ test('auto member role join + boot sync, bots excluded',async()=>{
   assert.match(bs,/syncMemberRole\(members\.values\(\), ctx\.roleOf\)/); // boot sync
   assert.match(bs,/@member granted to/);
 });
+
+import {streakFromDates,mergeStreak,mergeHelperCounts,unseenBumps,missedJoins,dailyAlreadyPosted,forumPromptState} from '../src/lib/catchup.js';
+test('offline catch-up merges are idempotent, no duplicates',()=>{
+  // Streak rebuilt from history dates
+  assert.deepEqual(streakFromDates(['2026-12-26','2026-12-27','2026-12-28'],'2026-12-28'),
+    {count:3,lastDate:'2026-12-28',best:3});
+  assert.equal(streakFromDates(['2026-12-20','2026-12-21'],'2026-12-28').count,0); // stale run
+  const rec={progressStreak:{count:1,lastDate:'2026-12-27',best:5}};
+  assert.equal(mergeStreak(rec,['2026-12-26','2026-12-27','2026-12-28'],'2026-12-28').changed,true);
+  assert.deepEqual(rec.progressStreak,{count:3,lastDate:'2026-12-28',best:5}); // best kept
+  assert.equal(mergeStreak(rec,['2026-12-26','2026-12-27','2026-12-28'],'2026-12-28').changed,false); // re-run no-op
+  // Helper counts max-merge, never double-counted
+  const h={forumHelp:{help:12}};
+  assert.deepEqual(mergeHelperCounts(h,{help:10,partner:11}).earned,['help','partner']);
+  assert.equal(h.forumHelp.help,12); // live count not downgraded/doubled
+  assert.equal(mergeHelperCounts(h,{help:10,partner:11}).changed,false);
+  // Bumps unseen by message id only
+  const msgs=[{id:'1'},{id:'2'},{id:'3'}];
+  assert.deepEqual(unseenBumps(msgs,['1','3']).map(m=>m.id),['2']);
+  assert.deepEqual(unseenBumps(msgs,['1','2','3']),[]);
+  // Missed joins: after heartbeat, human, not welcomed; first boot = none
+  const mk=(id,joined,bot=false,pending=false)=>({id,joinedTimestamp:joined,pending,user:{bot}});
+  assert.deepEqual(missedJoins([mk('a',2000)],null,[]),[]);
+  assert.deepEqual(missedJoins([mk('a',2000),mk('b',500),mk('c',3000,true),mk('d',3000,false,true),mk('e',3000)],1000,['e']).map(m=>m.id),['a']);
+  // Daily history guard
+  const noonIST=Date.parse('2026-12-28T06:30:00Z');
+  assert.equal(dailyAlreadyPosted([{author:{id:'bot'},embeds:[{title:'daily'}],createdTimestamp:noonIST}],'bot','2026-12-28'),true);
+  assert.equal(dailyAlreadyPosted([{author:{id:'bot'},embeds:[{title:'daily'}],createdTimestamp:noonIST}],'bot','2026-12-29'),false);
+  assert.equal(dailyAlreadyPosted([{author:{id:'x'},embeds:[{title:'daily'}],createdTimestamp:noonIST}],'bot','2026-12-28'),false);
+  // Forum prompt restore from history
+  assert.deepEqual(forumPromptState([
+    {author:{id:'bot'},embeds:[{title:'is your issue resolved?'}],createdTimestamp:100},
+    {author:{id:'bot'},embeds:[{title:'do you still need help?'}],createdTimestamp:200},
+    {author:{id:'u'},embeds:[{title:'is your issue resolved?'}],createdTimestamp:300}],'bot'),
+    {stage:'need',askedAt:200});
+  assert.equal(forumPromptState([],'bot'),null);
+  // Wiring: catchup module registered, heartbeat + boot reconcile
+  const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
+  assert.match(idx,/catchup/);
+  const cu=readFileSync(new URL('../src/modules/catchup.js',import.meta.url),'utf8');
+  for(const s of ['syncMemberRole','syncRewardRoles','missedJoins','mergeHelperCounts','mergeStreak','unseenBumps','lastSeenAt','offline catch-up'])
+    assert.match(cu,new RegExp(s));
+  const d=readFileSync(new URL('../src/modules/daily.js',import.meta.url),'utf8');
+  assert.match(d,/dailyAlreadyPosted/);
+  const f=readFileSync(new URL('../src/modules/forum.js',import.meta.url),'utf8');
+  assert.match(f,/forumPromptState/);
+});
+
+import {isElf,isZip,isCorruptBinaryError,parseShaSums,pickYtdlpCommand} from '../src/lib/ytdlp.js';
+test('corrupt yt-dlp guard: magic, sha sums, command pick',()=>{
+  assert.equal(isElf(Buffer.from([0x7f,0x45,0x4c,0x46,2])),true);
+  assert.equal(isElf(Buffer.from('<!DOCTYPE html>')),false);
+  assert.equal(isZip(Buffer.from([0x50,0x4b,0x03,0x04])),true);
+  assert.equal(isZip(Buffer.from([0x7f,0x45,0x4c,0x46])),false);
+  assert.ok(isCorruptBinaryError('[PYI-123:ERROR] zlib.error: Error -3 while decompressing data: incorrect header check'));
+  const sums=parseShaSums('a'.repeat(64)+'  yt-dlp_linux\n'+'B'.repeat(64)+' *yt-dlp.exe\ngarbage\n');
+  assert.equal(sums.get('yt-dlp_linux'),'a'.repeat(64));
+  assert.equal(sums.get('yt-dlp.exe'),'b'.repeat(64));
+  assert.equal(sums.size,2);
+  assert.deepEqual(pickYtdlpCommand({standaloneOk:true,pipOk:true}),
+    {cmd:'bin/yt-dlp-standalone',prefix:[],impersonate:true,kind:'standalone'});
+  // corrupt standalone quarantined -> pip module fallback
+  assert.deepEqual(pickYtdlpCommand({standaloneOk:false,pipOk:true,bundledOk:true}),
+    {cmd:'python3',prefix:['-m','yt_dlp'],impersonate:true,kind:'pip'});
+  assert.equal(pickYtdlpCommand({bundledOk:true}).kind,'bundled');
+  assert.equal(pickYtdlpCommand({}).kind,'path');
+  assert.equal(pickYtdlpCommand({configPath:'/usr/bin/yt-dlp'}).cmd,'/usr/bin/yt-dlp');
+});

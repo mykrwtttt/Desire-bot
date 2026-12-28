@@ -9,11 +9,13 @@ import { grantAutoRoles } from '../lib/autorole.js';
 // Admin /welcome-test and /leave-test simulate the same messages for the
 // invoker (or a chosen member) without roles or real join/leave logs.
 let sendWelcomeFn, sendLeaveFn, isAdminFn;
+// Catch-up module reuses the exact same welcome for missed joins.
+export const welcomeApi = { send: (member) => sendWelcomeFn?.(member) };
 export default {
   name: 'welcome',
   commands: ['welcome-test', 'leave-test'],
   register(ctx) {
-    const { client, config, embed, SEP, roleOf, channelOf, log, isEnabled, isOwner } = ctx;
+    const { client, config, embed, SEP, roleOf, channelOf, log, isEnabled, isOwner, getDb, save } = ctx;
     const welcomed = new Map(); // memberId -> ts, duplicate-event guard
     const mention = (guild, key) => {
       const ch = channelOf(guild, key);
@@ -67,6 +69,11 @@ export default {
       const now = Date.now();
       if (now - (welcomed.get(member.id) || 0) < 60_000) return; // never twice
       welcomed.set(member.id, now);
+      // Persist welcomed ids so offline catch-up never welcomes twice.
+      const db = getDb(); db.catchup ??= {}; db.catchup.welcomed ??= [];
+      if (!db.catchup.welcomed.includes(member.id))
+        db.catchup.welcomed = [...db.catchup.welcomed.slice(-499), member.id];
+      save();
       for (const [id, ts] of welcomed) if (now - ts > 3_600_000) welcomed.delete(id);
       const auto = await grantAutoRoles(member, roleOf);
       if (auto.errors.length)
