@@ -38,9 +38,9 @@ export const isImpersonateError = (e) =>
 export function ytArgs(client, opts = {}) {
   const args = ['--js-runtimes', 'node'];
   if (opts.pluginDir) args.push('--plugin-dirs', opts.pluginDir);
-  if (client) args.push('--extractor-args', `youtube:player_client=${client}`);
+  if (client) args.push('--extractor-args', `youtube:player_client=${client}${['web','mweb'].includes(client) ? ';player_skip=webpage,configs' : ''}`);
   if (opts.potUrl)
-    args.push('--extractor-args', `youtubepot-bgutilhttp:base_url=${opts.potUrl}`);
+    args.push('--extractor-args', `youtubepot-bgutilhttp:base_url=${opts.potUrl}${opts.disableInnertube ? ';disable_innertube=1' : ''}`);
   if (opts.impersonate) args.push('--impersonate', 'chrome');
   return args;
 }
