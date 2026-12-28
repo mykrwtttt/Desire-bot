@@ -53,7 +53,7 @@ test('commands defined',()=>{
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
      'rank','leaderboard','xp','setlevel','daily','buddy','report','streak','supporter',
-     'nowplaying','loop','shuffle']);
+     'nowplaying','loop','shuffle','welcome-test','leave-test']);
 });
 test('music queue',()=>{
   const q=new GuildQueue(3), t=n=>({title:n,url:'https://youtu.be/'+n});
@@ -267,6 +267,12 @@ test('admin xp commands + settings',()=>{
   assert.equal(xp.default_member_permissions,'8');
   assert.equal(sl.default_member_permissions,'8');
   assert.equal(COMMANDS.find(c=>c.name==='setup'),undefined); // removed, hardcoded defaults
+  for (const n of ['welcome-test','leave-test']) {
+    const c=COMMANDS.find(x=>x.name===n);
+    assert.ok(c, n); assert.equal(c.default_member_permissions,'8'); // admin only
+    assert.deepEqual(c.options.map(o=>o.name),['user']);
+    assert.equal(c.options[0].required,false);
+  }
 });
 test('247 command + music-247 setting',()=>{
   const c=COMMANDS.find(x=>x.name==='247');

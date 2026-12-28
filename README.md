@@ -10,7 +10,7 @@ is kept light (see Music).
 
 ## Features (src/modules/, one file per feature)
 
-- **welcome**: welcome/leave DM embed (Desire dark `#232428`, ━ separator)
+- **welcome**: single welcome/leave embed in #chat (auto-delete 30s) + DM embed, English, no timestamp/title emoji; admin `/welcome-test [user]` and `/leave-test [user]` simulate them
   + log; autorole `member` + `updates` on join. Leave DM is best-effort
   (Discord may block DMs after leaving); the log always happens.
 - **levels**: 15–25 XP/message, 60s cooldown, level-ups in #lvl, roles at
