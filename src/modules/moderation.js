@@ -2,8 +2,9 @@ import { PermissionFlagsBits } from 'discord.js';
 import { loadavg, totalmem, freemem } from 'node:os';
 import {
   PREFIX, parseDuration, MAX_TIMEOUT_MS, formatUptime,
-  purgeBatches, PURGE_MAX, PURGE_OLD_INDIVIDUAL_CAP, helpText, helpFields,
+  purgeBatches, PURGE_MAX, PURGE_OLD_INDIVIDUAL_CAP,
 } from '../lib/moderation.js';
+import { helpPage, helpComponents, parseHelpCustomId, resolveHelpPress } from '../lib/help.js';
 import { addWarning, warningsToShow, clearWarnings } from '../lib/warnings.js';
 import { announceTargetError } from '../lib/announce.js';
 import { NO_MENTIONS, denialText, cooldownText, withNoMentions } from '../lib/access.js';
@@ -20,6 +21,31 @@ const NEED = {
   warnings: P.ManageMessages, announce: P.ManageMessages,
 };
 const MOD_COMMANDS = Object.keys(NEED);
+
+// Paginated /help visibility: admin sees Admin page, staff sees Staff
+// page, members never see either (overview included).
+const helpLevel = (ctx, member) =>
+  ctx.isAdmin?.(member) ? 2 : ctx.isStaff?.(member) ? 1 : 0;
+
+function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now()) {
+  const level = helpLevel(ctx, member);
+  const view = helpPage(level, page);
+  const quickSpecs = view.overview
+    ? [actionButton(UI_BUTTONS.map, 'Server map'),
+       actionButton(UI_BUTTONS.guide, 'Guide'),
+       ...(ctx.channelButtons ? ctx.channelButtons(guild,
+         [['Find a partner', 'partner'], ['Get help', 'help']]) : [])]
+    : (ctx.channelButtons && view.links.length
+        ? ctx.channelButtons(guild, view.links) : []);
+  return {
+    embeds: [ctx.embed(view.title, view.description, { footer: view.footer })],
+    components: ctx.buttons
+      ? ctx.buttons(...helpComponents({
+          ownerId: member.id, level, page: view.page, issuedAt, quickSpecs }))
+      : [],
+    allowedMentions: NO_MENTIONS,
+  };
+}
 
 function allowed(ctx, member, cmd) {
   if (!member) return false;
@@ -90,17 +116,7 @@ export default {
       reply({ embeds: [ctx.embed(title, desc)], ...extra }, opts);
     const err = (desc) => reply({ embeds: [ctx.embed('not allowed', desc)] });
     if (cmd === 'help')
-      return reply({
-        embeds: [ctx.embed('commands',
-          `${ctx.SEP}\n\n» Every Desire command, grouped below.\n\n${ctx.SEP}`,
-          { fields: helpFields() })],
-        components: ctx.buttons ? ctx.buttons([
-          actionButton(UI_BUTTONS.map, 'Server map'),
-          actionButton(UI_BUTTONS.guide, 'Guide'),
-          ...(ctx.channelButtons ? ctx.channelButtons(guild,
-            [['Find a partner', 'partner'], ['Get help', 'help']]) : []),
-        ]) : [],
-      });
+      return reply(helpPayload(ctx, guild, member));
     if (cmd === 'stats') {
       const mem = process.memoryUsage();
       const mb = (n) => `${(n / 1048576).toFixed(0)} MB`;
@@ -247,6 +263,34 @@ export default {
       await log('warn', `» **Member:** ${target.user.tag}\n\n» **Warning:** #${count}\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
       return ok('warning', `**${target.user.tag}** warned · total **${count}**\n\n» Reason: ${reason}`);
     }
+  },
+
+  // Paginated /help buttons + page menu. Only the invoker can browse;
+  // state lives in the customId, so it survives restarts until expiry.
+  async onButton(interaction, ctx) {
+    const state = parseHelpCustomId(interaction.customId);
+    if (!state) return false;
+    const resolved = resolveHelpPress(state, {
+      userId: interaction.user.id,
+      currentLevel: helpLevel(ctx, interaction.member),
+      selectValue: interaction.values?.[0] || null,
+    });
+    if (resolved.error === 'not-yours') {
+      await interaction.reply({ ephemeral: true, allowedMentions: NO_MENTIONS,
+        embeds: [ctx.embed('help', 'This help menu belongs to someone else. Run `/help` to get your own.')] })
+        .catch(() => {});
+      return true;
+    }
+    if (resolved.error) {
+      await interaction.update({ allowedMentions: NO_MENTIONS, components: [],
+        embeds: [ctx.embed('help', 'This help menu has expired. Run `/help` again.')] })
+        .catch(() => {});
+      return true;
+    }
+    await interaction.update(helpPayload(
+      ctx, interaction.guild, interaction.member, resolved.page, resolved.issuedAt))
+      .catch(() => {});
+    return true;
   },
 
   async onCommand(interaction, ctx) {
