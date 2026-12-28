@@ -8,8 +8,14 @@ export function nextProgressStreak(rec = {}, today) {
   const dayMs = 86_400_000;
   const diff = prev.lastDate
     ? Math.round((Date.parse(today) - Date.parse(prev.lastDate)) / dayMs) : null;
-  const count = diff === 1 ? prev.count + 1 : 1;
-  return { count, lastDate: today, best: Math.max(prev.best || 0, count),
+  const pc = Number.isFinite(prev.count) ? prev.count : 0;
+  const count = diff === 1 ? pc + 1 : 1;
+  return { count, lastDate: today, best: Math.max(Number.isFinite(prev.best) ? prev.best : 0, count),
     alreadyToday: false, reset: diff !== null && diff > 1 && prev.count > 0 };
 }
 export const streakFlame = (n) => n >= 30 ? '🔥🔥🔥' : n >= 7 ? '🔥🔥' : '🔥';
+export function effectiveStreak(s = {}, today) {
+  if (!s.lastDate || !Number.isFinite(s.count)) return 0;
+  const diff = Math.round((Date.parse(today) - Date.parse(s.lastDate)) / 86_400_000);
+  return diff === 0 || diff === 1 ? s.count : 0;
+}
