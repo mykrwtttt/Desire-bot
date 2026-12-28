@@ -56,7 +56,8 @@ export const HELP_GROUPS = [
     '/leaderboard — top members by XP',
     '/buddy set|show|remove — accountability buddy',
     '/supporter — supporter progress',
-    '/report [reason] — private ticket',
+    '/report [reason] · /ticket [reason] — private ticket',
+    '/streak — progress streak · /streak leaderboard',
   ]],
   ['🎧 Music (lounge me, focus silent hai)', [
     '/play <song ya YouTube link> — play / queue',
