@@ -154,7 +154,9 @@ test('daily post IST 7am',()=>{
   assert.notDeepEqual(dailyForDate('2026-12-29'),d);
 });
 test('structure hardcoded Desire',()=>{
-  assert.deepEqual(STRUCTURE.map(g=>g.category),['start','social','self improvement','voice','staff']);
+  assert.deepEqual(STRUCTURE.map(g=>g.category),['start','social','self improvement','voice','staff','tickets']);
+  const ticketsCat=STRUCTURE.at(-1);
+  assert.equal(ticketsCat.private,true); assert.deepEqual(ticketsCat.channels,[]); // only tickets go here
   const names=STRUCTURE.flatMap(g=>g.channels.map(c=>c.name));
   for(const n of ['rules','news','intro','lvl','bump','chat','cmds','daily','progress','help','resources','partner','lounge','focus','logs','mod-logs','join-logs','message-logs','voice-logs','bot-logs','report','storage'])
     assert.ok(names.includes(n),n);
@@ -372,12 +374,17 @@ test('welcome 30min, leave DM only, no tagline, blue rejoin link',()=>{
   const leave=src.slice(src.indexOf('async function sendLeave'),src.indexOf('sendWelcomeFn'));
   assert.doesNotMatch(leave,/channelOf|ch\.send/); // DM only, never #chat
   assert.doesNotMatch(src,/Save this link/);
-  // Exactly one welcome message total: single channel embed, single
-  // outside mention, no DM/plain duplicate, no inside repeat.
+  // Exactly one channel welcome embed (single outside mention, no plain
+  // duplicate, no inside repeat) + exactly one DM guide embed.
   const welcome=src.slice(src.indexOf('async function sendWelcome'),src.indexOf('async function sendLeave'));
-  assert.equal((welcome.match(/\.send\(/g)||[]).length,1);
-  assert.doesNotMatch(welcome,/member\.send|Welcome \$\{member\}/);
+  assert.equal((welcome.match(/ch\.send\(/g)||[]).length,1);
+  assert.equal((welcome.match(/member\.send\(/g)||[]).length,1);
+  assert.doesNotMatch(welcome,/Welcome \$\{member\}/);
   assert.match(welcome,/content: `\$\{member\}`/);
+  assert.match(welcome,/Welcome to Desire/);
+  for(const f of ['Daily goals','Silent focus','Progress','Help','Resources','Partner','Levels'])
+    assert.ok(welcome.includes(f),f);
+  assert.match(welcome,/member\.send\(\{ allowedMentions: \{ parse: \[\] \}/);
   assert.match(src,/Welcome to the server/);
   assert.match(src,/Give us your intro/);
 });
@@ -887,7 +894,7 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   assert.deepEqual(withNoMentions({allowedMentions:{parse:[],roles:['r1']}}).allowedMentions,
     {parse:[],roles:['r1']});
   // Source audit: every module send/reply carries allowedMentions, forum
-  // helper mentions are outside-only, welcome is one embed message.
+  // helper mentions are outside-only, welcome is one channel embed + one DM guide.
   const forumSrc=readFileSync(new URL('../src/modules/forum.js',import.meta.url),'utf8');
   assert.doesNotMatch(forumSrc,/embeds: \[ctx\.embed\(title, picked\.length \? `\$\{mentions\}/);
   assert.match(forumSrc,/allowedMentions: userMentions\(picked\.map/);
@@ -895,8 +902,8 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   const welcomeSrc=readFileSync(new URL('../src/modules/welcome.js',import.meta.url),'utf8');
   const sendWelcome=welcomeSrc.slice(welcomeSrc.indexOf('async function sendWelcome'),
     welcomeSrc.indexOf('async function sendLeave'));
-  assert.equal((sendWelcome.match(/\.send\(/g)||[]).length,1); // one message total
-  assert.doesNotMatch(sendWelcome,/member\.send/); // no DM duplicate
+  assert.equal((sendWelcome.match(/ch\.send\(/g)||[]).length,1); // one channel message
+  assert.equal((sendWelcome.match(/member\.send\(/g)||[]).length,1); // one DM guide
   assert.doesNotMatch(sendWelcome,/Welcome \$\{member\}/); // no inside repeat
   assert.match(sendWelcome,/content: `\$\{member\}`/); // single outside ping
   const streakSrc=readFileSync(new URL('../src/lib/streak.js',import.meta.url),'utf8');
@@ -934,4 +941,49 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   assert.equal(ok,true);
   assert.match(buttonReply.embeds[0].description,/Only the post owner/);
   assert.deepEqual(buttonReply.allowedMentions,{parse:[]});
+});
+
+import {ticketEmbedText,cleanTicketReason} from '../src/lib/ticket.js';
+import ticketsModule from '../src/modules/tickets.js';
+test('ticket category last/private, polished embed rules, claim/close gates',async()=>{
+  const text=ticketEmbedText({SEP:'---',reason:'help <@123456789> @everyone',ownerName:'da',status:'Open'});
+  assert.match(text,/Status.*Open/); assert.match(text,/Opened by.*da/);
+  assert.match(text,/do not mention or ping staff or support/i);
+  assert.match(text,/as fast as they can/);
+  assert.match(text,/delay help/);
+  assert.match(text,/ban from creating tickets/);
+  assert.doesNotMatch(text,/<@\d+>|@everyone/); // no mention inside embed
+  assert.equal(cleanTicketReason('@here <@&123>'),'@ here @mention');
+  const claimed=ticketEmbedText({SEP:'---',reason:'x',ownerName:'da',status:'Claimed',claimedByName:'mod1'});
+  assert.match(claimed,/Claimed by.*mod1/); assert.doesNotMatch(claimed,/<@/);
+  const tsrc=readFileSync(new URL('../src/modules/tickets.js',import.meta.url),'utf8');
+  assert.match(tsrc,/styledCategory\('tickets'\)/);
+  assert.match(tsrc,/parent: parent\?\.id/);
+  assert.match(tsrc,/ticket_claim/); assert.match(tsrc,/ticket_close/);
+  assert.match(tsrc,/content: `\$\{interaction\.user\}`/); // single outside mention
+  const bsrc=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
+  assert.match(bsrc,/move open tickets/);
+  assert.match(bsrc,/isTicketChannel\(ch\)/);
+  assert.match(bsrc,/group\.private/);
+  // Claim gate: member denied, staff claims and embed updates in place.
+  const db={tickets:{c1:{userId:'owner1',open:true,reason:'help me',claimedBy:null}}};
+  const base={getDb:()=>db,save:()=>{},SEP:'---',config:{ownerId:''},
+    client:{user:{id:'bot1'}},embed:(title,description)=>({title,description}),
+    log:async()=>{}};
+  let reply=null;
+  await ticketsModule.onButton({customId:'ticket_claim',user:{id:'owner1',username:'da'},
+    member:{},channel:{id:'c1',name:'ticket-da'},guild:{ownerId:'gowner',members:{cache:new Map()}},
+    reply:async p=>{reply=p;}}, {...base,isStaff:()=>false});
+  assert.match(reply.embeds[0].description,/Only staff can claim/);
+  assert.equal(db.tickets.c1.claimedBy,null);
+  let updated=null;
+  await ticketsModule.onButton({customId:'ticket_claim',user:{id:'staff1',username:'mod1',tag:'mod1#1'},
+    member:{},channel:{id:'c1',name:'ticket-da'},
+    guild:{ownerId:'gowner',members:{cache:new Map([['owner1',{user:{username:'da'}}]])}},
+    update:async p=>{updated=p;},reply:async p=>{reply=p;}}, {...base,isStaff:()=>true});
+  assert.equal(db.tickets.c1.claimedBy,'staff1');
+  assert.match(updated.embeds[0].description,/Claimed by.*mod1/);
+  assert.deepEqual(updated.allowedMentions,{parse:[]});
+  assert.equal(updated.components[0].components[0].data.disabled,true); // claim locked
+  assert.equal(updated.components[0].components[1].data.custom_id,'ticket_close');
 });

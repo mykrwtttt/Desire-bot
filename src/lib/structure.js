@@ -47,6 +47,10 @@ export const STRUCTURE = [
     { name: 'report', type: 'text', topic: 'Staff reports.', perms: staff, staffOnly: true },
     { name: 'storage', type: 'text', topic: 'Staff storage.', perms: staff, staffOnly: true },
   ]},
+  // Last category: only /report ticket channels live here. Private —
+  // @everyone cannot see it; each ticket channel has its own overwrites
+  // for its owner + staff + bot.
+  { category: 'tickets', channels: [], private: true },
 ];
 export const styledCategory = (name) => `《 ${name} 》`;
 export const normalizeName = (s) => String(s || '').toLowerCase().replace(/[《》]/g, '').trim().replace(/\s+/g, ' ');

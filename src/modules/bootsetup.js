@@ -1,6 +1,7 @@
 import { Events, ChannelType, PermissionFlagsBits as P, SystemChannelFlagsBitField } from 'discord.js';
 import { STRUCTURE, ROLES, styledCategory, normalizeName } from '../lib/structure.js';
 import { syncMemberRole } from '../lib/autorole.js';
+import { isTicketChannel } from '../lib/stateless.js';
 
 // Setup-on-boot: the Desire bot ALONE sets the whole server up.
 // Finds channels/roles by name, creates missing categories (《 name 》),
@@ -73,6 +74,16 @@ async function setupGuild(guild, ctx) {
 
   // 2. Categories + channels in order
   const ordered = [];
+  let ticketsCat = null;
+  const ensureCatOverwrite = async (cat, target, desired) => {
+    if (!cat || !target) return;
+    const cur = cat.permissionOverwrites.cache.get(target.id);
+    const matches = cur && Object.entries(desired).every(([flag, want]) =>
+      want ? cur.allow.has(BigInt(flag)) && !cur.deny.has(BigInt(flag))
+           : cur.deny.has(BigInt(flag)) && !cur.allow.has(BigInt(flag)));
+    if (!matches)
+      await cat.permissionOverwrites.edit(target, desired, { reason: 'Desire bot setup-on-boot' });
+  };
   for (const group of STRUCTURE) {
     let cat = guild.channels.cache.find(c =>
       c.type === ChannelType.GuildCategory && normalizeName(c.name) === group.category);
@@ -83,6 +94,19 @@ async function setupGuild(guild, ctx) {
     if (cat && cat.name !== styledCategory(group.category))
       await step(`rename category ${group.category}`, async () => { await cat.setName(styledCategory(group.category)); done.push(`category renamed ${styledCategory(group.category)}`); });
     if (cat) ordered.push(cat);
+    if (group.category === 'tickets') ticketsCat = cat;
+    // Private category (tickets): @everyone cannot see it, staff + bot can.
+    if (cat && group.private) {
+      await step(`perms category ${group.category}`, async () => {
+        await ensureCatOverwrite(cat, everyone, { [P.ViewChannel]: false });
+        for (const rn of ['mod', 'admin'])
+          if (roles[rn]) await ensureCatOverwrite(cat, roles[rn], {
+            [P.ViewChannel]: true, [P.SendMessages]: true, [P.ReadMessageHistory]: true });
+        await ensureCatOverwrite(cat, guild.members.me, {
+          [P.ViewChannel]: true, [P.SendMessages]: true, [P.ManageChannels]: true,
+          [P.ReadMessageHistory]: true, [P.ManageMessages]: true });
+      });
+    }
 
     for (const spec of group.channels) {
       let ch = byName(spec.name);
@@ -149,6 +173,17 @@ async function setupGuild(guild, ctx) {
     if (flags.bitfield !== guild.systemChannelFlags.bitfield) {
       await guild.edit({ systemChannelFlags: flags, reason: 'Desire bot: single welcome embed' });
       done.push('system welcome suppressed');
+    }
+  });
+
+  // 2c. Existing open tickets belong in the tickets category (last).
+  // Permissions/messages are preserved (lockPermissions: false); normal
+  // channels are never moved here.
+  if (ticketsCat) await step('move open tickets', async () => {
+    for (const ch of guild.channels.cache.values()) {
+      if (!isTicketChannel(ch) || ch.parentId === ticketsCat.id) continue;
+      await ch.setParent(ticketsCat.id, { lockPermissions: false });
+      done.push(`#${ch.name} moved to ${styledCategory('tickets')}`);
     }
   });
 
