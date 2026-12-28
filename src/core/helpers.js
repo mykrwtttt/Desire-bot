@@ -38,7 +38,7 @@ export function makeContext(client, config, store, extra = {}) {
   // Log routing: kind = logs | mod | join | message | voice.
   // Falls back to #logs if the split channel is missing.
   const LOG_KEYS = { logs: 'logs', general: 'logs', mod: 'mod-logs', join: 'join-logs',
-    message: 'message-logs', voice: 'voice-logs' };
+    message: 'message-logs', voice: 'voice-logs', bot: 'bot-logs' };
   async function logTo(guild, kind, title, desc, opts = {}) {
     const ch = channelOf(guild, LOG_KEYS[kind] || 'logs') || channelOf(guild, 'logs');
     if (ch?.isTextBased())
