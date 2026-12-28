@@ -27,6 +27,8 @@ export const config = {
     'join-logs': chan('JOIN_LOG_CHANNEL_ID', 'join-logs'),
     'message-logs': chan('MESSAGE_LOG_CHANNEL_ID', 'message-logs'),
     'voice-logs': chan('VOICE_LOG_CHANNEL_ID', 'voice-logs'),
+    'bot-logs': chan('BOT_LOG_CHANNEL_ID', 'bot-logs'),
+    report: chan('REPORT_CHANNEL_ID', 'report'),
     lvl: chan('LEVEL_CHANNEL_ID', 'lvl'),
     help: chan('HELP_CHANNEL_ID', 'help'),
     resources: chan('RESOURCES_CHANNEL_ID', 'resources'),
