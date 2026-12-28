@@ -17,9 +17,10 @@ import rules from './rules.js';
 import logs from './logs.js';
 import streak from './streak.js';
 import forum from './forum.js';
+import catchup from './catchup.js';
 
 // Order matters for onMessage: automod first (can stop the chain by
 // returning false when it deletes), sticky last.
-export const MODULES = [bootsetup, rules, logs, welcome, automod, moderation, supporter, levels, streak, sticky, social, tickets, music, daily, forum];
+export const MODULES = [bootsetup, rules, logs, welcome, automod, moderation, supporter, levels, streak, sticky, social, tickets, music, daily, forum, catchup];
 export const enabledModules = (disabled = []) =>
   MODULES.filter(m => ['bootsetup'].includes(m.name) || !disabled.includes(m.name));
