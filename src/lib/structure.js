@@ -1,7 +1,7 @@
 // Desire server structure — single source of truth for setup-on-boot.
 // Bot finds channels/roles by name, creates what is missing, fixes
 // topics/permissions/slowmodes/tags. Never deletes anything.
-export const ROLES = ['member', 'updates', 'supporter', 'lvl 5', 'lvl 10', 'mod', 'admin', 'bump', 'help helper', 'resources helper', 'partner helper'];
+export const ROLES = ['member', 'updates', 'supporter', 'lvl 5', 'lvl 10', 'mod', 'admin', 'bump', 'help helper', 'resources helper', 'partner helper', 'looking for partner'];
 
 // perm values: true = allow, false = deny (for @everyone)
 const read = { view: true, history: true, reactions: true, externalEmoji: true, send: false, threads: false, threadSend: false, appCommands: false };
