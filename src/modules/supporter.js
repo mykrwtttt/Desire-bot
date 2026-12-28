@@ -72,7 +72,7 @@ export default {
     return interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 supporter progress',
       `🆘 **Help** ${progressBar(p.help, p.helpTarget)} ${p.help}/${p.helpTarget}\n\n` +
       `📚 **Resources** ${progressBar(p.learn, p.learnTarget)} ${p.learn}/${p.learnTarget}\n\n${ctx.SEP}\n\n` +
-      (p.done ? '» target complete — supporter role tumhara hai 🤍'
-              : '» dono target complete = supporter role, automatic'))] });
+      (p.done ? '» target complete — the supporter role is yours 🤍'
+              : '» complete both targets = supporter role, automatic'))] });
   },
 };
