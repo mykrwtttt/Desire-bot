@@ -1,0 +1,30 @@
+import { Events } from 'discord.js';
+import { dailyForDate, istParts, shouldPostDaily } from '../lib/daily.js';
+
+// Daily post in #daily at 7:00 AM IST: quote + one small task, text embed.
+// (Manga image cards cannot be generated inside the bot — text only.)
+// Checks every minute + on boot, so a restart after 7 AM still posts once.
+export default {
+  name: 'daily',
+  register(ctx) {
+    this.ctx = ctx;
+    const tick = () => this.maybePost().catch(e => console.error('daily:', e.message));
+    ctx.client.once(Events.ClientReady, () => setTimeout(tick, 15_000));
+    setInterval(tick, 60_000).unref?.();
+  },
+  async maybePost() {
+    const { client, config, channelOf, getDb, save, embed, SEP, isEnabled } = this.ctx;
+    if (!isEnabled('daily') || !client.isReady()) return;
+    const db = getDb();
+    if (!shouldPostDaily(db.lastDailyPost, new Date(), config.dailyPostHourIST)) return;
+    const guild = client.guilds.cache.get(config.guildId) || client.guilds.cache.first();
+    const ch = guild && channelOf(guild, 'daily');
+    if (!ch?.isTextBased()) return;
+    const { date } = istParts();
+    const { quote, task } = dailyForDate(date);
+    const msg = await ch.send({ embeds: [embed('Desire · daily',
+      `${SEP}\n🤍 **${quote}**\n\n🎯 **Today's small task**\n${task}\n\n` +
+      `React when done. Reply in a thread with your goal.`)] }).catch(() => null);
+    if (msg) { db.lastDailyPost = date; save(); }
+  },
+};

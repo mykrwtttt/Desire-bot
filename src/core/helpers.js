@@ -2,9 +2,10 @@ import { EmbedBuilder, PermissionFlagsBits } from 'discord.js';
 import { SEP, EMBED_COLOR, FOOTER } from '../lib/ui.js';
 
 export { SEP };
-export const embed = (title, description) => {
-  const e = new EmbedBuilder().setColor(EMBED_COLOR)
-    .setDescription(description).setFooter({ text: FOOTER });
+export const embed = (title, description, opts = {}) => {
+  const e = new EmbedBuilder().setColor(EMBED_COLOR).setDescription(description);
+  if (opts.footer !== false) e.setFooter({ text: FOOTER });
+  if (opts.author) e.setAuthor({ name: opts.author, iconURL: opts.authorIcon || undefined });
   if (title) e.setTitle(title);
   return e;
 };

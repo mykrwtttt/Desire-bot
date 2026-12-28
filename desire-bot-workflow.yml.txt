@@ -1,0 +1,58 @@
+name: Desire bot
+# Temporary hosting on GitHub Actions until HostMyBot arrives.
+# One run = ~5h50m, then exits clean; schedule every 6h restarts it.
+# Only secret needed: DISCORD_TOKEN (Settings -> Secrets -> Actions).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: desire-bot
+  cancel-in-progress: false
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Restore bot data (XP / sticky / streaks)
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: desire-data-${{ github.run_id }}
+          restore-keys: |
+            desire-data-
+      - name: Install
+        run: npm ci || npm install
+      - name: Test
+        run: npm test
+      - name: Register slash commands (non-fatal, bot also does it on boot)
+        continue-on-error: true
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+        run: node scripts/register-commands.mjs
+      - name: Run Desire bot (~5h50m, then clean exit for next scheduled run)
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+        run: |
+          if [ -z "$DISCORD_TOKEN" ]; then
+            echo "::error::DISCORD_TOKEN secret missing hai. Repo Settings -> Secrets and variables -> Actions -> New repository secret -> name DISCORD_TOKEN, value bot token."
+            exit 1
+          fi
+          set +e
+          timeout 350m node src/index.js
+          code=$?
+          if [ "$code" -eq 124 ]; then echo "5h50m complete, clean exit — next scheduled run restarts the bot"; exit 0; fi
+          exit $code
+      - name: Save bot data
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: desire-data-${{ github.run_id }}

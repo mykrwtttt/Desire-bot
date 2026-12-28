@@ -1,0 +1,47 @@
+// Desire server structure — single source of truth for setup-on-boot.
+// Bot finds channels/roles by name, creates what is missing, fixes
+// topics/permissions/slowmodes/tags. Never deletes anything.
+export const ROLES = ['member', 'updates', 'supporter', 'lvl 5', 'lvl 10', 'mod', 'admin', 'bump'];
+
+// perm values: true = allow, false = deny (for @everyone)
+const read = { view: true, history: true, reactions: true, externalEmoji: true, send: false, threads: false, threadSend: false, appCommands: false };
+const post = { view: true, history: true, reactions: true, externalEmoji: true, send: true, threads: true, threadSend: true, attach: true, embed: true, appCommands: false };
+const forum = { view: true, history: true, reactions: true, externalEmoji: true, send: true, threads: true, threadSend: true, attach: true, embed: true, appCommands: false };
+const staff = { view: false };
+
+export const STRUCTURE = [
+  { category: 'start', channels: [
+    { name: 'rules', type: 'text', topic: 'Read this first. Be kind, no spam, no drama.', perms: read },
+    { name: 'news', type: 'text', topic: 'Server updates and announcements.', perms: read },
+    { name: 'intro', type: 'text', topic: 'Introduce yourself: name, goal, current problem.', perms: post },
+    { name: 'lvl', type: 'text', topic: 'Level ups land here. Keep going.', perms: read },
+    { name: 'bump', type: 'text', topic: 'Bump the server here and help Desire grow.', slowmode: 5,
+      perms: { ...read, appCommands: true } },
+  ]},
+  { category: 'social', channels: [
+    { name: 'chat', type: 'text', topic: 'Talk here. Daily goals, wins, random thoughts.', perms: post },
+    { name: 'cmds', type: 'text', topic: 'Bot commands here. /report for tickets.', perms: { ...post, appCommands: true } },
+  ]},
+  { category: 'self improvement', channels: [
+    { name: 'daily', type: 'text', topic: 'One quote, one small task, every day. React and reply in the thread.',
+      perms: { ...read, threadSend: true } },
+    { name: 'progress', type: 'text', topic: 'Share your progress pics and daily wins here.', slowmode: 5, perms: post },
+    { name: 'help', type: 'forum', topic: 'Dedicated channel for help, advice, and second opinions. Others will help you and guide you.',
+      tags: ['advice', 'second opinion', 'study', 'fitness', 'habits'], perms: forum },
+    { name: 'resources', type: 'forum', topic: 'Free resources, courses, guides and useful links shared by members.',
+      tags: ['study', 'fitness', 'habits', 'courses', 'guides'], perms: forum },
+    { name: 'partner', type: 'forum', topic: 'Find your accountability buddy. Post what you are working on and grow together.',
+      tags: ['study', 'fitness', 'habits', 'accountability'], perms: forum },
+  ]},
+  { category: 'voice', channels: [
+    { name: 'lounge', type: 'voice', perms: { view: true, connect: true, speak: true, stream: true } },
+    { name: 'focus', type: 'voice', perms: { view: true, connect: true, speak: false, soundboard: false, stream: false } },
+  ]},
+  { category: 'staff', channels: [
+    { name: 'logs', type: 'text', topic: 'Bot and server logs.', perms: staff, staffOnly: true },
+    { name: 'report', type: 'text', topic: 'Staff reports.', perms: staff, staffOnly: true },
+    { name: 'storage', type: 'text', topic: 'Staff storage.', perms: staff, staffOnly: true },
+  ]},
+];
+export const styledCategory = (name) => `《 ${name} 》`;
+export const normalizeName = (s) => String(s || '').toLowerCase().replace(/[《》]/g, '').trim().replace(/\s+/g, ' ');

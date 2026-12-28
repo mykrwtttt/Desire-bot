@@ -87,15 +87,15 @@ test('music query parse',()=>{
   assert.equal(tracks[1].source,'soundcloud');
 });
 
-test('setup settings (no hardcode)',()=>{
+test('setup settings (hardcoded Desire defaults, /setup overrides)',()=>{
   const cfg={channels:{cmds:{id:'',name:'cmds'},logs:{id:'',name:'logs'}},
     roles:{member:{id:'',name:'member'}},disabledFeatures:[],xpExcludeIds:['9'],
     automodDelete:false,invite:'',ownerId:'',musicMaxQueue:100,musicIdleLeaveSec:120,
     supporterHelpTarget:50,supporterLearnTarget:3,dailyXp:25,xpCooldownSec:60,
-    stickyIntroText:'',stickyPicText:''};
+    stickyIntroText:'',stickyProgressText:'',stickyBumpText:'x'};
   // fill rest of channel/role keys like real config
-  for(const k of ['lvl','help','learn','intro','pic','welcome','lounge','focus','ticket-category']) cfg.channels[k]={id:'',name:k};
-  for(const k of ['updates','supporter','lvl5','lvl10','mod','admin']) cfg.roles[k]={id:'',name:k};
+  for(const k of ['lvl','help','resources','intro','progress','daily','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category']) cfg.channels[k]={id:'',name:k};
+  for(const k of ['updates','supporter','lvl5','lvl10','mod','admin','bump']) cfg.roles[k]={id:'',name:k};
   assert.equal(applySetting(cfg,'channel','cmds','111').ok,true);
   assert.equal(cfg.channels.cmds.id,'111');
   assert.equal(applySetting(cfg,'channel','nope','1').ok,false);
@@ -116,4 +116,31 @@ test('setup settings (no hardcode)',()=>{
   assert.equal(cfg2.channels.cmds.id,'111');
   assert.deepEqual(cfg2.disabledFeatures,['music']);
   assert.equal(cfg2.supporterHelpTarget,10);
+});
+
+import {dailyForDate,shouldPostDaily,istParts} from '../src/lib/daily.js';
+import {STRUCTURE,ROLES,styledCategory,normalizeName} from '../src/lib/structure.js';
+test('daily post IST 7am',()=>{
+  assert.equal(istParts(new Date('2026-12-28T01:30:00Z')).hour,7);
+  assert.equal(shouldPostDaily(null,new Date('2026-12-28T01:30:00Z')),true);
+  assert.equal(shouldPostDaily('2026-12-28',new Date('2026-12-28T01:30:00Z')),false);
+  assert.equal(shouldPostDaily(null,new Date('2026-12-27T20:00:00Z')),false); // 1:30 AM IST
+  const d=dailyForDate('2026-12-28'); assert.ok(d.quote && d.task);
+  assert.notDeepEqual(dailyForDate('2026-12-29'),d);
+});
+test('structure hardcoded Desire',()=>{
+  assert.deepEqual(STRUCTURE.map(g=>g.category),['start','social','self improvement','voice','staff']);
+  const names=STRUCTURE.flatMap(g=>g.channels.map(c=>c.name));
+  for(const n of ['rules','news','intro','lvl','bump','chat','cmds','daily','progress','help','resources','partner','lounge','focus','logs','report','storage'])
+    assert.ok(names.includes(n),n);
+  const bump=STRUCTURE[0].channels.find(c=>c.name==='bump');
+  assert.equal(bump.slowmode,5); assert.equal(bump.perms.appCommands,true); assert.equal(bump.perms.send,false);
+  const focus=STRUCTURE[3].channels.find(c=>c.name==='focus');
+  assert.equal(focus.perms.speak,false);
+  assert.ok(ROLES.includes('bump'));
+  assert.equal(styledCategory('start'),'《 start 》');
+  assert.equal(normalizeName('《 self improvement 》'),'self improvement');
+});
+test('caps allowed automod',()=>{
+  assert.deepEqual(checkContent('BHAI AAJ TO PADHAI KARLI FULL JOSH ME HAI SAB'),[]);
 });

@@ -1,0 +1,125 @@
+import { Events, ChannelType, PermissionFlagsBits as P } from 'discord.js';
+import { STRUCTURE, ROLES, styledCategory, normalizeName } from '../lib/structure.js';
+
+// Setup-on-boot: the Desire bot ALONE sets the whole server up.
+// Finds channels/roles by name, creates missing categories (《 name 》),
+// channels, roles; fixes topics, permissions, slowmodes, forum
+// tags/guidelines, order. Idempotent, never deletes anything.
+// Needs bot permissions: Manage Channels, Manage Roles, Manage Messages.
+const FLAG = {
+  view: P.ViewChannel, history: P.ReadMessageHistory, reactions: P.AddReactions,
+  externalEmoji: P.UseExternalEmojis, send: P.SendMessages,
+  threads: P.CreatePublicThreads, threadSend: P.SendMessagesInThreads,
+  attach: P.AttachFiles, embed: P.EmbedLinks, appCommands: P.UseApplicationCommands,
+  connect: P.Connect, speak: P.Speak, soundboard: P.UseSoundboard, stream: P.Stream,
+};
+const TYPE = { text: ChannelType.GuildText, forum: ChannelType.GuildForum, voice: ChannelType.GuildVoice };
+const permObj = (perms) => Object.fromEntries(
+  Object.entries(perms).filter(([k]) => FLAG[k]).map(([k, v]) => [FLAG[k], v]));
+
+async function setupGuild(guild, ctx) {
+  const done = [], errors = [];
+  const step = async (label, fn) => { try { await fn(); } catch (e) { errors.push(`${label}: ${e.message}`); } };
+  await guild.channels.fetch().catch(() => {});
+  await guild.roles.fetch().catch(() => {});
+  const everyone = guild.roles.everyone;
+  const byName = (name) => guild.channels.cache.find(c => normalizeName(c.name) === name);
+
+  // 1. Roles (create missing, no special permissions, never reorder/delete)
+  const roles = {};
+  for (const name of ROLES) {
+    roles[name] = guild.roles.cache.find(r => r.name.toLowerCase() === name);
+    if (!roles[name]) await step(`role ${name}`, async () => {
+      roles[name] = await guild.roles.create({
+        name, permissions: [], mentionable: name === 'bump', reason: 'Desire bot setup-on-boot',
+      });
+      done.push(`role @${name} created`);
+    });
+  }
+
+  // 2. Categories + channels in order
+  const ordered = [];
+  for (const group of STRUCTURE) {
+    let cat = guild.channels.cache.find(c =>
+      c.type === ChannelType.GuildCategory && normalizeName(c.name) === group.category);
+    if (!cat) await step(`category ${group.category}`, async () => {
+      cat = await guild.channels.create({ name: styledCategory(group.category), type: ChannelType.GuildCategory, reason: 'Desire bot setup-on-boot' });
+      done.push(`category ${styledCategory(group.category)} created`);
+    });
+    if (cat && cat.name !== styledCategory(group.category))
+      await step(`rename category ${group.category}`, async () => { await cat.setName(styledCategory(group.category)); done.push(`category renamed ${styledCategory(group.category)}`); });
+    if (cat) ordered.push(cat);
+
+    for (const spec of group.channels) {
+      let ch = byName(spec.name);
+      if (!ch) await step(`channel ${spec.name}`, async () => {
+        ch = await guild.channels.create({
+          name: spec.name, type: TYPE[spec.type], parent: cat?.id,
+          topic: spec.topic, reason: 'Desire bot setup-on-boot',
+        });
+        done.push(`#${spec.name} created`);
+      });
+      if (!ch) continue;
+      ordered.push(ch);
+      if (cat && ch.parentId !== cat.id)
+        await step(`move #${spec.name}`, async () => { await ch.setParent(cat.id, { lockPermissions: false }); done.push(`#${spec.name} moved to ${styledCategory(group.category)}`); });
+      if (spec.topic && 'topic' in ch && ch.topic !== spec.topic)
+        await step(`topic #${spec.name}`, async () => { await ch.setTopic(spec.topic); done.push(`#${spec.name} topic set`); });
+      if (spec.slowmode != null && 'rateLimitPerUser' in ch && ch.rateLimitPerUser !== spec.slowmode)
+        await step(`slowmode #${spec.name}`, async () => { await ch.setRateLimitPerUser(spec.slowmode); done.push(`#${spec.name} slowmode ${spec.slowmode}s`); });
+      // @everyone permissions (merge edit, harmless reactions/emoji stay)
+      await step(`perms #${spec.name}`, () =>
+        ch.permissionOverwrites.edit(everyone, permObj(spec.perms), { reason: 'Desire bot setup-on-boot' }));
+      // Bot itself can always work here (sticky/automod/daily)
+      await step(`bot perms #${spec.name}`, () =>
+        ch.permissionOverwrites.edit(guild.members.me, {
+          [P.ViewChannel]: true, [P.SendMessages]: true, [P.EmbedLinks]: true,
+          [P.AttachFiles]: true, [P.ReadMessageHistory]: true, [P.ManageMessages]: true,
+          [P.UseApplicationCommands]: true, [P.CreatePublicThreads]: true,
+          [P.SendMessagesInThreads]: true, [P.Connect]: true, [P.Speak]: true,
+        }, { reason: 'Desire bot setup-on-boot' }));
+      if (spec.staffOnly) for (const rn of ['mod', 'admin']) {
+        if (roles[rn]) await step(`staff perms #${spec.name}`, () =>
+          ch.permissionOverwrites.edit(roles[rn], {
+            [P.ViewChannel]: true, [P.SendMessages]: true, [P.ReadMessageHistory]: true,
+          }, { reason: 'Desire bot setup-on-boot' }));
+      }
+      // Forum tags (merge, never remove existing)
+      if (spec.tags && ch.type === ChannelType.GuildForum) {
+        const have = new Set((ch.availableTags || []).map(t => t.name.toLowerCase()));
+        const missing = spec.tags.filter(t => !have.has(t));
+        if (missing.length) await step(`tags #${spec.name}`, async () => {
+          await ch.setAvailableTags([
+            ...(ch.availableTags || []).map(t => ({ name: t.name, emoji: t.emoji, moderated: t.moderated })),
+            ...missing.map(name => ({ name })),
+          ].slice(0, 20));
+          done.push(`#${spec.name} tags +${missing.join(', ')}`);
+        });
+      }
+    }
+  }
+
+  // 3. Order managed categories/channels as in STRUCTURE
+  await step('channel order', () =>
+    guild.channels.setPositions(ordered.map((channel, position) => ({ channel, position }))));
+
+  console.log(`setup-on-boot ${guild.name}: ${done.length} changes`, done, errors);
+  const logs = byName('logs');
+  if (logs?.isTextBased()) await logs.send({ embeds: [ctx.embed('Desire bot setup',
+    `${ctx.SEP}\n» setup-on-boot complete\n» changes: ${done.length ? done.join(' · ') : 'none, already set'}` +
+    (errors.length ? `\n» errors: ${errors.join(' · ')}` : ''))] }).catch(() => {});
+  return { done, errors };
+}
+
+export default {
+  name: 'bootsetup',
+  register(ctx) {
+    const run = (guild) => setupGuild(guild, ctx).catch(e => console.error('setup-on-boot:', e.message));
+    ctx.client.once(Events.ClientReady, async (c) => {
+      const guilds = c.guilds.cache.get(ctx.config.guildId)
+        ? [c.guilds.cache.get(ctx.config.guildId)] : [...c.guilds.cache.values()];
+      for (const g of guilds) await run(g);
+    });
+    ctx.client.on(Events.GuildCreate, run);
+  },
+};

@@ -17,7 +17,8 @@ export default {
         `need help or want to report something? use \`/report\` in #cmds\n\n` +
         `${config.invite ? `save this link · ${config.invite}` : 'get a little better every day.'}`)] }).catch(() => {}); // DMs may be closed
       const ch = channelOf(member.guild, 'welcome');
-      if (ch?.isTextBased()) await ch.send(`welcome to the server, ${member}`).catch(() => {});
+      if (ch?.isTextBased()) { const m = await ch.send(`welcome to the server, ${member}`).catch(() => null);
+        if (m) setTimeout(() => m.delete().catch(() => {}), 30_000); }
       await log(member.guild, 'member joined', `» ${member.user.tag} · ${member.guild.memberCount} members`);
     });
     client.on(Events.GuildMemberRemove, async (member) => {

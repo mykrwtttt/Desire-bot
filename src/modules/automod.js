@@ -1,7 +1,7 @@
 import { checkContent, isFlooding, contentKey } from '../lib/automod.js';
 
-// Automod: invite links, mention spam, flood, repeats, shouting.
-// Log-only by default; AUTOMOD_DELETE=true also deletes. Staff exempt.
+// Automod/security: invite links, mention spam, flood, repeats.
+// Caps allowed. Flagged messages are deleted + logged. Staff exempt.
 const recent = new Map(); // userId -> {times:[], lastKey, dup}
 export default {
   name: 'automod',
@@ -19,7 +19,7 @@ export default {
     if (reasons.length && !isStaff(msg.member)) {
       await log(msg.guild, 'automod flag',
         `» ${msg.author.tag} in #${msg.channel.name}\n» ${reasons.join(', ')}\n» ${msg.content.slice(0, 300)}`);
-      if (config.automodDelete) { await msg.delete().catch(() => {}); return false; }
+      await msg.delete().catch(() => {}); return false;
     }
     return true; // false = stop later modules (message deleted)
   },

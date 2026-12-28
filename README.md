@@ -2,9 +2,9 @@
 
 Custom Desire bot: server ka sab kuch ek hi bot manage karta hai — welcome,
 levels, automod, tickets, sticky, supporter, buddy, streak **aur real
-music**. **Kuch hardcode ni hai** — channels, roles, values, features sab
-owner Discord me `/setup` se set karta hai, `data/config.json` me save
-hota hai. Sirf bot token host env/secret se aata hai.
+music**. **Sab Desire ke liye hardcoded hai** — guild, channels/roles by
+name, setup-on-boot. Sirf bot token host env/secret se aata hai; `/setup`
+se owner kabhi bhi override kar sakta hai.
 HostMyBot free default is 256MB RAM / 50% CPU / 512MB storage, so the stack
 is kept light (see Music).
 
@@ -15,8 +15,8 @@ is kept light (see Music).
   (Discord may block DMs after leaving); the log always happens.
 - **levels**: 15–25 XP/message, 60s cooldown, level-ups in #lvl, roles at
   lvl 5 / lvl 10 / lvl 25 (`mod`). `/level [user]`.
-- **automod**: invite links, mention spam, flood, repeats, shouting.
-  **Log-only by default** — `AUTOMOD_DELETE=true` only after watching logs.
+- **automod**: invite links, mention spam, flood, repeats (caps allowed).
+  Flagged message delete + log. Staff exempt.
 - **social**: `/ping`, `/daily` IST streak +25 XP,
   `/buddy set|show|remove` mutual accept.
 - **tickets**: `/report [reason]` private channel (user + mod/admin + owner), grey
@@ -108,3 +108,15 @@ Music queue is in-memory only (restart = queue clear, by design).
 ```sh
 npm test   # XP, automod, streak, buddy, supporter, commands, queue, music, setup
 ```
+
+## Hardcoded Desire setup (2026-12-28)
+Guild 1586045686862970973, channels/roles by name, invite, bump sticky — sab hardcoded.
+Naye host pe: files copy karo, sirf `DISCORD_TOKEN` set karo. Bot boot pe khud
+setup-on-boot chalata hai: missing 《 category 》/channels/roles banata hai, topics,
+permissions, slowmode (progress+bump 5s), forum tags/guidelines, order fix karta hai.
+Kuch delete ni karta, dobara chalana safe hai.
+GitHub Actions temporary hosting: `.github/workflows/desire-bot.yml`
+(schedule har 6 ghante, ek run ~5h50m, data actions/cache me persist).
+Bot invite permissions chahiye: Manage Channels, Manage Roles, Manage Messages,
+Send Messages, Embed Links, Attach Files, Read Message History, Connect, Speak.
+Developer Portal intents: Server Members + Message Content ON.

@@ -3,9 +3,9 @@
 // IDs start empty and are set by the owner with /setup, then saved to
 // data/config.json. Name matching is only a convenience fallback until the
 // owner picks the real channel/role in /setup.
-export const CHANNEL_KEYS = ['cmds', 'logs', 'lvl', 'help', 'learn', 'intro', 'pic', 'welcome', 'lounge', 'focus', 'ticket-category'];
-export const ROLE_KEYS = ['member', 'updates', 'supporter', 'lvl5', 'lvl10', 'mod', 'admin'];
-export const FEATURE_KEYS = ['welcome', 'automod', 'supporter', 'levels', 'sticky', 'social', 'tickets', 'music'];
+export const CHANNEL_KEYS = ['cmds', 'logs', 'lvl', 'help', 'resources', 'intro', 'progress', 'daily', 'bump', 'partner', 'chat', 'news', 'rules', 'welcome', 'lounge', 'focus', 'ticket-category'];
+export const ROLE_KEYS = ['member', 'updates', 'supporter', 'lvl5', 'lvl10', 'mod', 'admin', 'bump'];
+export const FEATURE_KEYS = ['welcome', 'automod', 'supporter', 'levels', 'sticky', 'social', 'tickets', 'music', 'daily'];
 // value key -> { config field, type, min/max for ints }
 export const VALUE_DEFS = {
   'automod-delete': { field: 'automodDelete', type: 'bool' },
@@ -18,7 +18,8 @@ export const VALUE_DEFS = {
   'daily-xp': { field: 'dailyXp', type: 'int', min: 0, max: 1000 },
   'xp-cooldown-sec': { field: 'xpCooldownSec', type: 'int', min: 0, max: 3600 },
   'sticky-intro': { field: 'stickyIntroText', type: 'string' },
-  'sticky-pic': { field: 'stickyPicText', type: 'string' },
+  'sticky-progress': { field: 'stickyProgressText', type: 'string' },
+  'sticky-bump': { field: 'stickyBumpText', type: 'string' },
 };
 export const VALUE_KEYS = Object.keys(VALUE_DEFS);
 
@@ -79,7 +80,8 @@ export function serializeSettings(config) {
   return out;
 }
 export function applySettingsFile(config, data = {}) {
-  for (const [k, id] of Object.entries(data.channels || {})) applySetting(config, 'channel', k, id);
+  const legacy = { learn: 'resources', pic: 'progress' };
+  for (const [k, id] of Object.entries(data.channels || {})) applySetting(config, 'channel', legacy[k] || k, id);
   for (const [k, id] of Object.entries(data.roles || {})) applySetting(config, 'role', k, id);
   for (const [k, v] of Object.entries(data.values || {})) {
     if (VALUE_DEFS[k]) config[VALUE_DEFS[k].field] = v;

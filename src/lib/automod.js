@@ -5,8 +5,7 @@ export function checkContent(content){
   const mentions=content.match(/<@[!&]?\d+>|@everyone|@here/g)||[];
   if(mentions.length>3) reasons.push(`mention spam (${mentions.length} mentions)`);
   if(/(.)\1{19,}/s.test(content)) reasons.push('repeated characters');
-  const letters=content.replace(/[^A-Za-z]/g,'');
-  if(letters.length>=30 && letters.replace(/[^A-Z]/g,'').length/letters.length>0.8) reasons.push('excessive caps');
+  // caps allowed — expression hai, spam ni (da rule)
   return reasons;
 }
 export function isFlooding(ts,now,{max=5,windowMs=5_000}={}){return ts.filter(t=>now-t<=windowMs).length>max;}

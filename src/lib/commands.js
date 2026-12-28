@@ -2,10 +2,10 @@
 // light). Handler for each name lives in src/modules/<feature>.js.
 const sub = (name, description, options) => ({ name, description, type: 1, ...(options ? { options } : {}) });
 const choices = (arr) => arr.map(v => ({ name: v, value: v }));
-const CHANNEL_KEYS = ['cmds','logs','lvl','help','learn','intro','pic','welcome','lounge','focus','ticket-category'];
-const ROLE_KEYS = ['member','updates','supporter','lvl5','lvl10','mod','admin'];
-const FEATURE_KEYS = ['welcome','automod','supporter','levels','sticky','social','tickets','music'];
-const VALUE_KEYS = ['automod-delete','invite','owner-id','music-max-queue','music-idle-leave-sec','supporter-help','supporter-learn','daily-xp','xp-cooldown-sec','sticky-intro','sticky-pic'];
+const CHANNEL_KEYS = ['cmds','logs','lvl','help','resources','intro','progress','daily','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category'];
+const ROLE_KEYS = ['member','updates','supporter','lvl5','lvl10','mod','admin','bump'];
+const FEATURE_KEYS = ['welcome','automod','supporter','levels','sticky','social','tickets','music','daily'];
+const VALUE_KEYS = ['automod-delete','invite','owner-id','music-max-queue','music-idle-leave-sec','supporter-help','supporter-learn','daily-xp','xp-cooldown-sec','sticky-intro','sticky-progress','sticky-bump'];
 export const COMMANDS = [
   { name: 'ping', description: 'Check Desire bot is alive' },
   { name: 'level', description: 'Show your level and XP', options: [{ name: 'user', description: 'Whose level to show', type: 6, required: false }] },
@@ -15,7 +15,7 @@ export const COMMANDS = [
     sub('show', 'Show your current buddy'),
     sub('remove', 'Remove your buddy pairing')] },
   { name: 'report', description: 'Open a private ticket / report', options: [{ name: 'reason', description: 'What is it about?', type: 3, required: false }] },
-  { name: 'supporter', description: 'Show your supporter progress (help 50 + learn 3)' },
+  { name: 'supporter', description: 'Show your supporter progress (help 50 + resources 3)' },
   { name: 'setup', description: 'Owner only: set channels, roles, values, features', options: [
     sub('show', 'Show current setup'),
     sub('channel', 'Set a channel', [

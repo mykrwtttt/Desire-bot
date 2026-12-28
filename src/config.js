@@ -1,25 +1,40 @@
-// Nothing server-specific is hardcoded. Only the token must come from the
-// host env/secret. Everything else (channels, roles, settings) is set by
-// the owner in Discord with /setup and saved to data/config.json; env vars
-// below are optional first-boot seeds only. Channel/role "name" is just a
-// fallback match until /setup picks the real one.
+// Desire bot — hardcoded for Desire | Self Improvement (da's server).
+// Migration to a new host = copy files + set DISCORD_TOKEN only.
+// Env vars / /setup can still override, but nothing needs setting up.
 const env = (k, d = '') => process.env[k] || d;
 const chan = (seedEnv, name) => ({ id: env(seedEnv), name });
 const role = (seedEnv, name) => ({ id: env(seedEnv), name });
+
+export const BUMP_STICKY_TITLE = '🤍 a small favour, only when you are free';
+export const BUMP_STICKY_TEXT =
+  'Desire is small right now, and it grows only because of people like you. 🤍\n\n' +
+  '━━━━━━━━━━━━\n\n' +
+  '🔔 When the reminder comes, /bump here takes two seconds. That is it.\n\n' +
+  '⭐ Feeling extra kind? [Vote on Top.gg](https://top.gg/discord/servers/924368700910927872) — every member gets their own vote.\n\n' +
+  '🚀 Or [Bump on Discord.me](https://discord.me/desire-self-improvement) whenever you remember us.\n\n' +
+  '━━━━━━━━━━━━\n\n' +
+  'No pressure, no daily duty. Just whenever you remember us. Thank you for being here. 🤍';
+
 export const config = {
   token: env('DISCORD_TOKEN'),
   clientId: env('CLIENT_ID'), // empty = bot's own app id at runtime
-  guildId: env('GUILD_ID'),   // empty = every guild the bot is in
+  guildId: env('GUILD_ID', '1586045686862970973'),
   ownerId: env('OWNER_ID'),   // empty = guild owner is the owner
   channels: {
     cmds: chan('COMMAND_CHANNEL_ID', 'cmds'),
     logs: chan('LOG_CHANNEL_ID', 'logs'),
     lvl: chan('LEVEL_CHANNEL_ID', 'lvl'),
     help: chan('HELP_CHANNEL_ID', 'help'),
-    learn: chan('LEARN_CHANNEL_ID', 'learn'),
+    resources: chan('RESOURCES_CHANNEL_ID', 'resources'),
     intro: chan('INTRO_CHANNEL_ID', 'intro'),
-    pic: chan('PIC_CHANNEL_ID', 'pic'),
-    welcome: chan('WELCOME_CHANNEL_ID', ''),
+    progress: chan('PROGRESS_CHANNEL_ID', 'progress'),
+    daily: chan('DAILY_CHANNEL_ID', 'daily'),
+    bump: chan('BUMP_CHANNEL_ID', 'bump'),
+    partner: chan('PARTNER_CHANNEL_ID', 'partner'),
+    chat: chan('CHAT_CHANNEL_ID', 'chat'),
+    news: chan('NEWS_CHANNEL_ID', 'news'),
+    rules: chan('RULES_CHANNEL_ID', 'rules'),
+    welcome: chan('WELCOME_CHANNEL_ID', 'chat'),
     lounge: chan('LOUNGE_CHANNEL_ID', 'lounge'),
     focus: chan('FOCUS_CHANNEL_ID', 'focus'),
     'ticket-category': chan('TICKET_CATEGORY_ID', ''),
@@ -32,19 +47,22 @@ export const config = {
     lvl10: role('ROLE_LVL10_ID', 'lvl 10'),
     mod: role('ROLE_MOD_ID', 'mod'),
     admin: role('ROLE_ADMIN_ID', 'admin'),
+    bump: role('ROLE_BUMP_ID', 'bump'),
   },
   xpExcludeIds: env('XP_EXCLUDE_CHANNEL_IDS').split(',').map(s => s.trim()).filter(Boolean),
-  // Settings (all changeable via /setup value ...)
   automodDelete: env('AUTOMOD_DELETE') === 'true', // default: log only
-  invite: env('INVITE_URL'),
+  invite: env('INVITE_URL', 'https://discord.gg/ZUUQAH487w'),
   musicMaxQueue: Number(env('MUSIC_MAX_QUEUE', '100')) || 100,
   musicIdleLeaveSec: Number(env('MUSIC_IDLE_LEAVE_SEC', '120')) || 120,
   supporterHelpTarget: 50,
   supporterLearnTarget: 3,
   dailyXp: 25,
   xpCooldownSec: 60,
+  dailyPostHourIST: 7,
   stickyIntroText: '',
-  stickyPicText: '',
+  stickyProgressText: '',
+  stickyBumpTitle: BUMP_STICKY_TITLE,
+  stickyBumpText: BUMP_STICKY_TEXT,
   ytdlpPath: env('YTDLP_PATH'),
   disabledFeatures: env('DISABLE_FEATURES').split(',').map(s => s.trim()).filter(Boolean),
 };

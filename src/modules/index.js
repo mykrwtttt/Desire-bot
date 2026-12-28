@@ -11,9 +11,11 @@ import social from './social.js';
 import tickets from './tickets.js';
 import music from './music.js';
 import setup from './setup.js';
+import daily from './daily.js';
+import bootsetup from './bootsetup.js';
 
 // Order matters for onMessage: automod first (can stop the chain by
 // returning false when it deletes), sticky last.
-export const MODULES = [setup, welcome, automod, supporter, levels, sticky, social, tickets, music];
+export const MODULES = [bootsetup, setup, welcome, automod, supporter, levels, sticky, social, tickets, music, daily];
 export const enabledModules = (disabled = []) =>
-  MODULES.filter(m => m.name === 'setup' || !disabled.includes(m.name));
+  MODULES.filter(m => ['setup', 'bootsetup'].includes(m.name) || !disabled.includes(m.name));
