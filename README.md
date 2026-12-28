@@ -3,8 +3,8 @@
 Custom Desire bot: server ka sab kuch ek hi bot manage karta hai — welcome,
 levels, automod, tickets, sticky, supporter, buddy, streak **aur real
 music**. **Sab Desire ke liye hardcoded hai** — guild, channels/roles by
-name, setup-on-boot. Sirf bot token host env/secret se aata hai; `/setup`
-se owner kabhi bhi override kar sakta hai.
+name, setup-on-boot. Sirf bot token host env/secret se aata hai.
+Settings hardcoded/stateless defaults hai (koi /setup command ni).
 HostMyBot free default is 256MB RAM / 50% CPU / 512MB storage, so the stack
 is kept light (see Music).
 
@@ -14,7 +14,7 @@ is kept light (see Music).
   + log; autorole `member` + `updates` on join. Leave DM is best-effort
   (Discord may block DMs after leaving); the log always happens.
 - **levels**: 15–25 XP/message, 60s cooldown, level-ups in #lvl, roles at
-  lvl 5 / lvl 10 / lvl 25 (`mod`). `/level [user]`.
+  lvl 5 / lvl 10 / lvl 25 (`mod`). `/rank [user]`, admin `/xp add|remove|set`, `/setlevel`.
 - **automod**: invite links, mention spam, flood, repeats (caps allowed).
   Flagged message delete + log. Staff exempt.
 - **social**: `/ping`, `/daily` IST streak +25 XP,
@@ -25,16 +25,10 @@ is kept light (see Music).
 - **supporter**: exact target — **50 messages in #help threads + 3 posts in
   #learn** = `supporter` role. `/supporter` progress.
 - **music**: real playback, below.
-- **setup** (owner only): `/setup show|channel|role|value|feature|xp-exclude|clear`
-  — cmds/logs/lvl/help/learn/intro/pic/welcome/lounge/focus/ticket-category
-  channels, member/updates/supporter/lvl5/lvl10/mod/admin roles, values
-  (automod-delete, invite, owner-id, music queue/idle, supporter targets,
-  daily-xp, xp-cooldown, sticky texts), feature on/off. Set na ho to
-  channel/role name match fallback chalta hai (cmds, lvl, help, ...).
 
 ## Music
 
-`/music play|join|pause|resume|skip|queue|nowplaying|loop|shuffle|remove|stop|leave`
+`/play /skip /stop /pause /resume /queue /volume /nowplaying /loop /shuffle /247`
 (commands run in #cmds like everything else).
 
 - `play <name>` = YouTube search; YouTube links and playlists work too
@@ -72,12 +66,9 @@ Turn any feature off without code change: `DISABLE_FEATURES=music,sticky`.
    Manage Channels, Manage Roles, Connect + Speak (music).
    Developer Portal me **Server Members** + **Message Content** intents ON.
 2. Host env me sirf `DISCORD_TOKEN` dalo (kabhi chat/files me ni).
-3. Discord me owner `/setup show` chalao, fir jo channel/role name-match
-   se ni mila wo `/setup channel ...` / `/setup role ...` se pick karo.
-   `/setup value invite <link>`, automod delete chahiye to
-   `/setup value automod-delete true` (pehle logs dekho).
-4. Test: `/ping /level /daily /buddy /supporter` cmds me, `/report`
-   ticket open/close, join/leave log, sticky intro/pic, `/music play`.
+3. Bot khud server state dekh ke setup kar lega (channels/roles by name).
+4. Test: `/ping /rank /daily /buddy /supporter` cmds me, `/report`
+   ticket open/close, join/leave log, sticky intro/progress, `/play`.
    Purane bots tab tak rakho jab tak har feature verify na ho; listing/bump
    bots kabhi mat hatao iske liye.
 
