@@ -58,7 +58,9 @@ export const COMMANDS = [
     { name: 'mode', description: 'off / track / queue', type: 3, required: true,
       choices: [{ name: 'off', value: 'off' }, { name: 'track', value: 'track' }, { name: 'queue', value: 'queue' }] }] },
   { name: 'shuffle', description: 'Shuffle the music queue' },
+  { name: 'welcome-test', description: 'Admin only: simulate the welcome message', options: [userOpt(false)] },
+  { name: 'leave-test', description: 'Admin only: simulate the leave message', options: [userOpt(false)] },
 ];
 
-const PERMS = { purge:'8192', ban:'4', kick:'2', timeout:'1099511627776', untimeout:'1099511627776', warn:'1099511627776', slowmode:'16', lock:'16', unlock:'16', xp:'8', setlevel:'8', '247':'16' };
+const PERMS = { purge:'8192', ban:'4', kick:'2', timeout:'1099511627776', untimeout:'1099511627776', warn:'1099511627776', slowmode:'16', lock:'16', unlock:'16', xp:'8', setlevel:'8', '247':'16', 'welcome-test':'8', 'leave-test':'8' };
 for (const c of COMMANDS) if (PERMS[c.name]) c.default_member_permissions = PERMS[c.name];
