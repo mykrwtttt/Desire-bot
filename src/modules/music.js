@@ -8,7 +8,7 @@ import {
 } from '@discordjs/voice';
 import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, ytdlpTarget, tracksFromInfo } from '../lib/musicQuery.js';
-import { YT_CLIENTS, YT_FORMATS, SELF_TEST_URL, attemptPlan, nextAttemptIndex, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText, verboseTailChunks, potObtainedFrom } from '../lib/ytdlp.js';
+import { YT_CLIENTS, YT_FORMATS, SELF_TEST_URL, attemptPlan, nextAttemptIndex, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText, verboseTailChunks, potObtainedFrom, redactVerbose } from '../lib/ytdlp.js';
 import { startPotProvider, potReadyPromise, potUrl, potEnv, pluginDir, canImpersonate, jsRuntime } from '../lib/potProvider.js';
 import { ytdlpCommand, pipEnv } from '../lib/ytdlpBin.js';
 import { progressBar } from '../lib/ui.js';
@@ -68,7 +68,7 @@ function resolveOnce(config, parsed, requestedBy, client) {
       '--no-warnings', '--quiet', ...ytArgs(client), ytdlpTarget(parsed)];
     const proc = ytdlpSpawn(config, args);
     let out = '', err = '';
-    const timer = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('search timeout')); }, 30_000);
+    const timer = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('search timeout')); }, 45_000); // tv_samsung JS solving is slow
     proc.stdout.on('data', d => { out += d; });
     proc.stderr.on('data', d => { err += d; });
     proc.on('error', e => { clearTimeout(timer); reject(e); });
@@ -241,7 +241,7 @@ function verboseProbe(ctx) {
     // mweb first, player_skip + fetch_pot=always + pot_trace: forces
     // the tokenized innertube request and traces token fetching, so
     // #bot-logs shows obtained YES/NO with the reason.
-    const proc = ytdlpSpawn(ctx.config, ['-v', '--skip-download', '--no-playlist', '-f', 'bestaudio/best', ...ytArgs('mweb', { potTrace: true }), SELF_TEST_URL]);
+    const proc = ytdlpSpawn(ctx.config, ['-v', '--skip-download', '--no-playlist', '-f', YT_FORMATS[0], ...ytArgs('mweb', { potTrace: true }), SELF_TEST_URL]);
     let err=''; const t=setTimeout(()=>{proc.kill('SIGKILL');resolve(err);},45_000);
     // Keep the full verbose output (64k cap): the old 8k tail cut the
     // pot_trace lines, so bot-logs showed NO with no reason.
@@ -254,10 +254,10 @@ function verboseProbe(ctx) {
 function streamCheck(ctx, client) {
   return new Promise((resolve, reject) => {
     const proc = ytdlpSpawn(ctx.config,
-      ['--get-url', '-f', 'bestaudio/best', '--no-playlist', '--no-warnings', '--quiet',
+      ['--get-url', '-f', YT_FORMATS[0], '--no-playlist', '--no-warnings', '--quiet',
        ...ytArgs(client), SELF_TEST_URL]);
     let out = '', err = '';
-    const t = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('stream check timeout')); }, 45_000);
+    const t = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('stream check timeout')); }, 60_000);
     proc.stdout.on('data', d => { out += d; });
     proc.stderr.on('data', d => { err += d; });
     proc.on('error', e => { clearTimeout(t); reject(e); });
@@ -281,16 +281,22 @@ async function selfTest(ctx, log) {
   // Real stream check, not --flat-playlist metadata: extraction must
   // hand back a playable audio URL (that is where bot-check / missing
   // JS runtime / missing PO token actually bite).
+  const failures = [];
   for (const client of YT_CLIENTS) {
     try {
       await streamCheck(ctx, client);
       log('music self-test passed',
         `» YouTube stream OK via client ${client} · js runtime ${jsRuntime()} · formats ${YT_FORMATS.join(' → ')}`);
       return true;
-    } catch (e) { console.error(`music self-test ${client}:`, e.message); }
+    } catch (e) {
+      console.error(`music self-test ${client}:`, e.message);
+      failures.push(`» ${client}: ${redactVerbose(e.message).slice(0, 160)}`);
+    }
   }
+  // Per-client reasons in #bot-logs: bot-check on all = flagged IP;
+  // format/SABR errors = client/format problem. Very different fixes.
   log('music self-test failed',
-    `» YouTube stream failed on every client (${YT_CLIENTS.join(', ')}). Music may not work on this host/IP.`);
+    `» YouTube stream failed on every client. Music may not work on this host/IP.\n${failures.join('\n')}`);
   return false;
 }
 // 24/7 mode: sit in lounge even when empty. One bot = one voice channel
