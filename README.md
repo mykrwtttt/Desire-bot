@@ -97,10 +97,17 @@ Startup `src/index.js`, install `npm install`, Node ≥ 18, env me sirf
 
 ## Data
 
-`data/db.json` (XP, streaks, buddy, supporter counts, sticky/ticket ids)
-aur `data/config.json` (/setup settings). Dono backup rakho.
-Back it up. If HostMyBot's disk isn't persistent across restarts, counts
-reset — check that first; if so, move `src/store.js` to an external DB.
+Stateless boot: server hi source of truth hai. Token daal ke naye host
+pe chalao to rules/sticky embeds history scan se mil jate hai, levels
+level-roles se seed hote hai, supporter counts help/resources forums
+scan karke rebuild hote hai, open tickets channels se rediscover hote
+hai. `data/db.json` sirf streak, buddy, warnings aur exact XP ke liye
+chahiye; `data/config.json` /setup settings ke liye. Dono backup rakho,
+par data kho bhi jaye to server setup dobara ban jata hai.
+Music startup pe known YouTube video resolve karke self-test karta hai
+aur result #bot-logs me bhejta hai; play/resolve har failure pe saare
+clients aur format ladder (bestaudio/best -> best -> worstaudio/worst)
+try karta hai.
 Music queue is in-memory only (restart = queue clear, by design).
 
 ## Tests
