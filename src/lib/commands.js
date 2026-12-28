@@ -25,8 +25,8 @@ export const COMMANDS = [
     { name: 'seconds', description: 'Seconds (0-21600)', type: 4, required: true, min_value: 0, max_value: 21600 }] },
   { name: 'lock', description: 'Mod only: lock this channel' },
   { name: 'unlock', description: 'Mod only: unlock this channel' },
-  { name: 'play', description: 'Play music (YouTube link or song name, in lounge)', options: [
-    { name: 'query', description: 'Song name or YouTube link', type: 3, required: true }] },
+  { name: 'play', description: 'Play music (song name, SoundCloud or YouTube link, in lounge)', options: [
+    { name: 'query', description: 'Song name (pick a suggestion) or link', type: 3, required: true, autocomplete: true }] },
   { name: 'skip', description: 'Skip the current song' },
   { name: 'stop', description: 'Stop music and clear the queue' },
   { name: 'queue', description: 'Show the music queue' },
