@@ -12,6 +12,9 @@ import { BUMP_STICKY_TEXT, BUMP_STICKY_TITLE } from '../config.js';
 // never override the English defaults.
 const HINGLISH = /\b(hai|karo|kar|rha|raha|wala|wali|subah|raat|aaj|kal|bhi|aur|tum|kuch|koi|roz|abhi|phir|chahiye|bina|saath|liye|gaya|gayi|mila|ni|bhai|dost|samajh|theek|accha|hota|hoti|karna|karke|sirf|kyunki|lekin|agar|yaha|waha|kabhi|hamesha)\b/i;
 const cleanText = (t) => (t && !HINGLISH.test(t) ? t : '');
+// Saved progress sticky from before the /streak + /leaderboard line must not
+// keep overriding the current default on boot.
+const cleanProgressText = (t) => (cleanText(t) && !/Post daily: Day 1|Check \/streak show/.test(t) ? t : '');
 const TITLES = {
   intro: 'introduce yourself',
   progress: 'your daily progress',
@@ -67,12 +70,12 @@ export default {
         `Intros only here. hi/hello and discussion → #chat.\n` +
         `Small mistakes are fine. Repeated rule-breaking will get action.`)] };
     if (key === 'progress')
-      return { embeds: [embed(TITLES.progress, cleanText(config.stickyProgressText) ||
+      return { embeds: [embed(TITLES.progress, cleanProgressText(config.stickyProgressText) ||
         `Post your win here, however small.\n\n${SEP}\n\n` +
         `📸 **Progress pics** — setup, food, workout, study desk\n\n` +
         `✅ **Daily wins** — goal done, streak kept, task finished\n\n` +
         `🤝 **Support others** — react and reply, small wins count too\n\n${SEP}\n\n` +
-        `Post daily: Day 1 → Day 2 → Day 3… (IST days, miss = reset). Check /streak show or /streak leaderboard.\n\nCasual photos go to #chat. This channel is your proof of growth.`)] };
+        `Check /streak to show your streak and /leaderboard to see the leaderboard.\n\nCasual photos go to #chat. This channel is your proof of growth.`)] };
     return null;
   },
   schedule(channel, delay = 3_000) {
