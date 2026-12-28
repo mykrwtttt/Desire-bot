@@ -17,7 +17,7 @@ export default {
     if (isFlooding(st.times, now)) reasons.push('message flood');
     if (st.dup >= 2) reasons.push('repeated same message');
     if (reasons.length && !isStaff(msg.member)) {
-      await log(msg.guild, '🛡️ automod flag',
+      await log(msg.guild, 'automod flag',
         `» ${msg.author.tag} in #${msg.channel.name}\n» ${reasons.join(', ')}\n» ${msg.content.slice(0, 300)}`, 'mod');
       await msg.delete().catch(() => {}); return false;
     }
