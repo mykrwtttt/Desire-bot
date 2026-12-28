@@ -1,13 +1,11 @@
-// Auto-translate detection + free translation (no API key).
-// Pure English is ignored; non-English script, Hinglish markers, or other
-// non-English marker words trigger translation to English.
+// Free translation to English (no API key) for the on-demand
+// /translate command + message context menu. There is no auto-translate:
+// members' messages are never deleted or reposted (da, 2026-12-28).
 //
-// Detection is deliberately marker-based (not "unknown word" based) so
-// English slang like "lets grind today no excuses" stays untouched, while
-// clipped / stretched Hinglish ("aaj padhai ni hui kal pakka karunga",
-// "hnnn kal kr lunga") is caught. Ambiguous short words that are also
-// English (to / me / par / come / die ...) only count as weak support and
-// can never trigger translation on their own.
+// Hinglish detection is marker-based and only decides how to ask the
+// providers (force sl=hi for Roman Hindi, gloss leftovers, validate the
+// output is really English). It never gates whether translation runs —
+// the member explicitly asked, so every text gets a real attempt.
 
 // Strong Hinglish markers: pronouns, postpositions, verb forms, time words,
 // everyday nouns and clipped chat spellings. None of these are ordinary
@@ -32,30 +30,12 @@ const HINGLISH = ('hai hain haina hainna nahi nahin nhi ni mat kya kyun kyu kais
   'uthke uthkar karke padhkar likhkar dekhkar sunkar bolkar aakar jaakar khakar peeke soke ' +
   'aagya hogya krdiya krlia bolra karra jaara aara sunna sunn dekhna bolna yr yrr arreyr').split(/\s+/);
 
-// Other languages (Latin script). English-colliding words are kept out of
-// this list on purpose; they live in WEAK below.
-const OTHER = ('hola gracias amigos buenos días dias cómo estás estas quiero porque pero también tambien mañana manana hoy ayer noche estoy tengo quieres ' +
-  'bonjour merci pourquoi parce je nous vous les des une sont aussi avec dans ' +
-  'hallo danke warum weil und ist nicht ich wir sie das der den auch ' +
-  'ciao grazie perché perche stai voglio anche questo quello buongiorno ' +
-  'olá ola obrigado obrigada porque você voce não nao muito ' +
-  'merhaba teşekkür tesekkur neden çünkü cunku çok cok günaydin ' +
-  'selamat pagi terima kasih saya kamu tidak mau belajar besok kemarin ' +
-  'привет спасибо').split(/\s+/);
-
-// Weak / ambiguous: real words in another language but also ordinary
-// English (or initials). They only support a decision, never make one.
-const WEAK = new Set(('to me par pe se ka ki ke ko ne ho hu hi fir kam come die den est sim tu also ' +
-  'nao ben sen der die das que les des une je tu nous vous ich du wir sie ciao ola').split(/\s+/));
 
 const ENGLISH = new Set(('the a an and or but if then so because is are was were be been am i you he she we they ' +
   'my your his her our their me him us them this that these those it its to of in on at for with from by ' +
   'not no yes do does did can could will would should have has had what when where why how who ' +
   'hello hi hey thanks thank please good morning night today tomorrow bro guys anyone someone everyone ' +
   'lets let study studying focus done going come see book mega grind excuses').split(/\s+/));
-const ENGLISH_SLANG = new Set(('lol lmao rofl crazy right personal feature quality thanks bro nice cool wow ' +
-  'ok okay yes no yeah nah fr ngl tbh idk pls plz sorry welcome congrats happy birthday love hate ' +
-  'good bad best worst new old big small fast slow easy hard').split(/\s+/));
 
 // Stretched spellings: "haiii" -> "hai", "pakkaaa" -> "pakka", "hnnn" -> "hn".
 const collapse = (w, keep) => w.replace(/(.)\1+/g, (m, c) => c.repeat(Math.min(m.length, keep)));
@@ -73,7 +53,6 @@ function markerSet(words) {
   return set;
 }
 const HINGLISH_SET = markerSet(HINGLISH);
-const OTHER_SET = markerSet(OTHER);
 
 const inSet = (set, w) => variants(w).some(v => set.has(v));
 
@@ -105,38 +84,6 @@ function wordsOf(text) {
 
 export function isHinglish(text = '') {
   return wordsOf(text).some(isHinglishWord);
-}
-
-export function needsTranslation(text = '', { context = false } = {}) {
-  const clean = stripNoise(text).trim();
-  if (!clean) return false;
-  const letters = clean.match(/\p{L}/gu) || [];
-  if (letters.length < 2) return false;
-  // Any substantial non-Latin script (Hindi, Chinese, Arabic, Cyrillic…)
-  const nonLatin = letters.filter(c => !/[\u0041-\u005A\u0061-\u007A\u00C0-\u024F]/.test(c)).length;
-  if (nonLatin >= 2 && nonLatin / letters.length > 0.15) return true;
-  const words = wordsOf(clean);
-  if (!words.length) return false;
-  const hinglish = words.filter(isHinglishWord).length;
-  if (hinglish >= 1) return true;
-  const other = words.filter(w => !WEAK.has(w) && inSet(OTHER_SET, w)).length;
-  const weak = words.filter(w => WEAK.has(w)).length;
-  const english = words.filter(w => ENGLISH.has(w)).length;
-  if (other >= 2) return true;
-  if (other === 1 && english <= 2) return true;
-  // Several weak markers with almost no English around them, e.g. a short
-  // French/German fragment. Pure English ("come to me") has english >= weak.
-  if (weak >= 3 && english === 0) return true;
-  // Accented words that are not English markers
-  if (words.some(w => /[à-ÿ]/.test(w) && !ENGLISH.has(w)) && english === 0) return true;
-  // Mention/reply messages get a lower bar: code-switch slang around a
-  // mention ("lol krazyy haina") must not slip through. Clearly pure
-  // English (every word known English/slang) is still ignored.
-  if (context && words.length) {
-    const known = words.filter(w => ENGLISH.has(w) || ENGLISH_SLANG.has(collapse(w, 2))).length;
-    if (known / words.length < 0.8) return true;
-  }
-  return false;
 }
 
 async function fetchJson(url, ms = 4000) {
@@ -291,46 +238,33 @@ async function translateUncached(text, fetchImpl) {
   return best;
 }
 
-export function buildTranslatedContent(original, translation) {
+// Beautiful single embed for /translate: original and English in matching
+// fields, no emoji in the title, no timestamp (da embed rules). Long text
+// is trimmed to Discord field limits with an ellipsis, never silently cut
+// mid-word without a mark. Mentions stay as text; the module sends with
+// allowedMentions parse:[] so quoting someone never pings them.
+const fieldText = (t, max = 1024) => {
+  const clean = String(t || '').trim() || '—';
+  return clean.length <= max ? clean : clean.slice(0, max - 1).trimEnd() + '…';
+};
+export function buildTranslateEmbed(original, translation, { authorName = null, url = null } = {}) {
   const orig = String(original || '').trim();
   const trans = String(translation || '').trim();
-  const quoted = trans.split('\n').map(l => `> ${l}`).join('\n');
-  return `${orig}\n\n-# 🌐 English translation\n${quoted}`.slice(0, 2000);
-}
-
-// Webhooks cannot send a native reply reference, so reply context is kept
-// as a small subtext header: who was replied to + a jump link with a short
-// snippet of their message. Mentions in the header ping like a real reply.
-export function buildReplyHeader({ authorId, authorName, snippet, url } = {}) {
-  const who = authorId ? `<@${authorId}>` : String(authorName || 'someone').slice(0, 40);
-  const clean = stripNoise(String(snippet || ''))
-    .replace(/[\[\]()\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
-  const label = clean ? `${clean}${clean.length >= 60 ? '…' : ''}` : 'message';
-  return url ? `-# ↩ Replying to ${who} · [${label}](${url})`
-             : `-# ↩ Replying to ${who}`;
-}
-
-// Proper look: original and English both sit in matching compact accent
-// embed boxes (same name + avatar via webhook). Mentions inside embeds do
-// not ping, so mention tokens (and the reply header) stay in content.
-export function buildTranslatedPayload(original, translation, { replyHeader = '', mentionTokens = [] } = {}) {
-  const orig = String(original || '').trim();
-  const trans = String(translation || '').trim();
-  const tokens = [...new Set(mentionTokens)].filter(t => t && !replyHeader.includes(t));
-  const head = [replyHeader, tokens.join(' ')].filter(Boolean).join('\n');
+  const same = trans && trans.toLowerCase() === orig.toLowerCase();
+  const english = !trans || same
+    ? 'This already looks like English — or I could not translate it. Try a longer line.'
+    : trans;
+  const source = authorName
+    ? (url ? `From **${authorName}** · [jump to message](${url})` : `From **${authorName}**`)
+    : null;
   return {
-    content: head.slice(0, 2000) || undefined,
-    embeds: [
-      {
-        description: orig.slice(0, 4000),
-        color: 0x3A3D42, // Desire embed accent (lib/ui.js)
-        footer: { text: 'Original' },
-      },
-      {
-        description: trans.slice(0, 4000),
-        color: 0x3A3D42,
-        footer: { text: '🌐 English translation' },
-      },
+    title: 'translation',
+    description: source || undefined,
+    color: 0x3A3D42, // Desire embed accent (lib/ui.js)
+    fields: [
+      { name: 'Original', value: fieldText(orig) },
+      { name: '🌐 English', value: fieldText(english) },
     ],
+    footer: { text: '🌐 English translation · only you can see this' },
   };
 }
