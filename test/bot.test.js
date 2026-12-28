@@ -72,21 +72,36 @@ test('music queue',()=>{
   assert.equal(formatDuration(0),'live'); assert.equal(formatDuration(65),'1:05');
   assert.equal(formatDuration(3661),'1:01:01');
 });
-test('music query parse',()=>{
+test('music query parse (YouTube only)',()=>{
   assert.deepEqual(parseQuery('lofi beats'),{kind:'search',source:'youtube',target:'lofi beats'});
-  assert.deepEqual(parseQuery('lofi','soundcloud'),{kind:'search',source:'soundcloud',target:'lofi'});
-  assert.deepEqual(parseQuery('sc: lofi'),{kind:'search',source:'soundcloud',target:'lofi'});
-  assert.equal(parseQuery('https://www.youtube.com/watch?v=abc').source,'youtube');
-  assert.equal(parseQuery('https://soundcloud.com/a/b').source,'soundcloud');
+  assert.deepEqual(parseQuery('yt: lofi'),{kind:'search',source:'youtube',target:'lofi'});
+  assert.equal(parseQuery('https://www.youtube.com/watch?v=abc').kind,'url');
+  assert.equal(parseQuery('https://soundcloud.com/a/b').kind,'unsupported');
   assert.equal(ytdlpTarget(parseQuery('lofi')),'ytsearch5:lofi');
-  assert.equal(ytdlpTarget(parseQuery('sc: lofi')),'scsearch5:lofi');
   const tracks=tracksFromInfo({entries:[
     {title:'A',id:'abc',ie_key:'Youtube',duration:10},
     {title:'B',webpage_url:'https://soundcloud.com/a/b',duration:20},
     {title:'bad'}]},'u1');
-  assert.equal(tracks.length,2);
+  assert.equal(tracks.length,1); // non-YouTube entries dropped
   assert.equal(tracks[0].url,'https://www.youtube.com/watch?v=abc');
-  assert.equal(tracks[1].source,'soundcloud');
+  assert.equal(tracks[0].source,'youtube');
+});
+
+import {YT_CLIENTS,ytArgs,isBotCheck,musicFailText} from '../src/lib/ytdlp.js';
+test('yt-dlp ladder + PO token args',()=>{
+  assert.deepEqual(YT_CLIENTS,['web','mweb','android_vr','tv_downgraded','web_embedded']);
+  const a=ytArgs('web',{potUrl:'http://127.0.0.1:4416',pluginDir:'bin/yt-dlp-plugins',impersonate:true});
+  assert.ok(a.join(' ').includes('--js-runtimes node'));
+  assert.ok(a.join(' ').includes('youtube:player_client=web'));
+  assert.ok(a.join(' ').includes('youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416'));
+  assert.ok(a.join(' ').includes('--plugin-dirs bin/yt-dlp-plugins'));
+  assert.ok(a.join(' ').includes('--impersonate chrome'));
+  assert.deepEqual(ytArgs('mweb'),['--js-runtimes','node','--extractor-args','youtube:player_client=mweb']);
+  assert.ok(isBotCheck("Sign in to confirm you're not a bot"));
+  assert.ok(isBotCheck('HTTP Error 403: Forbidden'));
+  assert.ok(!isBotCheck('Video unavailable'));
+  assert.match(musicFailText(true),/bot-check/);
+  assert.doesNotMatch(musicFailText(true)+musicFailText(false),/soundcloud/i);
 });
 
 test('setup settings (hardcoded Desire defaults, /setup overrides)',()=>{
