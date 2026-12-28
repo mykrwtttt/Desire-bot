@@ -405,3 +405,22 @@ test('welcome 30min, leave DM only, no tagline, blue rejoin link',()=>{
   assert.match(src,/Welcome to the server/);
   assert.match(src,/Give us your intro/);
 });
+
+import {RULES_BUTTONS,serverMapText,guideText} from '../src/lib/rulesGuide.js';
+test('rules map/guide buttons open accurate ephemeral content',()=>{
+  const mention=(k)=>`<#${k}>`;
+  const map=serverMapText(mention,'---');
+  for(const ch of ['rules','news','intro','lvl','bump','chat','cmds','daily','progress','help','resources','partner','lounge','focus'])
+    assert.match(map,new RegExp(`<#${ch}>`));
+  assert.doesNotMatch(map,/bot-logs|mod-logs|storage|#learn|#pic/); // no staff, no old names
+  const guide=guideText(mention,'---');
+  for(const f of ['Start here','Daily goals','Silent focus','Progress','Help','Resources','Partner','Levels and commands'])
+    assert.match(guide,new RegExp(f));
+  assert.match(guide,/<#cmds>/); assert.match(guide,/\/help/);
+  const src=readFileSync(new URL('../src/modules/rules.js',import.meta.url),'utf8');
+  assert.match(src,/setCustomId\(RULES_BUTTONS\.map\)/);
+  assert.match(src,/setCustomId\(RULES_BUTTONS\.guide\)/);
+  assert.doesNotMatch(src,/ButtonStyle\.Link/); // old broken link buttons gone
+  assert.match(src,/ephemeral: true/);
+  assert.equal(RULES_BUTTONS.map,'rules:map'); assert.equal(RULES_BUTTONS.guide,'rules:guide');
+});
