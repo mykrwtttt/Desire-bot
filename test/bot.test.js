@@ -172,7 +172,7 @@ test('caps allowed automod',()=>{
   assert.deepEqual(checkContent('BHAI AAJ TO PADHAI KARLI FULL JOSH ME HAI SAB'),[]);
 });
 
-import {stickyShouldRepost,parseDuration,formatUptime,purgeBatches,helpText,DISBOARD_BOT_ID} from '../src/lib/moderation.js';
+import {stickyShouldRepost,parseDuration,formatUptime,purgeBatches,DISBOARD_BOT_ID} from '../src/lib/moderation.js';
 test('sticky loop guard',()=>{
   const now=1_000_000;
   assert.equal(stickyShouldRepost({authorId:'me',authorBot:true},'me',0,now),false); // own
@@ -192,19 +192,13 @@ test('moderation helpers',()=>{
   assert.equal(formatUptime(90061),'1d 1h 1m 1s');
   assert.deepEqual(purgeBatches(250),[100,100,50]);
   assert.deepEqual(purgeBatches(5000),Array(10).fill(100)); // cap 1000
-  const h=helpText('---');
-  for(const k of ['/purge','/ban','/play','/volume','/stats','!purge']) assert.ok(h.includes(k),k);
 });
 
 import {progressBar,pct} from '../src/lib/ui.js';
-import {helpFields} from '../src/lib/moderation.js';
 test('ui + help fields',()=>{
   assert.equal(progressBar(0,10),'▱'.repeat(12));
   assert.equal(progressBar(10,10),'▰'.repeat(12));
   assert.equal(pct(1,4),25);
-  const fields=helpFields();
-  assert.ok(fields.length>=4 && fields.every(x=>x.name&&x.value));
-  assert.ok(fields.some(x=>x.value.includes('/leaderboard')));
 });
 test('track thumbnail kept',()=>{
   const t=trackFromVideo({id:'dQw4w9WgXcQ',title:'A',thumbnails:[{url:'https://i.ytimg.com/x.jpg'}]},'u1');
@@ -1145,4 +1139,94 @@ test('preserved surfaces: rules wording, bump sticky, progress last line',()=>{
   // Server map never exposes staff/transcripts/storage/tickets.
   const map=serverMapText((k)=>'#'+k,'---');
   assert.doesNotMatch(map,/transcripts|storage|mod-logs|tickets/);
+});
+
+import {HELP_PAGES,helpPagesFor,helpPage,helpComponents,helpCustomId,parseHelpCustomId,resolveHelpPress,HELP_TTL_MS} from '../src/lib/help.js';
+test('paginated help: pages, visibility, buttons, invoker-only, expiry',()=>{
+  // Page order/count per visibility level.
+  assert.deepEqual(helpPagesFor(0).map(p=>p.id),
+    ['overview','member','progress','support','utility','music']);
+  assert.deepEqual(helpPagesFor(1).map(p=>p.id),
+    ['overview','member','progress','support','utility','music','staff']);
+  assert.deepEqual(helpPagesFor(2).map(p=>p.id),
+    ['overview','member','progress','support','utility','music','staff','admin']);
+  // Members never see staff/admin commands, overview included.
+  for(let i=0;i<helpPagesFor(0).length;i++){
+    const v=helpPage(0,i);
+    assert.doesNotMatch(v.description,/\/purge|\/ban|\/xp|\/welcome-test|Staff|Admin/,v.id);
+    assert.equal(v.footer,`Page ${i+1} of 6 • Desire`);
+    assert.match(v.title,/^Help — /);
+    assert.doesNotMatch(v.title,/[\p{Extended_Pictographic}]/u);
+    assert.doesNotMatch(v.description,/<@[!&]?\d+>|@everyone|@here/);
+  }
+  assert.match(helpPage(1,6).description,/\/purge/);
+  assert.doesNotMatch(helpPage(1,6).description,/\/xp/); // staff, not admin
+  assert.match(helpPage(2,7).description,/\/xp/);
+  assert.match(helpPage(0,5).description,/paused for now/); // music truthful
+  // Prev/Home disabled on first page, Next disabled on last.
+  const first=helpComponents({ownerId:'111',level:0,page:0,issuedAt:1000});
+  assert.equal(first[0][0].kind,'select');
+  assert.deepEqual(first[0][0].options.map(o=>o.value),helpPagesFor(0).map(p=>p.id));
+  assert.equal(first[0][0].options[0].default,true);
+  assert.deepEqual(first[1].map(b=>[b.label,b.disabled]),
+    [['Previous',true],['Home',true],['Next',false]]);
+  const last=helpComponents({ownerId:'111',level:2,page:7,issuedAt:1000});
+  assert.deepEqual(last[1].map(b=>[b.label,b.disabled]),
+    [['Previous',false],['Home',false],['Next',true]]);
+  // Press resolution: next/prev/home/select, clamped at both ends.
+  const st=(action,page=0,ownerId='111',issuedAt=1000)=>
+    parseHelpCustomId(helpCustomId({ownerId,level:0,page,issuedAt,action}));
+  assert.equal(resolveHelpPress(st('next'),{userId:'111',currentLevel:0,now:2000}).page,1);
+  assert.equal(resolveHelpPress(st('prev'),{userId:'111',currentLevel:0,now:2000}).page,0);
+  assert.equal(resolveHelpPress(st('home',4),{userId:'111',currentLevel:0,now:2000}).page,0);
+  assert.equal(resolveHelpPress(st('select'),{userId:'111',currentLevel:0,selectValue:'music',now:2000}).page,5);
+  assert.equal(resolveHelpPress(st('next',5),{userId:'111',currentLevel:0,now:2000}).page,5);
+  // Invoker-only, expiry, garbage state, demoted staff cannot keep browsing.
+  assert.equal(resolveHelpPress(st('next'),{userId:'222',currentLevel:0,now:2000}).error,'not-yours');
+  assert.equal(resolveHelpPress(st('next',0,'111',1000),{userId:'111',currentLevel:0,now:1000+HELP_TTL_MS+1}).error,'expired');
+  assert.equal(resolveHelpPress(parseHelpCustomId('help:v1:bad'),{userId:'111',now:2000}).error,'expired');
+  assert.equal(resolveHelpPress(st('select',6),{userId:'111',currentLevel:0,selectValue:'staff',now:2000}).error,'expired');
+  // Footer renders through the shared embed builder, still no timestamp.
+  const e=buildEmbed(helpPage(0,0).title,helpPage(0,0).description,{footer:helpPage(0,0).footer});
+  assert.equal(e.data.footer.text,'Page 1 of 6 • Desire');
+  assert.equal(e.data.timestamp,undefined);
+  assert.equal(e.data.author.name,'Desire');
+});
+test('paginated help module: invoker-only buttons edit same message',async()=>{
+  const mod=(await import('../src/modules/moderation.js')).default;
+  const ctx={SEP:'---',isAdmin:m=>m.admin,isStaff:m=>m.staff||m.admin,
+    embed:(title,description,opts={})=>({title,description,footer:opts.footer}),
+    buttons:(...rows)=>rows,channelButtons:()=>[]};
+  const member={id:'111',staff:false,admin:false};
+  const guild={id:'g1'};
+  // Initial /help payload: overview, page footer, select + nav rows.
+  let payload=null;
+  await mod.run('help',{},{guild,member,channel:{id:'c1'},reply:async p=>{payload=p;}},ctx);
+  assert.equal(payload.embeds[0].title,'Help — Overview');
+  assert.equal(payload.embeds[0].footer,'Page 1 of 6 • Desire');
+  assert.deepEqual(payload.allowedMentions,{parse:[]});
+  assert.equal(payload.components[0][0].kind,'select');
+  const nextId=payload.components[1][2].customId;
+  // Invoker presses Next: same message updates to Member page.
+  let updated=null;
+  const press={customId:nextId,user:{id:'111'},member,guild,values:[],
+    update:async p=>{updated=p;},reply:async()=>{throw new Error('should update');}};
+  assert.equal(await mod.onButton(press,ctx),true);
+  assert.equal(updated.embeds[0].title,'Help — Member');
+  assert.equal(updated.embeds[0].footer,'Page 2 of 6 • Desire');
+  // Someone else presses: ephemeral denial, no update.
+  let denied=null;
+  const other={...press,user:{id:'222'},member:{id:'222',staff:false,admin:false},
+    update:async()=>{throw new Error('should not update');},
+    reply:async p=>{denied=p;}};
+  assert.equal(await mod.onButton(other,ctx),true);
+  assert.equal(denied.ephemeral,true);
+  assert.match(denied.embeds[0].description,/someone else/);
+  // Staff member gets the Staff page in the menu.
+  let staffPayload=null;
+  await mod.run('help',{},{guild,member:{id:'333',staff:true,admin:false},
+    channel:{id:'c1'},reply:async p=>{staffPayload=p;}},ctx);
+  assert.equal(staffPayload.embeds[0].footer,'Page 1 of 7 • Desire');
+  assert.ok(staffPayload.components[0][0].options.some(o=>o.value==='staff'));
+  assert.ok(!staffPayload.components[0][0].options.some(o=>o.value==='admin'));
 });
