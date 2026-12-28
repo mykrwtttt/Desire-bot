@@ -41,6 +41,11 @@ export function ytArgs(client, opts = {}) {
   if (client) args.push('--extractor-args', `youtube:player_client=${client}${['web','mweb'].includes(client) ? ';player_skip=webpage,configs' : ''}`);
   if (opts.potUrl)
     args.push('--extractor-args', `youtubepot-bgutilhttp:base_url=${opts.potUrl}${opts.disableInnertube ? ';disable_innertube=1' : ''}`);
+  // Rust plugin also registers a CLI provider; without an explicit
+  // absolute cli_path it errors "bgutil:cli No CLI path / executable
+  // bgutil-pot doesn't exist" (bin/ is not on PATH).
+  if (opts.potCliPath)
+    args.push('--extractor-args', `youtubepot-bgutilcli:cli_path=${opts.potCliPath}`);
   if (opts.impersonate) args.push('--impersonate', 'chrome');
   return args;
 }

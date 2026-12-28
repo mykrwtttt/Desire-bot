@@ -92,6 +92,8 @@ test('yt-dlp ladder + PO token args',()=>{
   assert.ok(a.join(' ').includes('--js-runtimes node'));
   assert.ok(a.join(' ').includes('youtube:player_client=web'));
   assert.ok(a.join(' ').includes('youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416'));
+  const c=ytArgs('mweb',{potCliPath:'/abs/bin/bgutil-pot'});
+  assert.ok(c.join(' ').includes('youtubepot-bgutilcli:cli_path=/abs/bin/bgutil-pot'));
   assert.ok(a.join(' ').includes('--plugin-dirs bin/yt-dlp-plugins'));
   assert.ok(a.join(' ').includes('--impersonate chrome'));
   assert.deepEqual(ytArgs('mweb'),['--js-runtimes','node','--extractor-args','youtube:player_client=mweb;player_skip=webpage,configs']);

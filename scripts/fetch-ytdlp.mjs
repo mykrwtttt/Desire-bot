@@ -7,7 +7,7 @@
 // Direct release-download URLs (no GitHub API: runner IPs get rate-limited
 // there). Every step is non-fatal: install never fails because of this,
 // and the bot falls back to the client ladder alone if a piece is missing.
-import { createWriteStream, existsSync, chmodSync, mkdirSync } from 'node:fs';
+import { createWriteStream, existsSync, chmodSync, mkdirSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { get } from 'node:https';
 
@@ -37,7 +37,12 @@ mkdirSync('bin/yt-dlp-plugins', { recursive: true });
 for (const f of FILES) {
   try {
     await download(f.url, f.dest);
-    if (f.exec) chmodSync(f.dest, 0o755);
+    if (!existsSync(f.dest) || statSync(f.dest).size < 10_000) {
+      await download(f.url, f.dest); // one retry: truncated/empty binary
+      if (!existsSync(f.dest) || statSync(f.dest).size < 10_000)
+        throw new Error(`downloaded file too small (${existsSync(f.dest) ? statSync(f.dest).size : 0} bytes)`);
+    }
+    if (f.exec) { chmodSync(f.dest, 0o755); console.log('chmod +x', f.dest, statSync(f.dest).size, 'bytes'); }
     if (f.extract) { // Rust plugin must be extracted (upstream zip-in-folder does not match Rust provider)
       try { execFileSync('unzip', ['-o', '-q', f.dest, '-d', 'bin/yt-dlp-plugins']); }
       catch { execFileSync('python3', ['-m', 'zipfile', '-e', f.dest, 'bin/yt-dlp-plugins']); }

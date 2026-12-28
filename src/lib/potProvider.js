@@ -9,6 +9,7 @@
 // the onLog callback (music module routes them to #bot-logs).
 import { spawn, execFile } from 'node:child_process';
 import { existsSync, accessSync, constants } from 'node:fs';
+import { resolve, dirname } from 'node:path';
 import { POT_URL, PLUGIN_DIR } from './ytdlp.js';
 
 export const STANDALONE = 'bin/yt-dlp-standalone';
@@ -23,6 +24,12 @@ let started = false;
 
 export const potUrl = () =>
   process.env.POT_PROVIDER_URL || (potReady ? POT_URL : null);
+// Absolute CLI path for the plugin + PATH env so any bgutil-pot
+// lookup by name also succeeds (bin/ is not on PATH by default).
+export const potCliPath = () => existsSync(POT_BIN) ? resolve(POT_BIN) : null;
+export const potEnv = () => potCliPath()
+  ? { ...process.env, PATH: `${dirname(resolve(POT_BIN))}:${process.env.PATH || ''}` }
+  : process.env;
 export const pluginDir = () =>
   existsSync(`${PLUGIN_DIR}/bgutil-ytdlp-pot-provider/yt_dlp_plugins`) || existsSync(`${PLUGIN_DIR}/yt_dlp_plugins`) ? PLUGIN_DIR : null;
 // Standalone yt-dlp bundles curl_cffi, so chrome impersonation works;

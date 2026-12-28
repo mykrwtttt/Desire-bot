@@ -9,7 +9,7 @@ import {
 import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, ytdlpTarget, tracksFromInfo } from '../lib/musicQuery.js';
 import { YT_CLIENTS, YT_FORMATS, SELF_TEST_URL, attemptPlan, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText } from '../lib/ytdlp.js';
-import { startPotProvider, potUrl, pluginDir, canImpersonate, STANDALONE } from '../lib/potProvider.js';
+import { startPotProvider, potUrl, potCliPath, potEnv, pluginDir, canImpersonate, STANDALONE } from '../lib/potProvider.js';
 import { progressBar } from '../lib/ui.js';
 
 // Real music, kept light for HostMyBot free (256MB RAM / 50% CPU):
@@ -32,7 +32,7 @@ import { progressBar } from '../lib/ui.js';
 let impersonateOff = false;
 function ytArgs(client) {
   return buildYtArgs(client, {
-    potUrl: potUrl(), pluginDir: pluginDir(),
+    potUrl: potUrl(), potCliPath: potCliPath(), pluginDir: pluginDir(),
     impersonate: canImpersonate() && !impersonateOff,
   });
 }
@@ -64,7 +64,7 @@ function resolveOnce(config, parsed, requestedBy, client) {
   return new Promise((resolve, reject) => {
     const args = ['--dump-single-json', '--flat-playlist', '--playlist-end', '50', '--retries', '3',
       '--no-warnings', '--quiet', ...ytArgs(client), ytdlpTarget(parsed)];
-    const proc = spawn(ytdlpBin(config), args);
+    const proc = spawn(ytdlpBin(config), args, { env: potEnv() });
     let out = '', err = '';
     const timer = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('search timeout')); }, 30_000);
     proc.stdout.on('data', d => { out += d; });
@@ -139,7 +139,7 @@ function playCurrent(guildId, ctx) {
   const attempt = plan[Math.min(s.attemptIdx || 0, plan.length - 1)];
   const proc = spawn(ytdlpBin(ctx.config),
     ['-f', attempt.format, '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3',
-     ...ytArgs(attempt.client), track.url]);
+     ...ytArgs(attempt.client), track.url], { env: potEnv() });
   s.proc = proc;
   let err = '';
   s.streamError = null; s.streamBytes = 0;
@@ -235,7 +235,7 @@ async function ensureConnection(interaction, ctx) {
 // instead of on the first /play.
 function verboseProbe(ctx) {
   return new Promise(resolve => {
-    const proc = spawn(ytdlpBin(ctx.config), ['-v', '--skip-download', '--no-playlist', ...ytArgs('mweb'), SELF_TEST_URL]);
+    const proc = spawn(ytdlpBin(ctx.config), ['-v', '--skip-download', '--no-playlist', ...ytArgs('mweb'), SELF_TEST_URL], { env: potEnv() });
     let err=''; const t=setTimeout(()=>{proc.kill('SIGKILL');resolve(err);},45_000);
     proc.stderr.on('data',d=>{err=(err+d).slice(-8000);});
     proc.stdout.on('data',d=>{err=(err+d).slice(-8000);});
@@ -246,7 +246,8 @@ function verboseProbe(ctx) {
 async function selfTest(ctx, log) {
   const verbose = await verboseProbe(ctx);
   const potLines = verbose.split('\n').filter(l=>/PO Token Providers|bgutil|pot token|visitor/i.test(l)).slice(0,6);
-  log('music PO-token check', potLines.length ? '» '+potLines.join('\n» ').slice(0,900) : '» No bgutil PO-token provider line in yt-dlp verbose output — plugin NOT loaded.');
+  const potObtained = /po token.*(obtained|fetched|generated|success)|obtained.*po token|bgutil.*token/i.test(verbose) && !/no cli path|doesn't exist|does not exist/i.test(verbose);
+  log('music PO-token check', `» PO token obtained: ${potObtained ? 'YES' : 'NO'} · cli_path: ${potCliPath() || 'MISSING bin/bgutil-pot'}\n` + (potLines.length ? '» '+potLines.join('\n» ').slice(0,900) : '» No bgutil PO-token provider line in yt-dlp verbose output — plugin NOT loaded.'));
   for (const client of YT_CLIENTS) {
     try {
       const tracks = await resolveOnce(ctx.config,
