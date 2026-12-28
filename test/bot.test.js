@@ -424,3 +424,50 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   assert.match(src,/ephemeral: true/);
   assert.equal(RULES_BUTTONS.map,'rules:map'); assert.equal(RULES_BUTTONS.guide,'rules:guide');
 });
+
+import {LEVEL_REWARDS,earnedRewardKeys,rewardSync} from '../src/lib/xp.js';
+test('xp level reward roles sync add/remove, no mod escalation',()=>{
+  assert.deepEqual(LEVEL_REWARDS,[[5,'lvl5'],[10,'lvl10']]);
+  assert.deepEqual(earnedRewardKeys(4),[]);
+  assert.deepEqual(earnedRewardKeys(5),['lvl5']);
+  assert.deepEqual(earnedRewardKeys(25),['lvl5','lvl10']); // never mod
+  assert.deepEqual(rewardSync(10,[]),{add:['lvl5','lvl10'],remove:[]});
+  assert.deepEqual(rewardSync(10,['lvl5']),{add:['lvl10'],remove:[]});
+  assert.deepEqual(rewardSync(6,['lvl5','lvl10']),{add:[],remove:['lvl10']});
+  assert.deepEqual(rewardSync(0,['lvl5','lvl10']),{add:[],remove:['lvl5','lvl10']});
+  assert.deepEqual(rewardSync(5,['lvl5']),{add:[],remove:[]});
+  const lv=readFileSync(new URL('../src/modules/levels.js',import.meta.url),'utf8');
+  assert.match(lv,/syncRewardRoles\(member, levelFromXp\(rec\.xp\), ctx\)/); // boot sync
+  assert.match(lv,/syncRewardRoles\(msg\.member, after, ctx\)/); // level-up
+  assert.match(lv,/syncRewardRoles\(member, levelFromXp\(rec\.xp\), ctx\)/); // /xp + /setlevel
+  assert.match(lv,/level role sync failed/); // failures logged, not swallowed
+  const bs=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
+  assert.match(bs,/'lvl 5': \[P\.UseExternalEmojis/);
+  assert.match(bs,/'lvl 10': \[P\.UseExternalEmojis/);
+  assert.match(bs,/mod: \[P\.ManageMessages, P\.ModerateMembers/);
+  assert.match(bs,/setPermissions\(/); // existing roles gain missing perms
+});
+
+import {grantAutoRoles,syncMemberRole,AUTO_JOIN_ROLES} from '../src/lib/autorole.js';
+test('auto member role join + boot sync, bots excluded',async()=>{
+  assert.deepEqual(AUTO_JOIN_ROLES,['member','updates']);
+  const roles={member:{id:'1',name:'member'},updates:{id:'2',name:'updates'}};
+  const roleOf=(g,k)=>roles[k]||null;
+  const mk=(bot,have=[])=>{const cache=new Map(have.map(id=>[id,{}]));
+    return {id:bot?'b':'h',user:{bot,tag:bot?'bot#1':'human#1'},guild:{},
+      roles:{cache:{has:(id)=>cache.has(id)},add:async(r)=>{cache.set(r.id,{});}}};};
+  const human=mk(false);
+  assert.deepEqual((await grantAutoRoles(human,roleOf)).added,['member','updates']);
+  assert.deepEqual((await grantAutoRoles(human,roleOf)).added,[]); // idempotent
+  assert.deepEqual((await grantAutoRoles(mk(true),roleOf)).added,[]); // bots never
+  const missing=mk(false), has=mk(false,['1']), bot=mk(true);
+  const res=await syncMemberRole([missing,has,bot],roleOf);
+  assert.deepEqual(res,{checked:2,granted:1,errors:[]});
+  const w=readFileSync(new URL('../src/modules/welcome.js',import.meta.url),'utf8');
+  assert.match(w,/grantAutoRoles\(member, roleOf\)/); // join
+  assert.match(w,/GuildMemberUpdate/); // screening pass
+  assert.match(w,/auto member role failed/); // failures logged
+  const bs=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
+  assert.match(bs,/syncMemberRole\(members\.values\(\), ctx\.roleOf\)/); // boot sync
+  assert.match(bs,/@member granted to/);
+});
