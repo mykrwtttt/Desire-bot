@@ -162,7 +162,7 @@ function playCurrent(guildId, ctx) {
       console.error('music stream failed:', why);
       ctx.log?.(s.guild, '🎧 music stream failed', `» ${track.title}\n» ${why}`, 'bot').catch?.(() => {});
       s.textChannel?.send({ embeds: [ctx.embed('🎧 music stream failed',
-        `**${track.title}** play ni ho paya.\n\n» ${why}\n\nDusra song ya SoundCloud try karo.`)] }).catch(() => {});
+        `**${track.title}** play ni ho paya. 🤍\n\nDusra song ya SoundCloud try karo.`)] }).catch(() => {});
     }
   });
   proc.stdout.on('error', () => {});
@@ -173,7 +173,12 @@ function playCurrent(guildId, ctx) {
   s.resource = resource; s.startedAt = Date.now();
   resource.playStream.on('error', e => console.error('music stream error:', e.message, err));
   s.player.play(resource);
-  s.textChannel?.send({ embeds: [trackEmbed(ctx, s)] }).catch(() => {});
+  // Announce once per track, only when audio actually starts.
+  entersState(s.player, AudioPlayerStatus.Playing, 60_000).then(() => {
+    if (track.announced || s.queue.current !== track) return;
+    track.announced = true;
+    s.textChannel?.send({ embeds: [trackEmbed(ctx, s)] }).catch(() => {});
+  }).catch(() => {});
 }
 function advance(guildId, ctx) {
   const s = sessions.get(guildId); if (!s || s.stopping) return;
@@ -306,17 +311,17 @@ export default {
         s.queue.next(); playCurrent(guildId, ctx);
         // Only claim 'playing' once audio actually starts / bytes flow.
         const started = await Promise.race([
-          entersState(s.player, AudioPlayerStatus.Playing, 12_000).then(() => true).catch(() => false),
-          new Promise(r => setTimeout(() => r(s.streamBytes > 0), 12_000)),
+          entersState(s.player, AudioPlayerStatus.Playing, 45_000).then(() => true).catch(() => false),
+          new Promise(r => setTimeout(() => r(s.streamBytes > 0), 45_000)),
         ]);
         if (!started || s.streamError) {
           const why = s.streamError || 'audio start ni hua (stream timeout)';
           ctx.log?.(interaction.guild, '🎧 music failed', `» ${tracks[0].title}\n» ${why}`, 'bot').catch?.(() => {});
           return interaction.editReply({ embeds: [ctx.embed('🎧 playing ni ho paya',
-            `» ${why}\n\nYouTube server IP ko bot-check me rok sakta hai. Dusra song/link ya SoundCloud try karo.`)] });
+            `YouTube server IP ko bot-check me rok sakta hai. 🤍\n\nDusra song/link ya SoundCloud try karo.`)] });
         }
       }
-      if (!wasPlaying) return interaction.editReply({ embeds: [trackEmbed(ctx, s)] });
+      if (!wasPlaying) { if (s.queue.current) s.queue.current.announced = true; return interaction.editReply({ embeds: [trackEmbed(ctx, s)] }); }
       const first = tracks[0];
       const pos = s.queue.tracks.length - accepted + 1;
       return interaction.editReply({ embeds: [ctx.embed('🎧 queued',
