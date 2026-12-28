@@ -25,7 +25,7 @@ const FILES = [
     sums: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS', sumsName: YT_NAME,
     smoke: ['--version'] },
   { url: 'https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/latest/download/bgutil-ytdlp-pot-provider-rs.zip',
-    dest: 'bin/yt-dlp-plugins/bgutil-ytdlp-pot-provider-rs.zip', extract: true, magic: 'zip', min: 1_000 // real zip is ~6KB },
+    dest: 'bin/yt-dlp-plugins/bgutil-ytdlp-pot-provider-rs.zip', extract: true, magic: 'zip', min: 1_000 }, // real zip is ~6KB
   { url: `https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/latest/download/bgutil-pot-linux-${arch}`,
     dest: 'bin/bgutil-pot', exec: true, magic: 'elf', min: 1_000_000, smoke: ['--version'] },
 ];
