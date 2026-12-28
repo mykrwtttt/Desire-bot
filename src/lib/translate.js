@@ -139,8 +139,16 @@ async function fetchJson(url, ms = 6000) {
 
 const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
+// "pakka" gloss: Google sl=hi leaves Roman "pakka" untranslated in the
+// English output ("I will pakka do it tomorrow"). Gloss it to
+// "definitely" before sending, and clean any leftover in the output.
+export const glossPakka = (text) =>
+  String(text || '').replace(/\bpakk[ai]+\b/gi, 'definitely');
+export const fixPakkaGloss = glossPakka;
+
 export async function translateToEnglish(text, fetchImpl = fetchJson) {
-  const q = encodeURIComponent(String(text).slice(0, 1500));
+  const queryText = isHinglish(text) ? glossPakka(text) : String(text);
+  const q = encodeURIComponent(queryText.slice(0, 1500));
   // Roman Hindi is often auto-detected as English and handed back unchanged,
   // which used to make the whole feature silently skip. Force Hindi first
   // for Hinglish, then fall back to auto-detect.
@@ -150,7 +158,7 @@ export async function translateToEnglish(text, fetchImpl = fetchJson) {
     try {
       const data = await fetchImpl(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=en&dt=t&q=${q}`);
       const out = Array.isArray(data?.[0]) ? data[0].map(s => s?.[0] || '').join('').trim() : '';
-      if (out && !sameText(out, text)) return out;
+      if (out && !sameText(out, text) && !sameText(out, queryText)) return fixPakkaGloss(out);
     } catch {}
   }
   // 2) MyMemory free fallback (no key)
@@ -158,7 +166,7 @@ export async function translateToEnglish(text, fetchImpl = fetchJson) {
     const pair = isHinglish(text) ? 'hi|en' : 'autodetect|en';
     const data = await fetchImpl(`https://api.mymemory.translated.net/get?q=${q}&langpair=${pair}`);
     const out = data?.responseData?.translatedText?.trim();
-    if (out && !sameText(out, text) && !/INVALID|QUERY LENGTH|MYMEMORY WARNING/i.test(out)) return out;
+    if (out && !sameText(out, text) && !sameText(out, queryText) && !/INVALID|QUERY LENGTH|MYMEMORY WARNING/i.test(out)) return fixPakkaGloss(out);
   } catch {}
   // 3) LibreTranslate public fallback
   try {
@@ -167,9 +175,9 @@ export async function translateToEnglish(text, fetchImpl = fetchJson) {
     const r = await fetch('https://libretranslate.com/translate', {
       method: 'POST', signal: ctl.signal,
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ q: String(text).slice(0, 1500), source: isHinglish(text) ? 'hi' : 'auto', target: 'en', format: 'text' }),
+      body: JSON.stringify({ q: queryText.slice(0, 1500), source: isHinglish(text) ? 'hi' : 'auto', target: 'en', format: 'text' }),
     }).finally(() => clearTimeout(t));
-    if (r.ok) { const d = await r.json(); if (d?.translatedText?.trim() && !sameText(d.translatedText, text)) return d.translatedText.trim(); }
+    if (r.ok) { const d = await r.json(); if (d?.translatedText?.trim() && !sameText(d.translatedText, text) && !sameText(d.translatedText, queryText)) return fixPakkaGloss(d.translatedText.trim()); }
   } catch {}
   return null;
 }
