@@ -7,6 +7,7 @@ export const HELPER_ROLE = { help: 'help-helper', resources: 'resources-helper',
 export const HELPER_TARGET = 10;      // consistent contributions in one forum
 export const SUPPORTER_BUMPS = 5;     // DISBOARD bumps -> supporter role
 export const WAIT_MS = 7 * 24 * 60 * 60 * 1000;
+export const FIRST_PROMPT_MS = 2 * 24 * 60 * 60 * 1000; // first prompt 2 days after post creation
 
 export function countContribution(rec, forum) {
   rec.forumHelp ??= {};
@@ -27,7 +28,8 @@ export function isBumpSuccess(text) {
 //          (then back to resolved wait); need --no--> wait.
 // partner: partner --yes--> partners (mention matches, then ask again in 7d);
 //          partner --no--> wait.
-// wait --7d--> ask again; resolved/partner --7d no reply--> close.
+// new --2d--> first ask (never immediate); wait --7d--> ask again;
+// resolved/partner --7d no reply--> close.
 export function nextStage(stage, answer) {
   if (stage === 'resolved') return answer === 'yes' ? 'close' : 'need';
   if (stage === 'need') return answer === 'yes' ? 'helpers' : 'wait';
@@ -36,6 +38,10 @@ export function nextStage(stage, answer) {
 }
 export function dueAction(state, now) {
   if (!state || state.stage === 'close') return null;
+  if (state.stage === 'new') {
+    if (now - (state.askedAt || 0) < FIRST_PROMPT_MS) return null;
+    return state.forum === 'partner' ? 'ask-partner' : 'ask-resolved';
+  }
   if (now - (state.askedAt || 0) < WAIT_MS) return null;
   if (['resolved', 'need', 'partner'].includes(state.stage)) return 'close'; // no reply 7d
   if (['wait', 'helpers', 'partners'].includes(state.stage))
