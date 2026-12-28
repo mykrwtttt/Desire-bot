@@ -16,7 +16,7 @@ export const STRUCTURE = [
     { name: 'intro', type: 'text', topic: 'Introduce yourself: name, goal, current problem.', perms: post },
     { name: 'lvl', type: 'text', topic: 'Level ups land here. Keep going.', perms: read },
     { name: 'bump', type: 'text', topic: 'Bump the server here and help Desire grow.', slowmode: 5,
-      perms: { ...read, appCommands: true } },
+      perms: { ...post, appCommands: true } },
   ]},
   { category: 'social', channels: [
     { name: 'chat', type: 'text', topic: 'Talk here. Daily goals, wins, random thoughts.', perms: post },
