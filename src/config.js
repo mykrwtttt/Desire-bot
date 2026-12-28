@@ -54,6 +54,9 @@ export const config = {
     mod: role('ROLE_MOD_ID', 'mod'),
     admin: role('ROLE_ADMIN_ID', 'admin'),
     bump: role('ROLE_BUMP_ID', 'bump'),
+    'help-helper': role('ROLE_HELP_HELPER_ID', 'help helper'),
+    'resources-helper': role('ROLE_RESOURCES_HELPER_ID', 'resources helper'),
+    'partner-helper': role('ROLE_PARTNER_HELPER_ID', 'partner helper'),
   },
   xpExcludeIds: env('XP_EXCLUDE_CHANNEL_IDS').split(',').map(s => s.trim()).filter(Boolean),
   automodDelete: env('AUTOMOD_DELETE') === 'true', // default: log only
