@@ -1,5 +1,5 @@
 import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
-import { FORUMS, LIFECYCLE_FORUMS, HELPER_ROLE, countContribution, countBump, isBumpSuccess, nextStage, dueAction, rankMatches } from '../lib/forum.js';
+import { FORUMS, LIFECYCLE_FORUMS, HELPER_ROLE, countContribution, countBump, isBumpSuccess, nextStage, dueAction, rankMatches, promptSpec, forceTargetError } from '../lib/forum.js';
 import { isMeaningful, contentHash, dailyCap, threadCap } from '../lib/anticheat.js';
 import { DISBOARD_BOT_ID } from '../lib/moderation.js';
 import { istDateString } from '../lib/social.js';
@@ -22,18 +22,19 @@ async function grantRole(member, key, ctx, why) {
   await ctx.log(member.guild, 'role earned', `» ${member.user.tag} · ${r.name} · ${why}`, 'mod');
   return true;
 }
+// Shared by the timer sweep and staff force commands: posting the prompt
+// resets every lifecycle timer from now (7d no-reply close, 7d re-ask).
 async function ask(thread, ctx, forum) {
   const db = ctx.getDb(); db.forums ??= {};
-  const partner = forum === 'partner';
+  const spec = promptSpec(forum);
   const sent = await thread.send({ content: `<@${thread.ownerId}>`,
-    embeds: [partner
-      ? ctx.embed('are you still looking for a partner?', '» **Yes** — we will bring people who match you\n\n» **No** — you found a partner, or you are no longer looking. We close this post and remove your looking-for-partner role')
-      : ctx.embed('is your issue resolved?', '» **Yes** — we close this post\n\n» **No** — tell us, and we will get help to you')],
-    components: buttons(partner ? 'partner' : 'resolved') }).catch(() => null);
-  if (!sent) return; // failed prompt must not auto-close unasked
+    embeds: [ctx.embed(spec.title, spec.lines)],
+    components: buttons(spec.kind) }).catch(() => null);
+  if (!sent) return null; // failed prompt must not auto-close unasked
   db.forums[thread.id] = { owner: thread.ownerId, parent: thread.parentId, forum,
-    stage: partner ? 'partner' : 'resolved', askedAt: Date.now() };
+    stage: spec.stage, askedAt: Date.now(), promptId: sent.id };
   ctx.save();
+  return sent;
 }
 const memberInfo = (m) => ({ id: m.id, bot: m.user.bot,
   online: !!m.presence && m.presence.status !== 'offline',
@@ -104,6 +105,46 @@ async function sweep(ctx) {
 }
 export default {
   name: 'forum',
+  commands: ['partner-test', 'support-test'],
+  // Staff force/test: /partner-test and /support-test run the lifecycle
+  // prompt right now instead of waiting 2 days. Force resets all timers
+  // from the forced prompt; test only previews, nothing is posted/changed.
+  async onCommand(interaction, ctx) {
+    const forum = interaction.commandName === 'partner-test' ? 'partner' : 'help';
+    const spec = promptSpec(forum);
+    const reply = (desc, extra = {}) => interaction.reply({ ephemeral: true,
+      embeds: [ctx.embed(spec.title, desc)], ...extra });
+    if (!ctx.isStaff(interaction.member))
+      return reply('Staff only. This command forces the forum prompt immediately.');
+    const picked = interaction.options.getChannel('thread');
+    const thread = picked || (interaction.channel?.isThread?.() ? interaction.channel : null);
+    const mode = interaction.options.getString('mode') || (thread ? 'force' : 'test');
+    if (mode === 'test') {
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('forumtest:yes').setLabel('Yes').setStyle(ButtonStyle.Success).setDisabled(true),
+        new ButtonBuilder().setCustomId('forumtest:no').setLabel('No').setStyle(ButtonStyle.Secondary).setDisabled(true));
+      return reply(`${spec.lines}\n\n${ctx.SEP}\n\n**Test preview — nothing was posted and no timers changed.**\n\n${spec.flow}\n\nForce it with \`/${interaction.commandName} mode:force\` inside a #${forum} post, or pick the post with the thread option. Timers then run from the forced prompt: no reply closes the post in 7 days.`,
+        { components: [row] });
+    }
+    const err = forceTargetError(forum, thread && {
+      isThread: thread.isThread?.(), parentForum: forumOf(ctx, interaction.guild, thread.parentId),
+      archived: thread.archived, locked: thread.locked });
+    if (err) return reply(err);
+    await interaction.deferReply({ ephemeral: true });
+    // Refresh cleanly: disable the previous prompt's buttons so only one
+    // active prompt exists, then post a fresh one with timers from now.
+    const db = ctx.getDb(); db.forums ??= {};
+    const oldId = db.forums[thread.id]?.promptId;
+    if (oldId) await thread.messages.fetch(oldId)
+      .then(m => m.edit({ components: [] })).catch(() => {});
+    const sent = await ask(thread, ctx, forum);
+    if (!sent) return interaction.editReply({ embeds: [ctx.embed(spec.title,
+      'Could not post the prompt in that post. Nothing was changed.')] });
+    await ctx.log(interaction.guild, 'forum prompt forced',
+      `» #${forum} post ${thread.id} forced by ${interaction.user.tag}; timers reset from now`, 'bot');
+    return interaction.editReply({ embeds: [ctx.embed(spec.title,
+      `Prompt posted in ${thread} and timers reset from now.\n\n${spec.flow}`)] });
+  },
   register(ctx) {
     ctx.client.once(Events.ClientReady, () => {
       setTimeout(() => sweep(ctx).catch(e => console.error('forum sweep:', e.message)), 25_000);
