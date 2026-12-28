@@ -1,34 +1,45 @@
-// postinstall: youtube-dl-exec ships yt-dlp as a Python zipapp (needs
-// python3). If python3 is missing on the host, fetch the standalone binary
-// instead. Non-fatal: install never fails because of this.
-import { execFileSync } from 'node:child_process';
+// postinstall: fetch the strongest no-cookie YouTube stack, latest builds:
+//   1. standalone yt-dlp (bundles curl_cffi -> --impersonate chrome works;
+//      the youtube-dl-exec zipapp does not bundle it)
+//   2. bgutil PO-token yt-dlp plugin zip -> bin/yt-dlp-plugins/
+//   3. bgutil-pot PO-token provider server binary -> bin/bgutil-pot
+//      (spawned on 127.0.0.1:4416 by src/lib/potProvider.js)
+// Direct release-download URLs (no GitHub API: runner IPs get rate-limited
+// there). Every step is non-fatal: install never fails because of this,
+// and the bot falls back to the client ladder alone if a piece is missing.
 import { createWriteStream, existsSync, chmodSync, mkdirSync } from 'node:fs';
 import { get } from 'node:https';
 
-const bundled = 'node_modules/youtube-dl-exec/bin/yt-dlp';
-const standalone = 'bin/yt-dlp-standalone';
-try {
-  if (existsSync(standalone)) process.exit(0);
-  execFileSync(bundled, ['--version'], { stdio: 'ignore', timeout: 15_000 });
-  console.log('yt-dlp zipapp OK (python3 present)');
-  process.exit(0);
-} catch { /* fall through to standalone download */ }
+const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+const FILES = [
+  { url: `https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux${arch === 'aarch64' ? '_aarch64' : ''}`,
+    dest: 'bin/yt-dlp-standalone', exec: true },
+  { url: 'https://github.com/Brainicism/bgutil-ytdlp-pot-provider/releases/latest/download/bgutil-ytdlp-pot-provider.zip',
+    dest: 'bin/yt-dlp-plugins/bgutil-ytdlp-pot-provider.zip' },
+  { url: `https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/latest/download/bgutil-pot-linux-${arch}`,
+    dest: 'bin/bgutil-pot', exec: true },
+];
 
-const asset = process.arch === 'arm64' ? 'yt-dlp_linux_aarch64' : 'yt-dlp_linux';
-const url = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${asset}`;
-console.log(`python3 missing, downloading standalone yt-dlp (${asset})…`);
-mkdirSync('bin', { recursive: true });
-const download = (u, redirects = 0) => new Promise((resolve, reject) => {
+const download = (u, dest, redirects = 0) => new Promise((resolve, reject) => {
   get(u, { headers: { 'user-agent': 'desire-bot' } }, (res) => {
     if ([301, 302, 307, 308].includes(res.statusCode) && redirects < 5)
-      return resolve(download(res.headers.location, redirects + 1));
+      return resolve(download(res.headers.location, dest, redirects + 1));
     if (res.statusCode !== 200) return reject(new Error(`HTTP ${res.statusCode}`));
-    const file = createWriteStream(standalone);
+    const file = createWriteStream(dest);
     res.pipe(file);
     file.on('finish', () => file.close(resolve));
     file.on('error', reject);
   }).on('error', reject);
 });
-download(url)
-  .then(() => { chmodSync(standalone, 0o755); console.log('standalone yt-dlp ready'); })
-  .catch(e => console.warn('yt-dlp standalone download failed (music may not work):', e.message));
+
+mkdirSync('bin/yt-dlp-plugins', { recursive: true });
+for (const f of FILES) {
+  try {
+    await download(f.url, f.dest);
+    if (f.exec) chmodSync(f.dest, 0o755);
+    console.log('fetched', f.dest);
+  } catch (e) {
+    console.warn(`fetch failed (non-fatal): ${f.dest}: ${e.message}` +
+      (existsSync(f.dest) ? ' — keeping existing copy' : ''));
+  }
+}

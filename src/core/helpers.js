@@ -3,7 +3,7 @@ import { SEP, EMBED_COLOR, FOOTER, AUTHOR } from '../lib/ui.js';
 
 export { SEP };
 // Every Desire embed: author 'Desire' + bot logo, dark colour, timestamp,
-// NO footer unless explicitly asked (da: footer me bot naam ni chahiye).
+// NO footer unless explicitly asked (da: no bot name in the footer).
 export const embed = (title, description, opts = {}) => {
   const e = new EmbedBuilder().setColor(opts.color ?? EMBED_COLOR).setTimestamp();
   if (description) e.setDescription(description);

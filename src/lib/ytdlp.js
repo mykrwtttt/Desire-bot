@@ -1,0 +1,42 @@
+// Pure yt-dlp argument building for YouTube-only music (no cookies,
+// no SoundCloud). Kept dependency-free so unit tests can pin the ladder.
+//
+// Strongest no-cookie setup against YouTube's datacenter-IP bot-check:
+//   1. bgutil PO-token provider on localhost (spawned by potProvider.js)
+//      + the bgutil yt-dlp plugin in bin/yt-dlp-plugins (postinstall).
+//   2. Client ladder, rotated on bot-check/403: web and mweb are the
+//      clients PO tokens are minted for, so they go first with the
+//      provider up; android_vr / tv_downgraded / web_embedded often
+//      need no token at all and cover the provider being down.
+//   3. --js-runtimes node for signature/n-challenge solving.
+//   4. --impersonate chrome when the standalone yt-dlp binary (which
+//      bundles curl_cffi) is in use; never with the zipapp build.
+export const YT_CLIENTS = ['web', 'mweb', 'android_vr', 'tv_downgraded', 'web_embedded'];
+export const POT_URL = 'http://127.0.0.1:4416';
+export const PLUGIN_DIR = 'bin/yt-dlp-plugins';
+
+export const isBotCheck = (e) =>
+  /sign in to confirm|not a bot|po token|bot-check|http error 403|403: forbidden/i
+    .test(String(e || ''));
+export const isImpersonateError = (e) =>
+  /impersonate target .* (is )?not available|no impersonate target/i.test(String(e || ''));
+
+// opts: { potUrl, pluginDir, impersonate } — all optional; absent values
+// contribute no args, so yt-dlp still runs (weaker) if setup failed.
+export function ytArgs(client, opts = {}) {
+  const args = ['--js-runtimes', 'node'];
+  if (opts.pluginDir) args.push('--plugin-dirs', opts.pluginDir);
+  if (client) args.push('--extractor-args', `youtube:player_client=${client}`);
+  if (opts.potUrl)
+    args.push('--extractor-args', `youtubepot-bgutilhttp:base_url=${opts.potUrl}`);
+  if (opts.impersonate) args.push('--impersonate', 'chrome');
+  return args;
+}
+
+// Clean, honest user-facing failure text. Raw yt-dlp stderr goes to
+// #bot-logs only, never to members.
+export function musicFailText(botCheck) {
+  return botCheck
+    ? 'YouTube blocked this server with a bot-check, and every client was tried. 🤍\n\nPlease try again in a little while, or share a different YouTube link.'
+    : 'This song could not be played from YouTube. 🤍\n\nTry a different song or YouTube link.';
+}

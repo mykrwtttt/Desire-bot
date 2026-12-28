@@ -22,7 +22,7 @@ export default {
       if (!this.keyFor(msg.channel)) return;
       if (!stickyShouldRepost(
         { authorId: msg.author.id, authorBot: msg.author.bot, webhookId: msg.webhookId },
-        ctx.client.user?.id, 0)) return; // cooldown defer hota hai schedule() me, drop ni
+        ctx.client.user?.id, 0)) return; // cooldown defers in schedule(), never drops
       this.schedule(msg.channel);
     });
     ctx.client.once(Events.ClientReady, async (c) => {

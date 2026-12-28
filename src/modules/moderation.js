@@ -24,16 +24,16 @@ function allowed(ctx, member, cmd) {
 }
 // Hierarchy guard: can't act on owner / higher-or-equal role / self / bot.
 function targetProblem(ctx, actor, target, action) {
-  if (!target) return 'user ni mila';
-  if (target.id === actor.id) return `khud ko ${action} ni kar sakte`;
-  if (target.id === ctx.client.user.id) return 'mujhe hi? ni bhai';
-  if (ctx.isOwner(target)) return 'owner ko ni kar sakte';
+  if (!target) return 'user not found';
+  if (target.id === actor.id) return `you cannot ${action} yourself`;
+  if (target.id === ctx.client.user.id) return 'not me, please';
+  if (ctx.isOwner(target)) return 'you cannot do that to the owner';
   if (!ctx.isOwner(actor) &&
       target.roles.highest.position >= actor.roles.highest.position)
-    return 'uski role tumse upar/barabar hai';
+    return 'their role is higher than or equal to yours';
   const me = actor.guild.members.me;
   if (target.roles.highest.position >= me.roles.highest.position)
-    return 'meri role usse neeche hai, pehle meri role upar karo';
+    return 'my role is below theirs, move my role up first';
   return null;
 }
 
@@ -92,25 +92,25 @@ export default {
         `» server: ${guild.name} · ${guild.memberCount} members · ${guild.channels.cache.size} channels`)] });
     }
     if (!allowed(ctx, member, cmd))
-      return err('Ye command sirf mod/admin ke liye hai.');
+      return err('This command is for mods/admins only.');
 
     if (cmd === 'purge') {
       const amount = Math.min(PURGE_MAX, Math.max(1, a.amount || 0));
       const filter = a.userId ? { userId: a.userId } : a.bots ? { bots: true } : null;
       const r = await doPurge(ctx, channel, amount, filter);
-      await log('purge', `${member.user.tag} ne #${channel.name} me ${r.deleted} messages saaf kiye` +
+      await log('purge', `${member.user.tag} cleared ${r.deleted} messages in #${channel.name}` +
         (filter?.bots ? ' (bots only)' : filter?.userId ? ` (<@${filter.userId}> only)` : '') +
-        (r.oldDeleted ? ` · ${r.oldDeleted} purane (14d+) individually` : ''));
-      return ok('🧹 purge done', `**${r.deleted} messages** saaf ho gaye in <#${channel.id}>` +
+        (r.oldDeleted ? ` · ${r.oldDeleted} old (14d+) individually` : ''));
+      return ok('🧹 purge done', `**${r.deleted} messages** cleared in <#${channel.id}>` +
         (r.oldDeleted >= PURGE_OLD_INDIVIDUAL_CAP
-          ? `\n\n14 din se purane ek-ek karke max ${PURGE_OLD_INDIVIDUAL_CAP} tak hi delete hote hai, phir se chalao.` : ''),
+          ? `\n\nMessages older than 14 days are deleted one by one, up to ${PURGE_OLD_INDIVIDUAL_CAP} per run. Run it again for more.` : ''),
         { autoDeleteSec: 5 });
     }
     if (cmd === 'slowmode') {
       const sec = Math.max(0, Math.min(21600, a.seconds ?? 0));
       await channel.setRateLimitPerUser(sec, `slowmode by ${member.user.tag}`);
       await log('slowmode', `${member.user.tag} · #${channel.name} · ${sec}s`);
-      return ok('🐌 slowmode', sec ? `<#${channel.id}> me **${sec}s** slowmode lag gaya.` : `<#${channel.id}> ka slowmode band ho gaya.`);
+      return ok('🐌 slowmode', sec ? `**${sec}s** slowmode set in <#${channel.id}>.` : `Slowmode turned off in <#${channel.id}>.`);
     }
     if (cmd === 'lock' || cmd === 'unlock') {
       const everyone = guild.roles.everyone;
@@ -118,7 +118,7 @@ export default {
         { SendMessages: cmd === 'lock' ? false : null },
         { reason: `${cmd} by ${member.user.tag}` });
       await log(cmd, `${member.user.tag} · #${channel.name}`);
-      return ok(cmd === 'lock' ? '🔒 channel locked' : '🔓 channel unlocked', `<#${channel.id}> ${cmd === 'lock' ? 'lock' : 'unlock'} ho gaya.`);
+      return ok(cmd === 'lock' ? '🔒 channel locked' : '🔓 channel unlocked', `<#${channel.id}> is now ${cmd === 'lock' ? 'locked' : 'unlocked'}.`);
     }
     // user-target actions
     const target = a.targetMember;
@@ -126,30 +126,30 @@ export default {
     if (problem) return err(problem);
     const reason = a.reason || 'no reason given';
     if (cmd === 'ban') {
-      if (!target.bannable && !ctx.isOwner(member)) return err('Mai isko ban ni kar sakta (role/permission).');
+      if (!target.bannable && !ctx.isOwner(member)) return err('I cannot ban them (role/permission).');
       await target.ban({ reason: `${reason} — by ${member.user.tag}`,
         deleteMessageSeconds: Math.min(7, a.deleteDays || 0) * 86400 });
       await log('ban', `${target.user.tag} (${target.id}) · by ${member.user.tag} · ${reason}`);
-      return ok('🔨 banned', `**${target.user.tag}** ban ho gaya.\n\n» Reason: ${reason}`);
+      return ok('🔨 banned', `**${target.user.tag}** has been banned.\n\n» Reason: ${reason}`);
     }
     if (cmd === 'kick') {
-      if (!target.kickable && !ctx.isOwner(member)) return err('Mai isko kick ni kar sakta (role/permission).');
+      if (!target.kickable && !ctx.isOwner(member)) return err('I cannot kick them (role/permission).');
       await target.kick(`${reason} — by ${member.user.tag}`);
       await log('kick', `${target.user.tag} (${target.id}) · by ${member.user.tag} · ${reason}`);
-      return ok('👢 kicked', `**${target.user.tag}** kick ho gaya.\n\n» Reason: ${reason}`);
+      return ok('👢 kicked', `**${target.user.tag}** has been kicked.\n\n» Reason: ${reason}`);
     }
     if (cmd === 'timeout') {
       const ms = parseDuration(a.duration);
-      if (!ms) return err('Duration aise do: `10m`, `1h`, `7d`.');
-      if (ms > MAX_TIMEOUT_MS) return err('Timeout max 28 din ka hota hai.');
+      if (!ms) return err('Give the duration like this: `10m`, `1h`, `7d`.');
+      if (ms > MAX_TIMEOUT_MS) return err('Timeout can be at most 28 days.');
       await target.timeout(ms, `${reason} — by ${member.user.tag}`);
       await log('timeout', `${target.user.tag} · ${a.duration} · by ${member.user.tag} · ${reason}`);
-      return ok('⏳ timeout', `**${target.user.tag}** ko **${a.duration}** timeout mila.\n\n» Reason: ${reason}`);
+      return ok('⏳ timeout', `**${target.user.tag}** timed out for **${a.duration}**.\n\n» Reason: ${reason}`);
     }
     if (cmd === 'untimeout') {
       await target.timeout(null, `untimeout by ${member.user.tag}`);
       await log('untimeout', `${target.user.tag} · by ${member.user.tag}`);
-      return ok('✅ timeout removed', `**${target.user.tag}** ka timeout hat gaya.`);
+      return ok('✅ timeout removed', `Timeout removed for **${target.user.tag}**.`);
     }
     if (cmd === 'warn') {
       const db = ctx.getDb();
@@ -157,9 +157,9 @@ export default {
       (db.warnings[target.id] ??= []).push({ by: member.id, reason, at: Date.now() });
       ctx.save();
       const count = db.warnings[target.id].length;
-      await target.send({ embeds: [ctx.embed('⚠️ Desire warning', `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nRules follow karo, hum sab yaha better banne aaye hai. 🤍`)] }).catch(() => {});
+      await target.send({ embeds: [ctx.embed('⚠️ Desire warning', `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nPlease follow the rules. We are all here to get better. 🤍`)] }).catch(() => {});
       await log('warn', `${target.user.tag} · warning #${count} · by ${member.user.tag} · ${reason}`);
-      return ok('⚠️ warning', `**${target.user.tag}** ko warning mili · total **${count}**\n\n» Reason: ${reason}`);
+      return ok('⚠️ warning', `**${target.user.tag}** warned · total **${count}**\n\n» Reason: ${reason}`);
     }
   },
 
@@ -219,7 +219,7 @@ export default {
       await this.run(cmd, a, { guild: msg.guild, member: msg.member, channel: msg.channel, reply }, ctx);
     } catch (e) {
       console.error('moderation prefix:', e.message);
-      await reply('kuch gadbad hui, permission check karo').catch(() => {});
+      await reply('Something went wrong, please check permissions').catch(() => {});
     }
     return false;
   },

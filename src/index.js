@@ -72,7 +72,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     }
     if (!interaction.isChatInputCommand()) return;
     // Commands only in the /setup cmds channel (tickets exempt, owner
-    // /setup exempt taaki galat set ho to fix kar sake).
+    // /setup exempt so a wrong setting can be fixed).
     const cmdsId = ctx.channelId(interaction.guild, 'cmds');
     // Moderation/utility act on the current channel, so they run anywhere.
     const anywhere = ['setup', 'help', 'commands', 'stats', 'load', 'ping', 'rank', 'leaderboard', 'level', 'streak', 'ticket', 'report',
@@ -80,19 +80,19 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (cmdsId && interaction.channel.id !== cmdsId &&
         !anywhere.includes(interaction.commandName) &&
         !interaction.channel.name?.startsWith('ticket-'))
-      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 commands', 'Commands sirf #cmds me chalte hai.')] });
+      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 commands', 'Commands only work in #cmds.')] });
     const mod = byCommand.get(interaction.commandName);
     if (!mod || !ctx.isEnabled(mod.name))
-      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 Desire', 'Ye feature abhi off hai.')] });
+      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 Desire', 'This feature is currently off.')] });
     await mod.onCommand(interaction, ctx);
   } catch (e) {
     console.error('interaction error:', e);
     if (interaction.guild) ctx.log(interaction.guild, '🤖 command error',
       `» /${interaction.commandName || 'button'} by ${interaction.user?.tag}\n» ${e.message}`, 'bot').catch(() => {});
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred)
-      await interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 Desire', 'Kuch gadbad hui, phir try karo.')] }).catch(() => {});
+      await interaction.reply({ ephemeral: true, embeds: [ctx.embed('🤍 Desire', 'Something went wrong, please try again.')] }).catch(() => {});
     else if (interaction.deferred)
-      await interaction.editReply({ embeds: [ctx.embed('🤍 Desire', 'Kuch gadbad hui, phir try karo.')] }).catch(() => {});
+      await interaction.editReply({ embeds: [ctx.embed('🤍 Desire', 'Something went wrong, please try again.')] }).catch(() => {});
   }
 });
 

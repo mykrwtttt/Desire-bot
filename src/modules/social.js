@@ -13,28 +13,28 @@ export default {
       const today = istDateString();
       const r = nextStreak(rec.lastDaily, today, rec.streak);
       if (r.alreadyClaimed)
-        return interaction.reply({ ephemeral: true, embeds: [embed('🤍 daily', `Aaj ka check-in ho gaya hai.\n\n» Streak: **${r.streak} din** 🔥`)] });
+        return interaction.reply({ ephemeral: true, embeds: [embed('🤍 daily', `Today's check-in is already done.\n\n» Streak: **${r.streak} days** 🔥`)] });
       rec.streak = r.streak; rec.lastDaily = today; rec.xp += ctx.config.dailyXp; save();
       return interaction.reply({ embeds: [embed('🤍 daily check-in',
-        `Streak: **${r.streak} din** 🔥\n\n» +${ctx.config.dailyXp} XP mila\n\n${SEP}\n\nKeep going. Kal phir aana. 🤍`)] });
+        `Streak: **${r.streak} days** 🔥\n\n» +${ctx.config.dailyXp} XP earned\n\n${SEP}\n\nKeep going. Come back tomorrow. 🤍`)] });
     }
     // buddy
     const sub = interaction.options.getSubcommand();
     if (sub === 'set') {
       const target = interaction.options.getUser('user');
-      if (target.bot) return interaction.reply({ ephemeral: true, embeds: [embed('🤝 buddy', 'Bot buddy ni ban sakta. Kisi insaan ko chuno. 🤍')] });
+      if (target.bot) return interaction.reply({ ephemeral: true, embeds: [embed('🤝 buddy', 'A bot cannot be your buddy. Pick a human. 🤍')] });
       const r = buddySet(db.buddy, interaction.user.id, target.id); save();
       if (!r.ok) return interaction.reply({ ephemeral: true, embeds: [embed('🤝 buddy',
-        r.reason === 'self' ? 'Khud ke buddy ni ban sakte.' : `Tum already <@${r.buddy}> ke buddy ho.`)] });
+        r.reason === 'self' ? 'You cannot be your own buddy.' : `You are already buddies with <@${r.buddy}>.`)] });
       return interaction.reply(r.paired
-        ? { embeds: [embed('🤝 buddy paired', `${interaction.user} + ${target} 🤍\n\nEk dusre ko mention karke bulana jab koi gayab ho. Grow together.`)] }
-        : { ephemeral: true, embeds: [embed('🤝 buddy request', `${target} ko bol diya hai.\n\nWo \`/buddy set\` tumpe karega to pair ban jayega.`)] });
+        ? { embeds: [embed('🤝 buddy paired', `${interaction.user} + ${target} 🤍\n\nMention each other when one of you goes quiet. Grow together.`)] }
+        : { ephemeral: true, embeds: [embed('🤝 buddy request', `${target} has been asked.\n\nWhen they run \`/buddy set\` on you, you will be paired.`)] });
     }
     if (sub === 'show') {
       const b = db.buddy.pairs[interaction.user.id];
-      return interaction.reply({ ephemeral: true, embeds: [embed('🤝 buddy', b ? `Tumhara buddy: <@${b}> 🤍` : 'Abhi koi buddy ni hai. #partner me dhundho ya `/buddy set` karo.')] });
+      return interaction.reply({ ephemeral: true, embeds: [embed('🤝 buddy', b ? `Your buddy: <@${b}> 🤍` : 'No buddy yet. Find one in #partner or use `/buddy set`.')] });
     }
     const r = buddyRemove(db.buddy, interaction.user.id); save();
-    return interaction.reply({ ephemeral: true, embeds: [embed('🤝 buddy', r.removed ? 'Buddy pairing hata di.' : 'Koi pairing thi hi ni.')] });
+    return interaction.reply({ ephemeral: true, embeds: [embed('🤝 buddy', r.removed ? 'Buddy pairing removed.' : 'There was no pairing to remove.')] });
   },
 };

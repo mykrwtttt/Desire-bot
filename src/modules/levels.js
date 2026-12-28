@@ -92,8 +92,8 @@ export default {
         return `${medals[i] || `**${i + 1}.**`} ${u ? u.username : `<@${x.uid}>`} — lvl ${levelFromXp(x.xp)} · ${x.xp} XP`;
       }));
       return interaction.reply({ embeds: [ctx.embed('🏆 leaderboard',
-        (lines.join('\n') || 'Abhi koi XP ni hai. Chat karo, level badhao. 🤍') +
-        `\n\n${ctx.SEP}\n» tumhari position: #${rankOf(db, interaction.user.id).position}`)] });
+        (lines.join('\n') || 'No XP yet. Chat to start levelling up. 🤍') +
+        `\n\n${ctx.SEP}\n» your position: #${rankOf(db, interaction.user.id).position}`)] });
     }
     const target = interaction.options.getUser('user') || interaction.user;
     const p = levelProgress(ctx.user(target.id).xp);

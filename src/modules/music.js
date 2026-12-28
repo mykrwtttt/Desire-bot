@@ -8,6 +8,8 @@ import {
 } from '@discordjs/voice';
 import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, ytdlpTarget, tracksFromInfo } from '../lib/musicQuery.js';
+import { YT_CLIENTS, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText } from '../lib/ytdlp.js';
+import { startPotProvider, potUrl, pluginDir, canImpersonate, STANDALONE } from '../lib/potProvider.js';
 import { progressBar } from '../lib/ui.js';
 
 // Real music, kept light for HostMyBot free (256MB RAM / 50% CPU):
@@ -20,25 +22,23 @@ import { progressBar } from '../lib/ui.js';
 // or the /setup lounge channel when the user is not in voice.
 // The /setup focus channel stays silent (no music).
 
-// YouTube bot-check ('Sign in to confirm you're not a bot') hits datacenter
-// IPs (GitHub Actions). No cookies. Ladder: clients that often need no PO
-// token, rotated on bot-check; optional bgutil PO-token provider via
-// POT_PROVIDER_URL env; final fallback = same title on SoundCloud, so the
-// user hears music either way. Hard-flagged IPs may still block YouTube.
-const YT_CLIENTS = ['android_vr', 'tv_downgraded', 'web_embedded', 'default'];
-const isBotCheck = (e) => /sign in to confirm|not a bot|po token|bot-check/i.test(String(e || ''));
+// YouTube only, via yt-dlp, no cookies, no SoundCloud. Bot-check on
+// datacenter IPs (GitHub Actions) is fought with: bundled bgutil PO-token
+// provider on localhost + plugin, client ladder web -> mweb -> android_vr
+// -> tv_downgraded -> web_embedded rotated on bot-check/403, node JS
+// runtime, chrome impersonation on the standalone binary. If every client
+// fails the user gets a clean error embed. A hard-flagged IP may still
+// block YouTube; nothing here can promise otherwise.
+let impersonateOff = false;
 function ytArgs(client) {
-  const args = ['--js-runtimes', 'node'];
-  if (client && client !== 'default')
-    args.push('--extractor-args', `youtube:player_client=${client}`);
-  if (process.env.POT_PROVIDER_URL)
-    args.push('--extractor-args',
-      `youtubepot-bgutilhttp:base_url=${process.env.POT_PROVIDER_URL}`);
-  return args;
+  return buildYtArgs(client, {
+    potUrl: potUrl(), pluginDir: pluginDir(),
+    impersonate: canImpersonate() && !impersonateOff,
+  });
 }
 function ytdlpBin(config) {
   if (config.ytdlpPath) return config.ytdlpPath;
-  if (existsSync('bin/yt-dlp-standalone')) return 'bin/yt-dlp-standalone';
+  if (existsSync(STANDALONE)) return STANDALONE;
   const bundled = 'node_modules/youtube-dl-exec/bin/yt-dlp';
   return existsSync(bundled) ? bundled : 'yt-dlp';
 }
@@ -47,7 +47,14 @@ async function resolveTracks(config, parsed, requestedBy) {
   let lastErr;
   for (const client of YT_CLIENTS) {
     try { return await resolveOnce(config, parsed, requestedBy, client); }
-    catch (e) { lastErr = e; if (!isBotCheck(e.message)) throw e; }
+    catch (e) {
+      lastErr = e;
+      if (isImpersonateError(e.message) && !impersonateOff) {
+        impersonateOff = true; // zipapp/no curl_cffi: retry ladder without it
+        return resolveTracks(config, parsed, requestedBy);
+      }
+      if (!isBotCheck(e.message)) throw e;
+    }
   }
   throw lastErr;
 }
@@ -72,7 +79,7 @@ function resolveOnce(config, parsed, requestedBy, client) {
 
 // Professional now-playing card.
 function trackEmbed(ctx, s, title = '🎧 now playing') {
-  const t = s.queue.current; if (!t) return ctx.embed(title, 'Queue khali hai.');
+  const t = s.queue.current; if (!t) return ctx.embed(title, 'The queue is empty.');
   const elapsed = s.startedAt ? Math.floor((Date.now() - s.startedAt) / 1000) : 0;
   const bar = t.duration ? `${progressBar(Math.min(elapsed, t.duration), t.duration, 14)}` : '';
   return ctx.embed(title,
@@ -137,32 +144,21 @@ function playCurrent(guildId, ctx) {
   proc.on('close', async code => {
     if (code !== 0 && s.streamBytes === 0) {
       const why = err.trim().split('\n').pop() || `yt-dlp exit ${code}`;
-      // Rotate YouTube client on bot-check, then SoundCloud fallback.
-      if (track.source === 'youtube' && isBotCheck(why) &&
-          (s.ytClientIdx || 0) < YT_CLIENTS.length - 1) {
+      // Rotate through the whole client ladder on bot-check/403.
+      if (isImpersonateError(why) && !impersonateOff) {
+        impersonateOff = true;
+        return playCurrent(guildId, ctx);
+      }
+      if (isBotCheck(why) && (s.ytClientIdx || 0) < YT_CLIENTS.length - 1) {
         s.ytClientIdx = (s.ytClientIdx || 0) + 1;
         console.error(`music bot-check, trying client ${YT_CLIENTS[s.ytClientIdx]}`);
         return playCurrent(guildId, ctx);
       }
-      if (track.source === 'youtube' && !track.fallbackTried) {
-        track.fallbackTried = true;
-        try {
-          const alt = await resolveTracks(ctx.config,
-            { kind: 'search', source: 'soundcloud', target: track.title }, track.requestedBy);
-          if (alt.length) {
-            s.queue.current = { ...alt[0], fallbackFrom: track.title };
-            s.ytClientIdx = 0;
-            s.textChannel?.send({ embeds: [ctx.embed('🎧 YouTube blocked',
-              `YouTube ne server ko bot-check me roka.\n\n**${alt[0].title}** SoundCloud se baja rha hu 🤍`)] }).catch(() => {});
-            return playCurrent(guildId, ctx);
-          }
-        } catch {}
-      }
       s.streamError = why;
       console.error('music stream failed:', why);
       ctx.log?.(s.guild, '🎧 music stream failed', `» ${track.title}\n» ${why}`, 'bot').catch?.(() => {});
-      s.textChannel?.send({ embeds: [ctx.embed('🎧 music stream failed',
-        `**${track.title}** play ni ho paya. 🤍\n\nDusra song ya SoundCloud try karo.`)] }).catch(() => {});
+      s.textChannel?.send({ embeds: [ctx.embed('🎧 could not play',
+        `**${track.title}**\n\n${musicFailText(isBotCheck(why))}`)] }).catch(() => {});
     }
   });
   proc.stdout.on('error', () => {});
@@ -192,13 +188,13 @@ async function ensureConnection(interaction, ctx) {
   const userChannel = interaction.member.voice?.channel;
   const lounge = ctx.channelOf(guild, 'lounge');
   const target = userChannel || (lounge?.isVoiceBased() ? lounge : null);
-  if (!target) return { error: 'voice channel me aao, ya owner /setup channel lounge set kare' };
+  if (!target) return { error: 'Join a voice channel first, or ask the owner to set the lounge channel with /setup.' };
   if (target.id === ctx.channelId(guild, 'focus'))
-    return { error: 'focus silent hai, music lounge me chalega' };
+    return { error: 'Focus stays silent. Music plays in the lounge.' };
   const me = guild.members.me;
   const perms = target.permissionsFor(me);
   if (!perms?.has([PermissionFlagsBits.Connect, PermissionFlagsBits.Speak]))
-    return { error: `mujhe ${target} me Connect + Speak permission chahiye` };
+    return { error: `I need Connect + Speak permission in ${target}.` };
   let existing = getVoiceConnection(guild.id);
   // Stale connection: cached state says Ready but bot is not actually in
   // voice (seen live: 'playing' reply, bot never joined). Trust the
@@ -209,7 +205,7 @@ async function ensureConnection(interaction, ctx) {
   }
   if (existing && existing.joinConfig.channelId !== target.id) {
     const s = sessions.get(guild.id);
-    if (s?.queue.current) return { error: `music already <#${existing.joinConfig.channelId}> me chal rha hai, wahi aao` };
+    if (s?.queue.current) return { error: `Music is already playing in <#${existing.joinConfig.channelId}>. Join there.` };
     existing.destroy();
   }
   const connection = existing?.joinConfig.channelId === target.id ? existing : joinVoiceChannel({
@@ -230,6 +226,17 @@ async function ensureConnection(interaction, ctx) {
 
 export default {
   name: 'music',
+  // Startup: PO-token provider + yt-dlp nightly update check (non-fatal,
+  // failures go to #bot-logs once the client is ready).
+  register(ctx) {
+    const log = (title, desc) => {
+      console.error(title, desc);
+      const guild = ctx.client.guilds?.cache.get(ctx.config.guildId) || ctx.client.guilds?.cache.first();
+      if (guild) ctx.log(guild, title, desc, 'bot').catch(() => {});
+    };
+    if (ctx.client.isReady?.()) startPotProvider(log);
+    else ctx.client.once('ready', () => startPotProvider(log));
+  },
   commands: ['music', 'play', 'skip', 'stop', 'queue', 'pause', 'resume', 'volume'],
   // Leave when the voice channel empties of humans (60s grace).
   async onVoiceState(oldState, newState, ctx) {
@@ -258,7 +265,7 @@ export default {
         getInteger: (n) => n === 'percent' ? Math.max(0, Math.min(150, parseInt(rest[0]) || 100)) : null,
       },
       reply: (p) => msg.channel.send(typeof p === 'string' ? { content: p } : p),
-      deferReply: async () => { deferred = await msg.channel.send({ embeds: [ctx.embed('🎧 music', 'Dhoondh rha hu…')] }).catch(() => null); },
+      deferReply: async () => { deferred = await msg.channel.send({ embeds: [ctx.embed('🎧 music', 'Searching YouTube…')] }).catch(() => null); },
       editReply: async (p) => {
         const payload = typeof p === 'string' ? { content: p } : p;
         if (deferred) return deferred.edit(payload).catch(() => msg.channel.send(payload));
@@ -278,35 +285,30 @@ export default {
       embeds: [ctx.embed('🎧 music', content)] });
 
     if (sub === 'play') {
-      const parsed = parseQuery(interaction.options.getString('query', true),
-        interaction.options.getString('source'));
-      if (parsed.kind === 'empty') return reply('song ka naam ya link do');
+      const parsed = parseQuery(interaction.options.getString('query', true));
+      if (parsed.kind === 'empty') return reply('Give me a song name or a YouTube link.');
+      if (parsed.kind === 'unsupported')
+        return reply('Only YouTube links work here. Share a YouTube link or a song name. 🤍');
       await interaction.deferReply();
       let tracks;
       try { tracks = await resolveTracks(ctx.config, parsed, interaction.user.id); }
       catch (e) {
         console.error('music resolve failed:', e.message);
-        if (parsed.source !== 'soundcloud') {
-          tracks = await resolveTracks(ctx.config,
-            { kind: 'search', source: 'soundcloud', target: parsed.target }, interaction.user.id)
-            .catch(() => null);
-          if (tracks?.length)
-            await interaction.followUp?.({ embeds: [ctx.embed('🎧 YouTube blocked',
-              'YouTube ne server ko bot-check me roka. SoundCloud se baja rha hu 🤍')] }).catch(() => {});
-        }
-        if (!tracks?.length)
-          return interaction.editReply({ embeds: [ctx.embed('🎧 music', 'Song ni mila / search fail. Naam badal ke ya link deke try karo.')] });
+        ctx.log?.(interaction.guild, '🎧 music search failed',
+          `» ${parsed.target}\n» ${e.message}`, 'bot').catch?.(() => {});
+        return interaction.editReply({ embeds: [ctx.embed('🎧 could not play',
+          musicFailText(isBotCheck(e.message)))] });
       }
       // Search: play the first hit. URL/playlist: queue everything found.
       if (parsed.kind === 'search') tracks = tracks.slice(0, 1);
-      if (!tracks.length) return interaction.editReply({ embeds: [ctx.embed('🎧 music', 'Kuch ni mila, dusra naam try karo.')] });
+      if (!tracks.length) return interaction.editReply({ embeds: [ctx.embed('🎧 music', 'Nothing found on YouTube. Try a different name.')] });
       const joined = await ensureConnection(interaction, ctx).catch(e => ({ error: e.message }));
       if (joined.error) return interaction.editReply({ embeds: [ctx.embed('🎧 music', joined.error)] });
       s.connection = joined.connection; s.textChannel = interaction.channel; s.guild = interaction.guild;
       joined.connection.subscribe(s.player);
       const wasPlaying = !!s.queue.current;
       const accepted = s.queue.add(tracks);
-      if (!accepted) return interaction.editReply({ embeds: [ctx.embed('🎧 music', 'Queue full hai, pehle kuch khatam hone do.')] });
+      if (!accepted) return interaction.editReply({ embeds: [ctx.embed('🎧 music', 'The queue is full. Let some songs finish first.')] });
       if (!wasPlaying) {
         s.queue.next(); playCurrent(guildId, ctx);
         // Only claim 'playing' once audio actually starts / bytes flow.
@@ -315,10 +317,10 @@ export default {
           new Promise(r => setTimeout(() => r(s.streamBytes > 0), 45_000)),
         ]);
         if (!started || s.streamError) {
-          const why = s.streamError || 'audio start ni hua (stream timeout)';
+          const why = s.streamError || 'audio did not start (stream timeout)';
           ctx.log?.(interaction.guild, '🎧 music failed', `» ${tracks[0].title}\n» ${why}`, 'bot').catch?.(() => {});
-          return interaction.editReply({ embeds: [ctx.embed('🎧 playing ni ho paya',
-            `YouTube server IP ko bot-check me rok sakta hai. 🤍\n\nDusra song/link ya SoundCloud try karo.`)] });
+          return interaction.editReply({ embeds: [ctx.embed('🎧 could not play',
+            musicFailText(isBotCheck(why)))] });
         }
       }
       if (!wasPlaying) { if (s.queue.current) s.queue.current.announced = true; return interaction.editReply({ embeds: [trackEmbed(ctx, s)] }); }
@@ -338,25 +340,25 @@ export default {
       if (joined.error) return reply(joined.error);
       s.connection = joined.connection; s.textChannel = interaction.channel;
       joined.connection.subscribe(s.player);
-      return reply(`Joined ${joined.channel} 🎧\n\n\`/play <song>\` karo.`);
+      return reply(`Joined ${joined.channel} 🎧\n\nUse \`/play <song>\`.`);
     }
     if (sub === 'pause') {
-      if (!s.queue.current) return reply('kuch play ni ho rha');
-      s.player.pause(); return reply('⏸️ Paused. `/resume` se chalega.');
+      if (!s.queue.current) return reply('Nothing is playing right now.');
+      s.player.pause(); return reply('⏸️ Paused. Use `/resume` to continue.');
     }
     if (sub === 'resume') {
-      if (!s.queue.current) return reply('kuch play ni ho rha');
+      if (!s.queue.current) return reply('Nothing is playing right now.');
       s.player.unpause(); return reply('▶️ Resumed.');
     }
     if (sub === 'skip') {
-      if (!s.queue.current) return reply('kuch play ni ho rha');
+      if (!s.queue.current) return reply('Nothing is playing right now.');
       const skipped = s.queue.current.title;
       killProc(s); s.queue.skip(); playCurrent(guildId, ctx);
       return reply(`⏭️ Skipped: **${skipped}**`);
     }
     if (sub === 'stop' || sub === 'leave') {
       destroySession(guildId);
-      return reply(sub === 'stop' ? '⏹️ Music band, queue clear.' : '👋 Voice se nikal gaya.');
+      return reply(sub === 'stop' ? '⏹️ Music stopped, queue cleared.' : '👋 Left the voice channel.');
     }
     if (sub === 'volume') {
       const percent = interaction.options.getInteger('percent', true);
@@ -368,21 +370,21 @@ export default {
       const mode = interaction.options.getString('mode', true);
       s.queue.loop = mode; return reply(`🔁 Loop: **${mode}**`);
     }
-    if (sub === 'shuffle') { s.queue.shuffle(); return reply('🔀 Queue shuffle ho gayi.'); }
+    if (sub === 'shuffle') { s.queue.shuffle(); return reply('🔀 Queue shuffled.'); }
     if (sub === 'remove') {
       const removed = s.queue.remove(interaction.options.getInteger('position', true));
-      return reply(removed ? `🗑️ Removed: **${removed.title}**` : 'Us position pe kuch ni hai.');
+      return reply(removed ? `🗑️ Removed: **${removed.title}**` : 'Nothing at that position.');
     }
     // queue / nowplaying
     const cur = s.queue.current;
-    if (!cur) return reply('Queue khali hai. `/play <song>` karo 🎧');
+    if (!cur) return reply('The queue is empty. Use `/play <song>` 🎧');
     const lines = s.queue.tracks.slice(0, 10)
       .map((t, i) => `${i + 1}. ${t.title} · ${formatDuration(t.duration)}`);
     if (sub === 'nowplaying')
       return interaction.reply({ embeds: [trackEmbed(ctx, s)] });
     return interaction.reply({ embeds: [ctx.embed('🎧 queue',
       `**Now:** [${cur.title}](${cur.url}) · ${formatDuration(cur.duration)}\n\n${ctx.SEP}\n\n` +
-      (lines.length ? lines.join('\n\n') : 'Queue me aur kuch ni hai.') +
+      (lines.length ? lines.join('\n\n') : 'Nothing else in the queue.') +
       (s.queue.tracks.length > 10 ? `\n\n» +${s.queue.tracks.length - 10} more` : '') +
       `\n\n${ctx.SEP}\n\n🔁 Loop: ${s.queue.loop} · 🔊 Volume: ${Math.round(s.volume * 100)}%`,
       { thumbnail: cur.thumbnail || undefined })] });

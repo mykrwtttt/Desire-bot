@@ -10,37 +10,35 @@ const userOpt = (required = true) => ({ name: 'user', description: 'User', type:
 const reasonOpt = { name: 'reason', description: 'Reason', type: 3, required: false, max_length: 500 };
 export const COMMANDS = [
   { name: 'ping', description: 'Check Desire bot is alive' },
-  { name: 'help', description: 'Saari commands ki list' },
-  { name: 'commands', description: 'Saari commands ki list' },
+  { name: 'help', description: 'List of all commands' },
+  { name: 'commands', description: 'List of all commands' },
   { name: 'stats', description: 'Bot uptime, memory, CPU load, members' },
   { name: 'load', description: 'Bot uptime, memory, CPU load, members' },
-  { name: 'purge', description: 'Mod only: messages saaf karo (max 1000)', options: [
-    { name: 'amount', description: 'Kitne messages (1-1000)', type: 4, required: true, min_value: 1, max_value: 1000 },
+  { name: 'purge', description: 'Mod only: clear messages (max 1000)', options: [
+    { name: 'amount', description: 'How many messages (1-1000)', type: 4, required: true, min_value: 1, max_value: 1000 },
     userOpt(false),
     { name: 'bots', description: 'Sirf bot messages', type: 5, required: false }] },
-  { name: 'ban', description: 'Mod only: user ban karo', options: [
+  { name: 'ban', description: 'Mod only: ban a user', options: [
     userOpt(), reasonOpt,
-    { name: 'delete-days', description: 'Kitne din ke messages delete (0-7)', type: 4, required: false, min_value: 0, max_value: 7 }] },
-  { name: 'kick', description: 'Mod only: user kick karo', options: [userOpt(), reasonOpt] },
+    { name: 'delete-days', description: 'Days of messages to delete (0-7)', type: 4, required: false, min_value: 0, max_value: 7 }] },
+  { name: 'kick', description: 'Mod only: kick a user', options: [userOpt(), reasonOpt] },
   { name: 'timeout', description: 'Mod only: timeout do (10m, 1h, 7d)', options: [
     userOpt(),
     { name: 'duration', description: '10m / 1h / 7d (max 28d)', type: 3, required: true },
     reasonOpt] },
   { name: 'untimeout', description: 'Mod only: timeout hatao', options: [userOpt()] },
   { name: 'warn', description: 'Mod only: warning do', options: [userOpt(), reasonOpt] },
-  { name: 'slowmode', description: 'Mod only: is channel ka slowmode (seconds, 0 = band)', options: [
+  { name: 'slowmode', description: 'Mod only: set slowmode for this channel (seconds, 0 = off)', options: [
     { name: 'seconds', description: 'Seconds (0-21600)', type: 4, required: true, min_value: 0, max_value: 21600 }] },
-  { name: 'lock', description: 'Mod only: channel lock karo' },
-  { name: 'unlock', description: 'Mod only: channel unlock karo' },
-  { name: 'play', description: 'Music chalao (YouTube link ya song naam, lounge me)', options: [
-    { name: 'query', description: 'Song naam ya YouTube/SoundCloud link', type: 3, required: true },
-    { name: 'source', description: 'Search source (default YouTube)', type: 3, required: false,
-      choices: [{ name: 'youtube', value: 'youtube' }, { name: 'soundcloud', value: 'soundcloud' }] }] },
-  { name: 'skip', description: 'Current song skip karo' },
-  { name: 'stop', description: 'Music band, queue clear' },
-  { name: 'queue', description: 'Music queue dekho' },
-  { name: 'pause', description: 'Music pause karo' },
-  { name: 'resume', description: 'Music resume karo' },
+  { name: 'lock', description: 'Mod only: lock this channel' },
+  { name: 'unlock', description: 'Mod only: unlock this channel' },
+  { name: 'play', description: 'Play music (YouTube link or song name, in lounge)', options: [
+    { name: 'query', description: 'Song name or YouTube link', type: 3, required: true }] },
+  { name: 'skip', description: 'Skip the current song' },
+  { name: 'stop', description: 'Stop music and clear the queue' },
+  { name: 'queue', description: 'Show the music queue' },
+  { name: 'pause', description: 'Pause the music' },
+  { name: 'resume', description: 'Resume the music' },
   { name: 'volume', description: 'Music volume (0-150)', options: [
     { name: 'percent', description: 'Volume percent', type: 4, required: true, min_value: 0, max_value: 150 }] },
   { name: 'level', description: 'Show your level and XP', options: [{ name: 'user', description: 'Whose level to show', type: 6, required: false }] },
@@ -78,11 +76,9 @@ export const COMMANDS = [
       { name: 'key', description: 'Channel key', type: 3, required: true, choices: choices(CHANNEL_KEYS) }]),
     sub('clear-role', 'Clear a role setting (back to name match)', [
       { name: 'key', description: 'Role key', type: 3, required: true, choices: choices(ROLE_KEYS) }])] },
-  { name: 'music', description: 'Music in voice (YouTube / SoundCloud)', options: [
-    sub('play', 'Play a song (name, YouTube/SoundCloud link or playlist)', [
-      { name: 'query', description: 'Song name or link. Prefix sc: for SoundCloud search', type: 3, required: true },
-      { name: 'source', description: 'Search source (default YouTube)', type: 3, required: false,
-        choices: [{ name: 'youtube', value: 'youtube' }, { name: 'soundcloud', value: 'soundcloud' }] }]),
+  { name: 'music', description: 'Music in voice (YouTube)', options: [
+    sub('play', 'Play a song (name, YouTube link or playlist)', [
+      { name: 'query', description: 'Song name or YouTube link', type: 3, required: true }]),
     sub('join', 'Join your voice channel (or #lounge)'),
     sub('pause', 'Pause music'),
     sub('resume', 'Resume music'),

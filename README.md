@@ -37,17 +37,17 @@ is kept light (see Music).
 `/music play|join|pause|resume|skip|queue|nowplaying|loop|shuffle|remove|stop|leave`
 (commands run in #cmds like everything else).
 
-- `play <name>` = YouTube search; `play sc: <name>` or `source:soundcloud`
-  = SoundCloud search; YouTube/SoundCloud links and playlists work too
+- `play <name>` = YouTube search; YouTube links and playlists work too
+  (YouTube only — other links get a clean refusal)
   (playlist capped at 50, queue capped by `MUSIC_MAX_QUEUE`, default 100).
 - Bot joins **your** voice channel, or **#lounge** if you're not in voice
   (`LOUNGE_CHANNEL_ID` env, else channel named `lounge`). **#focus stays
   silent** — music there is refused. Auto-leaves when the channel empties
   (60s) or the queue ends (`MUSIC_IDLE_LEAVE_SEC`, default 120).
 - Stack, chosen light for 256MB: **yt-dlp** extractor (search + stream,
-  YouTube/SoundCloud; `youtube-dl-exec` downloads it on install, and
-  `scripts/fetch-ytdlp.mjs` fetches the standalone binary if the host has
-  no python3) + **@discordjs/voice** + **opusscript** (wasm opus, no native
+  YouTube; `scripts/fetch-ytdlp.mjs` fetches the latest standalone yt-dlp,
+  the bgutil PO-token plugin, and the bgutil-pot provider binary on
+  install) + **@discordjs/voice** + **opusscript** (wasm opus, no native
   build) + **ffmpeg-static** (transcode; prism-media finds it itself).
   No discord-player/play-dl — heavier, and play-dl's YouTube stream is
   currently broken. `node_modules` ≈ 112MB of the 512MB storage.
@@ -123,4 +123,4 @@ Developer Portal intents: Server Members + Message Content ON.
 
 ## Music / YouTube bot-check
 
-Datacenter IPs (GitHub Actions) often get YouTube's "Sign in to confirm you're not a bot". The bot rotates yt-dlp player clients (`android_vr`, `tv_downgraded`, `web_embedded`), uses `--js-runtimes node`, optionally uses a bgutil PO-token provider if `POT_PROVIDER_URL` is set, and finally falls back to the same title on SoundCloud so music still plays. No cookies are used. A hard-flagged IP may still block YouTube itself; SoundCloud fallback is the guarantee.
+Datacenter IPs (GitHub Actions) often get YouTube's "Sign in to confirm you're not a bot". YouTube only, via yt-dlp, no cookies: the bot spawns the bundled bgutil PO-token provider on `127.0.0.1:4416` at startup (plugin in `bin/yt-dlp-plugins`, both fetched latest on postinstall; `POT_PROVIDER_URL` overrides with an external provider), rotates player clients `web -> mweb -> android_vr -> tv_downgraded -> web_embedded` on bot-check/403, uses `--js-runtimes node` and `--impersonate chrome` on the standalone binary, and checks for a yt-dlp nightly update at startup. If every client fails, members get a clean English error embed and the raw error goes to #bot-logs. A hard-flagged IP may still block YouTube itself — a PO token helps traffic look legitimate, it does not guarantee bypassing the check.

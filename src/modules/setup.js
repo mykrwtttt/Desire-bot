@@ -1,18 +1,18 @@
 import { applySetting, CHANNEL_KEYS, ROLE_KEYS, FEATURE_KEYS, VALUE_DEFS } from '../lib/settings.js';
 
-// /setup — owner only. Channels, roles, values, features: sab yahi se set
-// hota hai, code me kuch hardcode ni. Har change data/config.json me save.
+// /setup — owner only. Channels, roles, values, features are all set
+// here; every change is saved to data/config.json.
 export default {
   name: 'setup',
   commands: ['setup'],
   async onCommand(interaction, ctx) {
     const { config, embed, SEP, channelOf, roleOf, isOwner, saveSettings } = ctx;
     if (!isOwner(interaction.member))
-      return interaction.reply({ ephemeral: true, embeds: [embed('⚙️ setup', 'Ye sirf owner ke liye hai.')] });
+      return interaction.reply({ ephemeral: true, embeds: [embed('⚙️ setup', 'This is for the owner only.')] });
     const sub = interaction.options.getSubcommand();
     const done = (msg) => {
       const saved = saveSettings();
-      return interaction.reply({ ephemeral: true, embeds: [embed('⚙️ setup', msg + (saved ? '\n\n» Saved ✅' : '\n\n» Save fail — disk check karo'))] });
+      return interaction.reply({ ephemeral: true, embeds: [embed('⚙️ setup', msg + (saved ? '\n\n» Saved ✅' : '\n\n» Save failed — check the disk'))] });
     };
     if (sub === 'show') {
       const guild = interaction.guild;
@@ -67,7 +67,7 @@ export default {
       const kind = sub === 'clear-channel' ? 'channel' : 'role';
       const key = interaction.options.getString('key', true);
       const r = applySetting(config, kind, key, '');
-      return r.ok ? done(`${kind} ${key} clear (name match chalega)`) : interaction.reply({ ephemeral: true, embeds: [embed('⚙️ setup', r.error)] });
+      return r.ok ? done(`${kind} ${key} cleared (name matching will be used)`) : interaction.reply({ ephemeral: true, embeds: [embed('⚙️ setup', r.error)] });
     }
     return interaction.reply({ ephemeral: true, embeds: [embed('⚙️ setup', 'Unknown setup option.')] });
   },
