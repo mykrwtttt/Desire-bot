@@ -85,9 +85,22 @@ test('music query parse (YouTube only)',()=>{
   assert.equal(tracks[0].source,'youtube');
 });
 
-import {YT_CLIENTS,ytArgs,isBotCheck,musicFailText} from '../src/lib/ytdlp.js';
+import {YT_CLIENTS,ytArgs,isBotCheck,musicFailText,verboseTailChunks,potObtainedFrom,redactVerbose} from '../src/lib/ytdlp.js';
 test('yt-dlp ladder + PO token args',()=>{
-  assert.deepEqual(YT_CLIENTS,['mweb','web','android_vr','tv_downgraded','web_embedded']);
+  assert.deepEqual(YT_CLIENTS,['mweb','web_safari','web','android_vr','tv_downgraded','web_embedded']);
+  // web_safari is WebPO: gets fetch_pot too; trailing slash stripped
+  const s=ytArgs('web_safari',{potUrl:'http://127.0.0.1:4416/'});
+  assert.ok(s.join(' ').includes('player_client=web_safari;player_skip=webpage,configs;fetch_pot=always'));
+  assert.ok(s.join(' ').includes('base_url=http://127.0.0.1:4416'));
+  assert.ok(!s.join(' ').includes('4416/'));
+  // verbose tail: redacted, chunked, last chunks kept
+  const chunks=verboseTailChunks(('[debug] line\n'.repeat(600))+' po_token='+('A'.repeat(60))+' Generating a player PO Token',3,3200);
+  assert.equal(chunks.length,3);
+  assert.ok(!chunks.join('').includes('A'.repeat(60)));
+  assert.ok(chunks.join('').includes('<redacted>'));
+  assert.ok(!redactVerbose('visitor_data='+'B'.repeat(50)).includes('B'.repeat(50)));
+  assert.equal(potObtainedFrom('[youtube] [pot:bgutil:http] Generating a gvs PO Token for mweb client'),true);
+  assert.equal(potObtainedFrom('PO Token Providers: bgutil:http (external)'),false);
   const a=ytArgs('web',{potUrl:'http://127.0.0.1:4416',pluginDir:'bin/yt-dlp-plugins',impersonate:true});
   assert.ok(a.join(' ').includes('--js-runtimes node'));
   assert.ok(a.join(' ').includes('youtube:player_client=web'));
@@ -246,7 +259,7 @@ import {attemptPlan,YT_FORMATS,SELF_TEST_URL} from '../src/lib/ytdlp.js';
 import {findOwnEmbed,ticketOwnerFromChannel,isTicketChannel,mergeSupporterCounts} from '../src/lib/stateless.js';
 test('music attempt plan clients x formats',()=>{
   const plan=attemptPlan();
-  assert.equal(plan.length,15);
+  assert.equal(plan.length,18);
   assert.deepEqual(plan[0],{client:'mweb',format:'bestaudio/best'});
   assert.deepEqual(plan.at(-1),{client:'web_embedded',format:'worstaudio/worst'});
   assert.ok(YT_FORMATS.includes('best'));
@@ -332,7 +345,7 @@ test('stderr tail keeps last lines', () => {
   assert.equal(stderrTail('only\n\n', 5), 'only');
 });
 
-import {countContribution,countBump,isBumpSuccess,nextStage,dueAction,pickHelpers,rankMatches,isChoiceRole,LIFECYCLE_FORUMS,WAIT_MS} from '../src/lib/forum.js';
+import {countContribution,countBump,isBumpSuccess,nextStage,dueAction,pickHelpers,rankMatches,isChoiceRole,LIFECYCLE_FORUMS,WAIT_MS,FIRST_PROMPT_MS} from '../src/lib/forum.js';
 test('forum roles + lifecycle', () => {
   const rec={}; let r; for(let i=0;i<10;i++) r=countContribution(rec,'help');
   assert.equal(r.earned,true); assert.equal(rec.forumHelp.help,10);
@@ -356,6 +369,12 @@ test('forum roles + lifecycle', () => {
   assert.equal(dueAction({stage:'partner',forum:'partner',askedAt:0},WAIT_MS),'close');
   assert.equal(dueAction({stage:'wait',forum:'partner',askedAt:0},WAIT_MS),'ask-partner');
   assert.equal(dueAction({stage:'partners',forum:'partner',askedAt:0},WAIT_MS),'ask-partner');
+  // first prompt after 2 days, never immediate
+  assert.equal(FIRST_PROMPT_MS,2*24*60*60*1000);
+  assert.equal(dueAction({stage:'new',forum:'help',askedAt:0},1000),null);
+  assert.equal(dueAction({stage:'new',forum:'help',askedAt:0},FIRST_PROMPT_MS-1),null);
+  assert.equal(dueAction({stage:'new',forum:'help',askedAt:0},FIRST_PROMPT_MS),'ask-resolved');
+  assert.equal(dueAction({stage:'new',forum:'partner',askedAt:0},FIRST_PROMPT_MS),'ask-partner');
   // choice roles only: country/interests count, level/member/helper do not
   assert.equal(isChoiceRole('india'),true); assert.equal(isChoiceRole('lvl 10'),false);
   assert.equal(isChoiceRole('member'),false); assert.equal(isChoiceRole('help helper'),false);
