@@ -5,7 +5,7 @@ export function checkContent(content){
   const mentions=content.match(/<@[!&]?\d+>|@everyone|@here/g)||[];
   if(mentions.length>3) reasons.push(`mention spam (${mentions.length} mentions)`);
   if(/(.)\1{19,}/s.test(content)) reasons.push('repeated characters');
-  // caps allowed — expression hai, spam ni (da rule)
+  // caps allowed — expression, not spam (da's rule)
   return reasons;
 }
 export function isFlooding(ts,now,{max=5,windowMs=5_000}={}){return ts.filter(t=>now-t<=windowMs).length>max;}
