@@ -19,8 +19,8 @@ import { progressBar } from '../lib/ui.js';
 //   transcode = ffmpeg-static, found automatically by prism-media
 // No discord-player / play-dl: heavier, and play-dl's YouTube stream is
 // currently broken. One queue per guild; bot joins the user's voice channel,
-// or the /setup lounge channel when the user is not in voice.
-// The /setup focus channel stays silent (no music).
+// or the lounge channel when the user is not in voice.
+// The focus channel stays silent (no music).
 
 // YouTube only, via yt-dlp, no cookies, no SoundCloud. Bot-check on
 // datacenter IPs (GitHub Actions) is fought with: bundled bgutil PO-token
@@ -194,7 +194,7 @@ async function ensureConnection(interaction, ctx) {
   const userChannel = interaction.member.voice?.channel;
   const lounge = ctx.channelOf(guild, 'lounge');
   const target = userChannel || (lounge?.isVoiceBased() ? lounge : null);
-  if (!target) return { error: 'Join a voice channel first, or ask the owner to set the lounge channel with /setup.' };
+  if (!target) return { error: 'Join a voice channel first, or join the lounge voice channel.' };
   if (target.id === ctx.channelId(guild, 'focus'))
     return { error: 'Focus stays silent. Music plays in the lounge.' };
   const me = guild.members.me;
@@ -233,7 +233,20 @@ async function ensureConnection(interaction, ctx) {
 // Startup self-test: resolve a known YouTube video through the client
 // ladder and report to #bot-logs, so a broken host/IP is visible at boot
 // instead of on the first /play.
+function verboseProbe(ctx) {
+  return new Promise(resolve => {
+    const proc = spawn(ytdlpBin(ctx.config), ['-v', '--skip-download', '--no-playlist', ...ytArgs('mweb'), SELF_TEST_URL]);
+    let err=''; const t=setTimeout(()=>{proc.kill('SIGKILL');resolve(err);},45_000);
+    proc.stderr.on('data',d=>{err=(err+d).slice(-8000);});
+    proc.stdout.on('data',d=>{err=(err+d).slice(-8000);});
+    proc.on('error',()=>{clearTimeout(t);resolve(err);});
+    proc.on('close',()=>{clearTimeout(t);resolve(err);});
+  });
+}
 async function selfTest(ctx, log) {
+  const verbose = await verboseProbe(ctx);
+  const potLines = verbose.split('\n').filter(l=>/PO Token Providers|bgutil|pot token|visitor/i.test(l)).slice(0,6);
+  log('music PO-token check', potLines.length ? '» '+potLines.join('\n» ').slice(0,900) : '» No bgutil PO-token provider line in yt-dlp verbose output — plugin NOT loaded.');
   for (const client of YT_CLIENTS) {
     try {
       const tracks = await resolveOnce(ctx.config,
@@ -278,7 +291,7 @@ export default {
     if (ctx.client.isReady?.()) boot();
     else ctx.client.once('ready', boot);
   },
-  commands: ['music', 'play', 'skip', 'stop', 'queue', 'pause', 'resume', 'volume', '247'],
+  commands: ['play', 'skip', 'stop', 'queue', 'pause', 'resume', 'volume', '247', 'nowplaying', 'loop', 'shuffle'],
   // Leave when the voice channel empties of humans (60s grace).
   async onVoiceState(oldState, newState, ctx) {
     const guildId = (newState.guild || oldState.guild).id;
@@ -318,8 +331,7 @@ export default {
     return false;
   },
   async onCommand(interaction, ctx) {
-    const sub = interaction.commandName === 'music'
-      ? interaction.options.getSubcommand() : interaction.commandName;
+    const sub = interaction.commandName;
     const guildId = interaction.guild.id;
     const s = getSession(guildId, ctx);
     const reply = (content) => interaction.reply({ ephemeral: true,
