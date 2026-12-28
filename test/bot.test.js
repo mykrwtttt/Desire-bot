@@ -90,6 +90,38 @@ test('music query parse (YouTube only)',()=>{
 import {musicFailText} from '../src/lib/youtube.js';
 test('music fail text is YouTube only',()=>{assert.match(musicFailText(),/YouTube/);});
 
+import {MUSIC_PAUSED,MUSIC_PAUSED_TEXT} from '../src/lib/musicQuery.js';
+import musicModule from '../src/modules/music.js';
+test('music paused: commands say Working on it, no play attempt',async()=>{
+  assert.equal(MUSIC_PAUSED,true);
+  assert.match(MUSIC_PAUSED_TEXT,/^Working on it\./);
+  const ctx={embed:(title,desc)=>({title,desc})};
+  for(const commandName of musicModule.commands){
+    let payload=null;
+    const interaction={commandName,guild:{id:'g1'},
+      // Any play/search attempt would read options first; make it blow up.
+      options:{getString(){throw new Error('must not read options while paused');},
+               getInteger(){throw new Error('must not read options while paused');}},
+      reply:async(p)=>{payload=p;}};
+    await musicModule.onCommand(interaction,ctx);
+    assert.equal(payload.ephemeral,true,commandName);
+    assert.equal(payload.embeds[0].title,'music',commandName);
+    assert.equal(payload.embeds[0].desc,MUSIC_PAUSED_TEXT,commandName);
+  }
+  // Autocomplete suggests nothing and does not search.
+  let choices=null;
+  await musicModule.onAutocomplete({options:{getFocused(){throw new Error('must not search while paused');}},
+    respond:async(c)=>{choices=c;}},ctx);
+  assert.deepEqual(choices,[]);
+  // !prefix music commands route to the same paused reply.
+  let sent=null;
+  const handled=await musicModule.onMessage(
+    {content:'!play lofi beats',guild:{id:'g1'},member:{},author:{id:'u1'},
+     channel:{send:async(p)=>{sent=p; return {edit:async()=>{}};}}},ctx);
+  assert.equal(handled,false);
+  assert.equal(sent.embeds[0].desc,MUSIC_PAUSED_TEXT);
+});
+
 test('internal settings (hardcoded Desire defaults)',()=>{
   const cfg={channels:{cmds:{id:'',name:'cmds'},logs:{id:'',name:'logs'}},
     roles:{member:{id:'',name:'member'}},disabledFeatures:[],xpExcludeIds:['9'],
