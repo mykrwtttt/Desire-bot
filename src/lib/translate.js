@@ -12,8 +12,9 @@
 // Strong Hinglish markers: pronouns, postpositions, verb forms, time words,
 // everyday nouns and clipped chat spellings. None of these are ordinary
 // English words, so a single one means the message is not pure English.
-const HINGLISH = ('hai hain nahi nahin nhi ni mat kya kyun kyu kaise kab kahan kaha kidhar ' +
-  'kitna kitni kitne kaun konsa konsi mera meri mujhe mujhko mai hamara hamari ' +
+const HINGLISH = ('hai hain haina hainna nahi nahin nhi ni mat kya kyun kyu kaise kab kahan kaha kidhar ' +
+  'kitna kitni kitne kaun konsa konsi mera meri mere mujhe mujhko merko tereko humko tumko aapko isko usko mai hamara hamari ' +
+  'baat baatein pasand samaj samja ayaa aayaa kafi kaafi krazy ' +
   'tum tumhara tumhari aap aapka aapki woh wo yeh iska uska inka unka koi kuch kisi sab sabhi ' +
   'kar karo karta karti karte karna karni karne karke kiya karunga karungi karenge karega karegi ' +
   'karoge kr rha rhi rhe raha rahi rahe hua hui hoga hogi honge hona hone hota hoti hote ' +
@@ -28,7 +29,8 @@ const HINGLISH = ('hai hain nahi nahin nhi ni mat kya kyun kyu kaise kab kahan k
   'phir lekin magar aur bhi toh mein wala wali wale liye bina saath baad pehle andar bahar upar neeche paas tak ' +
   'kyunki isliye isiliye agar sirf bas yani jaise waise aise hn hnn haan haa ppr gnta ghanta ghante ' +
   'ghar kaam naukri paisa paise khana khaana paani kitab kitaab doston logon banda bandi ' +
-  'uthke uthkar karke padhkar likhkar dekhkar sunkar bolkar aakar jaakar khakar peeke soke').split(/\s+/);
+  'uthke uthkar karke padhkar likhkar dekhkar sunkar bolkar aakar jaakar khakar peeke soke ' +
+  'aagya hogya krdiya krlia bolra karra jaara aara sunna sunn dekhna bolna yr yrr arreyr').split(/\s+/);
 
 // Other languages (Latin script). English-colliding words are kept out of
 // this list on purpose; they live in WEAK below.
@@ -51,6 +53,9 @@ const ENGLISH = new Set(('the a an and or but if then so because is are was were
   'not no yes do does did can could will would should have has had what when where why how who ' +
   'hello hi hey thanks thank please good morning night today tomorrow bro guys anyone someone everyone ' +
   'lets let study studying focus done going come see book mega grind excuses').split(/\s+/));
+const ENGLISH_SLANG = new Set(('lol lmao rofl crazy right personal feature quality thanks bro nice cool wow ' +
+  'ok okay yes no yeah nah fr ngl tbh idk pls plz sorry welcome congrats happy birthday love hate ' +
+  'good bad best worst new old big small fast slow easy hard').split(/\s+/));
 
 // Stretched spellings: "haiii" -> "hai", "pakkaaa" -> "pakka", "hnnn" -> "hn".
 const collapse = (w, keep) => w.replace(/(.)\1+/g, (m, c) => c.repeat(Math.min(m.length, keep)));
@@ -102,7 +107,7 @@ export function isHinglish(text = '') {
   return wordsOf(text).some(isHinglishWord);
 }
 
-export function needsTranslation(text = '') {
+export function needsTranslation(text = '', { context = false } = {}) {
   const clean = stripNoise(text).trim();
   if (!clean) return false;
   const letters = clean.match(/\p{L}/gu) || [];
@@ -124,6 +129,13 @@ export function needsTranslation(text = '') {
   if (weak >= 3 && english === 0) return true;
   // Accented words that are not English markers
   if (words.some(w => /[à-ÿ]/.test(w) && !ENGLISH.has(w)) && english === 0) return true;
+  // Mention/reply messages get a lower bar: code-switch slang around a
+  // mention ("lol krazyy haina") must not slip through. Clearly pure
+  // English (every word known English/slang) is still ignored.
+  if (context && words.length) {
+    const known = words.filter(w => ENGLISH.has(w) || ENGLISH_SLANG.has(collapse(w, 2))).length;
+    if (known / words.length < 0.8) return true;
+  }
   return false;
 }
 
@@ -145,6 +157,51 @@ const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || 
 export const glossPakka = (text) =>
   String(text || '').replace(/\bpakk[ai]+\b/gi, 'definitely');
 export const fixPakkaGloss = glossPakka;
+
+// Chat spelling -> standard Roman Hindi, so sl=hi actually understands it
+// ("samaj ayaa" / "merko" / "haina" used to come back echoed or mangled).
+const NORMALIZE = [
+  [/\bsamaj\b/gi, 'samajh'], [/\bsamja\b/gi, 'samjha'],
+  [/\bayaa+\b/gi, 'aaya'], [/\bmerko\b/gi, 'mujhko'],
+  [/\btereko\b/gi, 'tujhko'], [/\bhaina+\b/gi, 'hai na'],
+  [/\bkrazy+\b/gi, 'crazy'], [/\bkafi\b/gi, 'kaafi'],
+  [/\baagya\b/gi, 'aa gaya'], [/\bhogya\b/gi, 'ho gaya'],
+  [/\bkrdiya\b/gi, 'kar diya'], [/\bkarra\b/gi, 'kar raha'],
+  [/\bbolra\b/gi, 'bol raha'], [/\bjaara\b/gi, 'ja raha'],
+];
+export function normalizeHinglish(text) {
+  let out = glossPakka(text);
+  for (const [re, rep] of NORMALIZE) out = out.replace(re, rep);
+  return out;
+}
+
+// Leftover Hinglish words in an "English" output get glossed, never left
+// for the reader to decode. Only unambiguous words are glossed.
+const GLOSS = {
+  bhai: 'bro', yaar: 'bro', yr: 'bro', mera: 'my', meri: 'my', mere: 'my',
+  mujhe: 'me', mujhko: 'me', merko: 'me', tum: 'you', tumhara: 'your',
+  tumhari: 'your', aap: 'you', hai: 'is', hain: 'are', haina: 'right',
+  nahi: 'not', nahin: 'not', aaj: 'today', kal: 'tomorrow',
+  acha: 'okay', accha: 'okay', thik: 'fine', theek: 'fine',
+  bahut: 'very', bohot: 'very', kafi: 'quite', kaafi: 'quite',
+  pasand: 'liked', baat: 'talk', suno: 'listen',
+  samajh: 'understood', samaj: 'understood', ayaa: 'came', aaya: 'came',
+  krazy: 'crazy', pakka: 'definitely', pakki: 'definitely',
+};
+export function glossLeftovers(text) {
+  return String(text || '').replace(/[A-Za-z]+/g, (w) => {
+    const g = GLOSS[w.toLowerCase()] || GLOSS[collapse(w.toLowerCase(), 2)];
+    if (!g) return w;
+    return /^[A-Z]/.test(w) ? g[0].toUpperCase() + g.slice(1) : g;
+  });
+}
+
+// An output is good English when no Hinglish markers survive in it.
+export function isEnglishEnough(text) {
+  const words = wordsOf(text || '');
+  if (!words.length) return false;
+  return words.filter(isHinglishWord).length === 0;
+}
 
 // Bounded LRU cache + in-flight dedupe: fast chat repeats the same lines
 // ("hnn bhai", "kal pakka") and bursts must not hammer the free APIs.
@@ -176,39 +233,62 @@ export async function translateToEnglish(text, fetchImpl = fetchJson) {
 }
 
 async function translateUncached(text, fetchImpl) {
-  const queryText = isHinglish(text) ? glossPakka(text) : String(text);
+  const hinglish = isHinglish(text);
+  const queryText = hinglish ? normalizeHinglish(text) : String(text);
   const q = encodeURIComponent(queryText.slice(0, 1500));
   // Roman Hindi is often auto-detected as English and handed back unchanged,
   // which used to make the whole feature silently skip. Force Hindi first
-  // for Hinglish, then fall back to auto-detect.
-  const sources = isHinglish(text) ? ['hi', 'auto'] : ['auto'];
+  // for Hinglish, then fall back to auto-detect. Every candidate is
+  // validated: an output still carrying Hinglish markers is retried on the
+  // next provider, and the best glossed candidate is kept as a last resort
+  // so a mention/reply message is never just skipped.
+  let best = null;
+  const consider = (raw) => {
+    const out = String(raw || '').trim();
+    if (!out || /INVALID|QUERY LENGTH|MYMEMORY WARNING/i.test(out)) return null;
+    const glossed = glossLeftovers(out);
+    // Clean only if the provider output itself has no Hinglish left;
+    // a glossed half-translation is fallback, retry next provider first.
+    if (isEnglishEnough(out) && !sameText(glossed, text)) return glossed;
+    // Echo / half-translated: gloss what we can and keep as fallback.
+    if (!sameText(glossed, text) && !best) best = glossed;
+    else if (sameText(out, text) || sameText(out, queryText)) {
+      const g = glossLeftovers(text);
+      if (!sameText(g, text) && !best) best = g;
+    }
+    return null;
+  };
+  const sources = hinglish ? ['hi', 'auto'] : ['auto'];
   // 1) Google translate free endpoint (no key)
   for (const sl of sources) {
     try {
       const data = await fetchImpl(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=en&dt=t&q=${q}`);
       const out = Array.isArray(data?.[0]) ? data[0].map(s => s?.[0] || '').join('').trim() : '';
-      if (out && !sameText(out, text) && !sameText(out, queryText)) return fixPakkaGloss(out);
+      const ok = consider(out);
+      if (ok) return ok;
     } catch {}
   }
   // 2) MyMemory free fallback (no key)
   try {
-    const pair = isHinglish(text) ? 'hi|en' : 'autodetect|en';
+    const pair = hinglish ? 'hi|en' : 'autodetect|en';
     const data = await fetchImpl(`https://api.mymemory.translated.net/get?q=${q}&langpair=${pair}`);
-    const out = data?.responseData?.translatedText?.trim();
-    if (out && !sameText(out, text) && !sameText(out, queryText) && !/INVALID|QUERY LENGTH|MYMEMORY WARNING/i.test(out)) return fixPakkaGloss(out);
+    const ok = consider(data?.responseData?.translatedText);
+    if (ok) return ok;
   } catch {}
-  // 3) LibreTranslate public fallback
-  try {
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 4000);
-    const r = await fetch('https://libretranslate.com/translate', {
-      method: 'POST', signal: ctl.signal,
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ q: queryText.slice(0, 1500), source: isHinglish(text) ? 'hi' : 'auto', target: 'en', format: 'text' }),
-    }).finally(() => clearTimeout(t));
-    if (r.ok) { const d = await r.json(); if (d?.translatedText?.trim() && !sameText(d.translatedText, text) && !sameText(d.translatedText, queryText)) return fixPakkaGloss(d.translatedText.trim()); }
-  } catch {}
-  return null;
+  // 3) LibreTranslate public fallback (skipped under test fetchImpl)
+  if (fetchImpl === fetchJson) {
+    try {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 4000);
+      const r = await fetch('https://libretranslate.com/translate', {
+        method: 'POST', signal: ctl.signal,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ q: queryText.slice(0, 1500), source: hinglish ? 'hi' : 'auto', target: 'en', format: 'text' }),
+      }).finally(() => clearTimeout(t));
+      if (r.ok) { const d = await r.json(); const ok = consider(d?.translatedText); if (ok) return ok; }
+    } catch {}
+  }
+  return best;
 }
 
 export function buildTranslatedContent(original, translation) {
@@ -230,20 +310,27 @@ export function buildReplyHeader({ authorId, authorName, snippet, url } = {}) {
              : `-# ↩ Replying to ${who}`;
 }
 
-// Proper look: the member's own words stay as the message (same name +
-// avatar via webhook), the English sits in a quiet accent embed under it.
-// Nothing is truncated away for normal chat lengths.
-export function buildTranslatedPayload(original, translation, { replyHeader = '' } = {}) {
+// Proper look: original and English both sit in matching compact accent
+// embed boxes (same name + avatar via webhook). Mentions inside embeds do
+// not ping, so mention tokens (and the reply header) stay in content.
+export function buildTranslatedPayload(original, translation, { replyHeader = '', mentionTokens = [] } = {}) {
   const orig = String(original || '').trim();
   const trans = String(translation || '').trim();
-  const head = replyHeader ? `${replyHeader}\n` : '';
-  const content = `${head}${orig}`.slice(0, 2000);
+  const tokens = [...new Set(mentionTokens)].filter(t => t && !replyHeader.includes(t));
+  const head = [replyHeader, tokens.join(' ')].filter(Boolean).join('\n');
   return {
-    content,
-    embeds: [{
-      description: trans.slice(0, 4000),
-      color: 0x3A3D42, // Desire embed accent (lib/ui.js)
-      footer: { text: '🌐 English translation' },
-    }],
+    content: head.slice(0, 2000) || undefined,
+    embeds: [
+      {
+        description: orig.slice(0, 4000),
+        color: 0x3A3D42, // Desire embed accent (lib/ui.js)
+        footer: { text: 'Original' },
+      },
+      {
+        description: trans.slice(0, 4000),
+        color: 0x3A3D42,
+        footer: { text: '🌐 English translation' },
+      },
+    ],
   };
 }

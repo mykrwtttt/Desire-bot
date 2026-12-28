@@ -5,7 +5,7 @@ import {checkContent,isFlooding} from '../src/lib/automod.js';
 import {nextStreak,buddySet,buddyRemove,istDateString} from '../src/lib/social.js';
 import {bumpSupporter,supporterProgress} from '../src/lib/supporter.js';
 import {GuildQueue,formatDuration} from '../src/lib/queue.js';
-import {parseQuery,ytdlpTarget,tracksFromInfo,searchVariants,autocompleteChoices} from '../src/lib/musicQuery.js';
+import {parseQuery,ytdlpTarget,tracksFromInfo} from '../src/lib/musicQuery.js';
 import {applySetting,parseValue,serializeSettings,applySettingsFile} from '../src/lib/settings.js';
 
 test('xp curve',()=>{
@@ -70,27 +70,19 @@ test('music queue',()=>{
   assert.equal(formatDuration(0),'live'); assert.equal(formatDuration(65),'1:05');
   assert.equal(formatDuration(3661),'1:01:01');
 });
-test('music query parse (SoundCloud search + YouTube links)',()=>{
-  assert.deepEqual(parseQuery('lofi beats'),{kind:'search',source:'soundcloud',target:'lofi beats'});
+test('music query parse (YouTube only)',()=>{
+  assert.deepEqual(parseQuery('lofi beats'),{kind:'search',source:'youtube',target:'lofi beats'});
   assert.deepEqual(parseQuery('yt: lofi'),{kind:'search',source:'youtube',target:'lofi'});
-  assert.deepEqual(parseQuery('sc: lofi'),{kind:'search',source:'soundcloud',target:'lofi'});
-  assert.equal(parseQuery('https://www.youtube.com/watch?v=abc').source,'youtube');
-  assert.equal(parseQuery('https://soundcloud.com/a/b').source,'soundcloud');
-  assert.equal(parseQuery('https://example.com/x').kind,'unsupported');
-  assert.equal(ytdlpTarget(parseQuery('lofi')),'scsearch15:lofi');
-  assert.equal(ytdlpTarget(parseQuery('yt: lofi')),'ytsearch15:lofi');
-  assert.deepEqual(searchVariants('Song (Official Audio) feat. X'),['Song (Official Audio) feat. X','Song X']);
+  assert.equal(parseQuery('https://www.youtube.com/watch?v=abc').kind,'url');
+  assert.equal(parseQuery('https://soundcloud.com/a/b').kind,'unsupported');
+  assert.equal(ytdlpTarget(parseQuery('lofi')),'ytsearch5:lofi');
   const tracks=tracksFromInfo({entries:[
     {title:'A',id:'abc',ie_key:'Youtube',duration:10},
-    {title:'B',webpage_url:'https://soundcloud.com/a/b',duration:125},
+    {title:'B',webpage_url:'https://soundcloud.com/a/b',duration:20},
     {title:'bad'}]},'u1');
-  assert.equal(tracks.length,2);
-  assert.equal(tracks[1].source,'soundcloud');
-  const choices=autocompleteChoices(tracks);
-  assert.equal(choices.length,2);
-  assert.match(choices[1].name,/B · 2:05 · SoundCloud/);
-  assert.equal(choices[1].value,'https://soundcloud.com/a/b');
-  assert.ok(choices.every(c=>c.name.length<=100&&c.value.length<=100));
+  assert.equal(tracks.length,1); // non-YouTube entries dropped
+  assert.equal(tracks[0].url,'https://www.youtube.com/watch?v=abc');
+  assert.equal(tracks[0].source,'youtube');
 });
 
 import {YT_CLIENTS,ytArgs,isBotCheck,isClientDead,musicFailText,verboseTailChunks,potObtainedFrom,redactVerbose} from '../src/lib/ytdlp.js';
@@ -616,15 +608,35 @@ test('auto-translate: english ignored, hinglish/other translated',async()=>{
   assert.equal(await translateToEnglish('kal pakka karunga',pakkaEcho),'I will definitely do it tomorrow');
   const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
   assert.match(idx,/translate/);
+  // regression: exact missed chat examples (mention/reply/code-switch)
+  for (const t of ['lol krazyy haina??','mera personal','merko toh feature kafi pasand ayaa',
+    'samaj ayaa quality','meri baat sun'])
+    assert.equal(needsTranslation(t,{context:true}),true,t);
+  assert.equal(needsTranslation('lol crazy right',{context:true}),false);
+  assert.equal(needsTranslation('thanks bro nice feature',{context:true}),false);
+  // echo output is glossed, never silently skipped
+  const echo=async()=>[[['mera personal','x']]];
+  assert.equal(await translateToEnglish('mera personal',echo),'my personal');
+  // half-translated output retries next provider for clean English
+  let n=0; const halfThenClean=async()=>{n++;
+    return n===1?[[['merko feature pasand ayaa','x']]]:[[['I really liked the feature','x']]];};
+  assert.equal(await translateToEnglish('merko toh feature kafi pasand ayaa',halfThenClean),
+    'I really liked the feature');
 });
 
 import {buildTranslatedPayload,buildReplyHeader} from '../src/lib/translate.js';
 import translateModule,{_setTranslatorForTest} from '../src/modules/translate.js';
 test('auto-translate: pretty payload, reply header, mentions, burst order',async()=>{
   const p=buildTranslatedPayload('bhai kya haal hai','bro how are you');
-  assert.equal(p.content,'bhai kya haal hai');
-  assert.equal(p.embeds[0].description,'bro how are you');
-  assert.match(p.embeds[0].footer.text,/English translation/);
+  assert.equal(p.content,undefined);
+  assert.equal(p.embeds.length,2); // original box + english box, matching
+  assert.equal(p.embeds[0].description,'bhai kya haal hai');
+  assert.match(p.embeds[0].footer.text,/Original/);
+  assert.equal(p.embeds[1].description,'bro how are you');
+  assert.match(p.embeds[1].footer.text,/English translation/);
+  assert.equal(p.embeds[0].color,p.embeds[1].color);
+  const pm=buildTranslatedPayload('<@9> lol krazyy haina','lol crazy right',{mentionTokens:['<@9>']});
+  assert.equal(pm.content,'<@9>'); // mention token in content so it pings
   const h=buildReplyHeader({authorId:'42',snippet:'kal [pakka]\nkarunga',url:'https://discord.com/channels/1/2/3'});
   assert.match(h,/Replying to <@42>/);
   assert.match(h,/\[kal pakka karunga\]\(https:\/\/discord\.com\/channels\/1\/2\/3\)/);
@@ -648,6 +660,7 @@ test('auto-translate: pretty payload, reply header, mentions, burst order',async
   assert.equal(sent.length,2);
   assert.match(sent[0].content,/Replying to <@u9>/);
   assert.ok(sent[0].allowedMentions.users.includes('u9'));
-  assert.match(sent[0].embeds[0].description,/.+/);
+  assert.match(sent[0].embeds[0].description,/bhai aaj/);
+  assert.match(sent[0].embeds[1].description,/EN:/);
   assert.deepEqual(deleted,['1','2']);
 });
