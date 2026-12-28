@@ -43,6 +43,7 @@ export const STRUCTURE = [
     { name: 'join-logs', type: 'text', topic: 'Member join and leave logs.', perms: staff, staffOnly: true },
     { name: 'message-logs', type: 'text', topic: 'Deleted and edited message logs.', perms: staff, staffOnly: true },
     { name: 'voice-logs', type: 'text', topic: 'Voice join, leave and move logs.', perms: staff, staffOnly: true },
+    { name: 'bot-logs', type: 'text', topic: 'Bot startup, setup, errors and music failures.', perms: staff, staffOnly: true },
     { name: 'report', type: 'text', topic: 'Staff reports.', perms: staff, staffOnly: true },
     { name: 'storage', type: 'text', topic: 'Staff storage.', perms: staff, staffOnly: true },
   ]},
