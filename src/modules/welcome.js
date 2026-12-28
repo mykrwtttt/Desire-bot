@@ -2,9 +2,10 @@ import { Events, PermissionFlagsBits } from 'discord.js';
 import { WELCOME_DELETE_MS, cleanWelcomeText } from '../lib/welcomeText.js';
 import { grantAutoRoles } from '../lib/autorole.js';
 
-// Welcome: exactly ONE message total — one embed in #chat with a single
-// outside mention for the ping (auto-delete 30 minutes). No DM duplicate,
-// no plain duplicate, no repeated mention inside the embed.
+// Welcome: exactly ONE channel message — one embed in #chat with a single
+// outside mention for the ping (auto-delete 30 minutes), no plain duplicate
+// and no repeated mention inside the embed. Plus exactly ONE DM guide embed
+// explaining the major features (not a duplicate of the channel message).
 // Leave: DM embed only, never in #chat. Autorole + join/leave log.
 // No plain-text message beside the embed, no title emoji, no timestamp.
 // Discord's own system join message is suppressed in bootsetup.
@@ -28,6 +29,7 @@ export default {
       const ch = channelOf(g, 'welcome');
       if (ch?.isTextBased()) {
         // Server: one simple embed — welcome + intro ask, nothing more.
+        // Single outside mention for the ping; none inside the embed.
         const m = await ch.send({ content: `${member}`, allowedMentions: { parse: [], users: [member.id] },
           embeds: [embed('Welcome to the server',
             cleanWelcomeText(config.welcomeText) ||
@@ -36,6 +38,17 @@ export default {
             { thumbnail: member.user.displayAvatarURL() })] }).catch(() => null);
         if (m) setTimeout(() => m.delete().catch(() => {}), WELCOME_DELETE_MS);
       }
+      // DM: one short guide embed — major features, scannable, no mention.
+      await member.send({ allowedMentions: { parse: [] }, embeds: [embed('Welcome to Desire',
+        `${SEP}\n\n` +
+        `🔔 **Daily goals** — set one small goal in ${mention(g, 'daily')} and report back at night.\n\n` +
+        `🎧 **Silent focus** — sit in the focus voice channel and work quietly together.\n\n` +
+        `📸 **Progress** — post your daily win in ${mention(g, 'progress')} to build your streak.\n\n` +
+        `🆘 **Help** — ask in ${mention(g, 'help')} for help, advice and second opinions.\n\n` +
+        `📚 **Resources** — free guides and courses in ${mention(g, 'resources')}.\n\n` +
+        `🤝 **Partner** — find an accountability partner in ${mention(g, 'partner')}.\n\n` +
+        `⭐ **Levels** — stay active, earn XP and unlock roles. Check with \`/rank\`.\n\n${SEP}`,
+        { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {}); // DMs may be closed
     }
 
     async function sendLeave(member) {
@@ -105,7 +118,7 @@ export default {
     return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [embed('Desire',
       `${isWelcome ? 'Welcome' : 'Leave'} test sent for **${target.user.username}**. ` +
       (isWelcome
-        ? 'The channel embed deletes itself in 30 minutes.'
+        ? 'One channel embed (deletes itself in 30 minutes) and one DM guide were sent.'
         : 'The leave embed goes to DM only.'))] });
   },
 };
