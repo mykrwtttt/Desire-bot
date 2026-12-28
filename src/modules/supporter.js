@@ -2,6 +2,9 @@ import { Events } from 'discord.js';
 import { bumpSupporter, supporterProgress } from '../lib/supporter.js';
 import { progressBar } from '../lib/ui.js';
 import { mergeSupporterCounts } from '../lib/stateless.js';
+import { isMeaningful, contentHash, dailyCap, threadCap } from '../lib/anticheat.js';
+import { istDateString } from '../lib/social.js';
+const threadCounts = new Map();
 
 // Supporter auto-role: 50 help contributions + 3 resources posts (targets
 // changeable via /setup). Checked on activity AND on boot for everyone.
@@ -55,8 +58,9 @@ export default {
               if (kind === 'learn') bump(th.ownerId, 'learn');
               if (kind === 'help') {
                 const msgs = await th.messages.fetch({ limit: 100 }).catch(() => null);
+                const perAuthor = {};
                 for (const m of msgs?.values() ?? [])
-                  if (!m.author.bot && m.author.id !== th.ownerId) bump(m.author.id, 'help');
+                  if (!m.author.bot && !m.webhookId && m.author.id !== th.ownerId && isMeaningful(m.content,{minWords:4}) && (perAuthor[m.author.id]=(perAuthor[m.author.id]||0)+1) <= 3) bump(m.author.id, 'help');
               }
             }
           }
@@ -77,7 +81,14 @@ export default {
     const parentId = msg.channel.parentId || msg.channel.id;
     const helpId = ctx.channelId(msg.guild, 'help');
     if (helpId && parentId === helpId && msg.channel.id !== helpId) {
+      if (msg.webhookId || msg.channel.ownerId === msg.author.id) return true; // self-reply farming
+      if (!isMeaningful(msg.content, { minWords: 4 })) return true;
+      if (!threadCap(threadCounts, `${msg.channel.id}:${msg.author.id}`, 3)) return true;
       const rec = ctx.user(msg.author.id);
+      const hash = contentHash(msg.content);
+      if (hash && hash === rec.lastHelpHash) return true;
+      if (!dailyCap(rec, 'helpDay', istDateString(), 10)) return true;
+      rec.lastHelpHash = hash;
       await maybeGrant(msg.member, rec, bumpSupporter(rec, 'help', targetOf(ctx)), ctx); ctx.save();
     }
     return true;
@@ -90,6 +101,13 @@ export default {
     const member = await thread.guild.members.fetch(thread.ownerId).catch(() => null);
     if (!member || member.user.bot) return;
     const rec = ctx.user(member.id);
+    const titleHash = contentHash(thread.name);
+    if (kind === 'learn') { // delete-repost / spam resources threads
+      if (titleHash && titleHash === rec.lastLearnHash) return;
+      if (!dailyCap(rec, 'learnDay', istDateString(), 1)) return;
+      rec.lastLearnHash = titleHash;
+    }
+    if (kind === 'help') return; // asking for help is not a help contribution
     await maybeGrant(member, rec, bumpSupporter(rec, kind, targetOf(ctx)), ctx); ctx.save();
   },
   async onCommand(interaction, ctx) {
