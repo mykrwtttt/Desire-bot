@@ -105,7 +105,7 @@ async function setupGuild(guild, ctx) {
 
   console.log(`setup-on-boot ${guild.name}: ${done.length} changes`, done, errors);
   const logs = byName('bot-logs') || byName('logs');
-  if (logs?.isTextBased()) await logs.send({ embeds: [ctx.embed('🤍 Desire bot setup',
+  if (logs?.isTextBased()) await logs.send({ embeds: [ctx.embed('Desire bot setup',
     `${ctx.SEP}\n» setup-on-boot complete\n» changes: ${done.length ? done.join(' · ') : 'none, already set'}` +
     (errors.length ? `\n» errors: ${errors.join(' · ')}` : ''))] }).catch(() => {});
   return { done, errors };
