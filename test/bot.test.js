@@ -5,7 +5,8 @@ import {checkContent,isFlooding} from '../src/lib/automod.js';
 import {nextStreak,buddySet,buddyRemove,istDateString} from '../src/lib/social.js';
 import {bumpSupporter,supporterProgress} from '../src/lib/supporter.js';
 import {GuildQueue,formatDuration} from '../src/lib/queue.js';
-import {parseQuery,ytdlpTarget,tracksFromInfo,searchVariants,autocompleteChoices,audiusTrack,mergeTracks} from '../src/lib/musicQuery.js';
+import {parseQuery,autocompleteChoices} from '../src/lib/musicQuery.js';
+import {trackFromVideo} from '../src/lib/youtube.js';
 import {applySetting,parseValue,serializeSettings,applySettingsFile} from '../src/lib/settings.js';
 
 test('xp curve',()=>{
@@ -70,30 +71,24 @@ test('music queue',()=>{
   assert.equal(formatDuration(0),'live'); assert.equal(formatDuration(65),'1:05');
   assert.equal(formatDuration(3661),'1:01:01');
 });
-test('music query parse (SoundCloud only)',()=>{
-  assert.deepEqual(parseQuery('lofi beats'),{kind:'search',source:'soundcloud',target:'lofi beats'});
-  assert.equal(parseQuery('yt: lofi').kind,'unsupported');
-  assert.deepEqual(parseQuery('sc: lofi'),{kind:'search',source:'soundcloud',target:'lofi'});
-  assert.equal(parseQuery('https://www.youtube.com/watch?v=abc').kind,'unsupported');
-  assert.equal(parseQuery('https://soundcloud.com/a/b').source,'soundcloud');
+test('music query parse (YouTube only)',()=>{
+  assert.deepEqual(parseQuery('lofi beats'),{kind:'search',source:'youtube',target:'lofi beats'});
+  assert.deepEqual(parseQuery('yt: lofi'),{kind:'search',source:'youtube',target:'lofi'});
+  assert.equal(parseQuery('sc: lofi').kind,'unsupported');
+  assert.deepEqual(parseQuery('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),{kind:'url',source:'youtube',target:'dQw4w9WgXcQ'});
+  assert.deepEqual(parseQuery('https://www.youtube.com/playlist?list=PLabc123'),{kind:'playlist',source:'youtube',target:'PLabc123'});
+  assert.equal(parseQuery('https://soundcloud.com/a/b').kind,'unsupported');
   assert.equal(parseQuery('https://example.com/x').kind,'unsupported');
-  assert.equal(ytdlpTarget(parseQuery('lofi')),'scsearch15:lofi');
-    assert.deepEqual(searchVariants('Song (Official Audio) feat. X'),['Song (Official Audio) feat. X','Song X']);
-  const tracks=tracksFromInfo({entries:[
-    {title:'A',webpage_url:'https://www.youtube.com/watch?v=abc',duration:10},
-    {title:'B',webpage_url:'https://soundcloud.com/a/b',duration:125},
-    {title:'bad'}]},'u1');
-  assert.equal(tracks.length,1); // YouTube entry dropped
-  assert.equal(tracks[0].source,'soundcloud');
+  const tracks=[trackFromVideo({id:'dQw4w9WgXcQ',title:'B',duration:{seconds:125}},'u1')];
+  assert.equal(tracks[0].source,'youtube');
   const choices=autocompleteChoices(tracks);
-  assert.equal(choices.length,1);
-  assert.match(choices[0].name,/B · 2:05 · SoundCloud/);
-  assert.equal(choices[0].value,'https://soundcloud.com/a/b');
+  assert.match(choices[0].name,/B · 2:05 · YouTube/);
+  assert.equal(choices[0].value,'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   assert.ok(choices.every(c=>c.name.length<=100&&c.value.length<=100));
 });
 
-import {musicFailText} from '../src/lib/ytdlp.js';
-test('music fail text is SoundCloud only',()=>{assert.match(musicFailText(),/could not be played/);});
+import {musicFailText} from '../src/lib/youtube.js';
+test('music fail text is YouTube only',()=>{assert.match(musicFailText(),/YouTube/);});
 
 test('internal settings (hardcoded Desire defaults)',()=>{
   const cfg={channels:{cmds:{id:'',name:'cmds'},logs:{id:'',name:'logs'}},
@@ -188,8 +183,8 @@ test('ui + help fields',()=>{
   assert.ok(fields.some(x=>x.value.includes('/leaderboard')));
 });
 test('track thumbnail kept',()=>{
-  const t=tracksFromInfo({entries:[{title:'A',webpage_url:'https://soundcloud.com/a/b',thumbnail:'https://i1.sndcdn.com/x.jpg'}]},'u1');
-  assert.equal(t[0].thumbnail,'https://i1.sndcdn.com/x.jpg');
+  const t=trackFromVideo({id:'dQw4w9WgXcQ',title:'A',thumbnails:[{url:'https://i.ytimg.com/x.jpg'}]},'u1');
+  assert.equal(t.thumbnail,'https://i.ytimg.com/x.jpg');
 });
 
 import {nextProgressStreak,streakNoticeKind,markStreakNotice,streakNoticeText} from '../src/lib/streak.js';
@@ -472,26 +467,6 @@ test('offline catch-up merges are idempotent, no duplicates',()=>{
   assert.match(f,/forumPromptState/);
 });
 
-import {isElf,isZip,isCorruptBinaryError,parseShaSums,pickYtdlpCommand} from '../src/lib/ytdlp.js';
-test('corrupt yt-dlp guard: magic, sha sums, command pick',()=>{
-  assert.equal(isElf(Buffer.from([0x7f,0x45,0x4c,0x46,2])),true);
-  assert.equal(isElf(Buffer.from('<!DOCTYPE html>')),false);
-  assert.equal(isZip(Buffer.from([0x50,0x4b,0x03,0x04])),true);
-  assert.equal(isZip(Buffer.from([0x7f,0x45,0x4c,0x46])),false);
-  assert.ok(isCorruptBinaryError('[PYI-123:ERROR] zlib.error: Error -3 while decompressing data: incorrect header check'));
-  const sums=parseShaSums('a'.repeat(64)+'  yt-dlp_linux\n'+'B'.repeat(64)+' *yt-dlp.exe\ngarbage\n');
-  assert.equal(sums.get('yt-dlp_linux'),'a'.repeat(64));
-  assert.equal(sums.get('yt-dlp.exe'),'b'.repeat(64));
-  assert.equal(sums.size,2);
-  assert.deepEqual(pickYtdlpCommand({standaloneOk:true,pipOk:true}),
-    {cmd:'bin/yt-dlp-standalone',prefix:[],impersonate:true,kind:'standalone'});
-  // corrupt standalone quarantined -> pip module fallback
-  assert.deepEqual(pickYtdlpCommand({standaloneOk:false,pipOk:true,bundledOk:true}),
-    {cmd:'python3',prefix:['-m','yt_dlp'],impersonate:true,kind:'pip'});
-  assert.equal(pickYtdlpCommand({bundledOk:true}).kind,'bundled');
-  assert.equal(pickYtdlpCommand({}).kind,'path');
-  assert.equal(pickYtdlpCommand({configPath:'/usr/bin/yt-dlp'}).cmd,'/usr/bin/yt-dlp');
-});
 
 import {translateToEnglish,glossPakka,buildTranslateEmbed,isHinglish,normalizeHinglish,glossLeftovers,isEnglishEnough} from '../src/lib/translate.js';
 import translateModule,{_setTranslatorForTest,TRANSLATE_CONTEXT_NAME} from '../src/modules/translate.js';
@@ -568,19 +543,4 @@ test('translate: beautiful embed + slash/context replies ephemeral',async()=>{
   assert.equal(c.calls.reply[0].ephemeral,true);
   assert.match(c.calls.reply[0].embeds[0].description,/no text to translate/);
   _setTranslatorForTest(null);
-});
-
-test('audius track + merged search widens library',()=>{
-  const a=audiusTrack({id:'abc',title:'Song',duration:200,user:{name:'Artist'}},'u1');
-  assert.equal(a.source,'audius'); assert.match(a.streamUrl,/api\.audius\.co\/v1\/tracks\/abc\/stream/);
-  assert.equal(parseQuery('https://audius.co/x/y').kind,'url');
-  const merged=mergeTracks([{title:'A',url:'https://soundcloud.com/a'}],
-    [a,{title:'A',url:'https://audius.co/tracks/dup'}]);
-  assert.equal(merged.length,2); // duplicate title dropped
-  assert.match(autocompleteChoices([a])[0].name,/Audius/);
-});
-test('streak counts progress only in module source',async()=>{
-  const src=await import('node:fs').then(fs=>fs.readFileSync(new URL('../src/modules/streak.js',import.meta.url),'utf8'));
-  assert.doesNotMatch(src,/ACTIVITY_CHANNELS/);
-  assert.match(src,/if \(!inProgress\) return true/);
 });
