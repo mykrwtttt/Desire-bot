@@ -8,6 +8,7 @@ import { COMMANDS } from './lib/commands.js';
 import { makeContext } from './core/helpers.js';
 import { enabledModules } from './modules/index.js';
 import { loadSettings, persistSettings } from './settings.js';
+import { applyPresence, applyAppDescription } from './lib/presence.js';
 
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers,
@@ -34,6 +35,8 @@ async function registerCommands(guild) {
 }
 client.once(Events.ClientReady, async (c) => {
   console.log(`Desire bot online as ${c.user.tag}`);
+  applyPresence(c); // streaming badge + custom status
+  applyAppDescription(c); // bot bio
   const guilds = config.guildId
     ? [c.guilds.cache.get(config.guildId)].filter(Boolean)
     : [...c.guilds.cache.values()];
