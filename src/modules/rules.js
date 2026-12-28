@@ -1,4 +1,5 @@
 import { Events } from 'discord.js';
+import { findOwnEmbed } from '../lib/stateless.js';
 
 // Rules embed: the bot itself posts + pins it in #rules on boot if missing.
 // Idempotent: tracked message id in data, else history/pin scan for own
@@ -36,18 +37,16 @@ async function ensureRules(guild, ctx) {
   // No author line (server name), no banner image. Same tracked
   // message is edited in place on every boot — never delete + repost.
   const payload = { embeds: [ctx.embed(RULES_TITLE, rulesText(ctx.SEP), { author: false })] };
-  let msg = db.rules[guild.id]
-    ? await ch.messages.fetch(db.rules[guild.id]).catch(() => null) : null;
-  if (!msg) {
-    const pins = await ch.messages.fetchPins().catch(() => null);
-    msg = pins?.items?.map(i => i.message).find(m =>
-      m.author.id === ctx.client.user.id && LEGACY_TITLES.includes(m.embeds[0]?.title)) || null;
-  }
+  // Server is source of truth (stateless boot): scan pins + history
+  // first; saved id is only a fallback cache.
+  const pins = await ch.messages.fetchPins().catch(() => null);
+  let msg = findOwnEmbed(pins?.items?.map(i => i.message) || [], ctx.client.user.id, LEGACY_TITLES);
   if (!msg) {
     const hist = await ch.messages.fetch({ limit: 50 }).catch(() => null);
-    msg = hist?.find(m => m.author.id === ctx.client.user.id &&
-      LEGACY_TITLES.includes(m.embeds[0]?.title)) || null;
+    msg = findOwnEmbed(hist, ctx.client.user.id, LEGACY_TITLES);
   }
+  if (!msg && db.rules[guild.id])
+    msg = await ch.messages.fetch(db.rules[guild.id]).catch(() => null);
   if (msg) {
     await msg.edit(payload).catch(() => {});
     if (!msg.pinned) await msg.pin().catch(() => {});
