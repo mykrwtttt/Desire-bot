@@ -263,8 +263,8 @@ export function buildTranslateEmbed(original, translation, { authorName = null, 
     color: 0x3A3D42, // Desire embed accent (lib/ui.js)
     fields: [
       { name: 'Original', value: fieldText(orig) },
-      { name: '🌐 English', value: fieldText(english) },
+      { name: 'English', value: fieldText(english) },
     ],
-    footer: { text: '🌐 English translation · only you can see this' },
+    footer: { text: 'Only you can see this' },
   };
 }

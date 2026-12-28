@@ -33,9 +33,12 @@ export default {
         const m = await ch.send({ content: `${member}`, allowedMentions: { parse: [], users: [member.id] },
           embeds: [embed('Welcome to the server',
             cleanWelcomeText(config.welcomeText) ||
-            `Welcome, you are member **#${g.memberCount}**.\n\n` +
-            `👋 Give us your intro in ${mention(g, 'intro')}.`,
-            { thumbnail: member.user.displayAvatarURL() })] }).catch(() => null);
+            `${SEP}\n\nWelcome, you are member **#${g.memberCount}**.\n\n` +
+            `👋 Give us your intro in ${mention(g, 'intro')}.\n\n${SEP}`,
+            { thumbnail: member.user.displayAvatarURL() })],
+          components: ctx.buttons && ctx.channelButtons
+            ? ctx.buttons(ctx.channelButtons(g, [['Introduce yourself', 'intro'], ['Read rules', 'rules']])) : [],
+        }).catch(() => null);
         if (m) setTimeout(() => m.delete().catch(() => {}), WELCOME_DELETE_MS);
       }
       // DM: one short guide embed — major features, scannable, no mention.
@@ -57,7 +60,10 @@ export default {
         `${SEP}\n\nSad to see you go. The door stays open.\n\n` +
         `🌱 Whenever you are ready to get a little better again, come back.\n\n${SEP}\n\n` +
         `${config.invite ? `[Click here to join again](${config.invite})` : 'The door stays open.'}`,
-        { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {}); // DMs may be closed
+        { thumbnail: member.user.displayAvatarURL() })],
+        components: ctx.buttons && config.invite
+          ? ctx.buttons([{ kind: 'link', label: 'Join again', url: config.invite }]) : [],
+      }).catch(() => {}); // DMs may be closed
     }
 
     sendWelcomeFn = sendWelcome;
@@ -79,10 +85,10 @@ export default {
       const auto = await grantAutoRoles(member, roleOf);
       if (auto.errors.length)
         await log(member.guild, 'auto member role failed',
-          `» ${member.user.tag} (${member.id})\n» ${auto.errors.join('\n» ')}`, 'bot');
+          `» **Member:** ${member.user.tag} (${member.id})\n\n» ${auto.errors.join('\n\n» ')}`, 'join');
       await sendWelcome(member);
       await log(member.guild, 'member joined',
-        `» ${member.user.tag} (${member.id})\n» ${member.guild.memberCount} members now`, 'join');
+        `» **Member:** ${member.user.tag} (${member.id})\n\n» **Members now:** ${member.guild.memberCount}`, 'join');
     });
     // Membership screening: role lands when they pass, not before.
     client.on(Events.GuildMemberUpdate, async (oldM, newM) => {
@@ -91,7 +97,9 @@ export default {
       await sendWelcome(newM);
       if (auto.errors.length)
         await log(newM.guild, 'auto member role failed',
-          `» ${newM.user.tag} (${newM.id})\n» ${auto.errors.join('\n» ')}`, 'bot');
+          `» **Member:** ${newM.user.tag} (${newM.id})\n\n» ${auto.errors.join('\n\n» ')}`, 'join');
+      await log(newM.guild, 'member joined',
+        `» **Member:** ${newM.user.tag} (${newM.id}) passed screening\n\n» **Members now:** ${newM.guild.memberCount}`, 'join');
     });
     client.on(Events.GuildMemberRemove, async (member) => {
       if (!isEnabled('welcome') || member.user.bot) return;
@@ -100,14 +108,14 @@ export default {
       if (db.catchup?.welcomed) { db.catchup.welcomed = db.catchup.welcomed.filter(id => id !== member.id); save(); }
       await sendLeave(member);
       await log(member.guild, 'member left',
-        `» ${member.user.tag} (${member.id}) left\n» ${member.guild.memberCount} members remain`, 'join');
+        `» **Member:** ${member.user.tag} (${member.id}) left\n\n» **Members remain:** ${member.guild.memberCount}`, 'join');
     });
   },
   async onCommand(interaction, ctx) {
     const { embed, log } = ctx;
     if (!(ctx.canUse ? ctx.canUse(interaction.commandName, interaction.member) : isAdminFn?.(interaction.member)))
       return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
-        embeds: [embed('Desire', 'Admin only.')] });
+        embeds: [embed('admin only', 'Admin only.')] });
     const target = interaction.options.getMember('user') || interaction.member;
     const isWelcome = interaction.commandName === 'welcome-test';
     await interaction.deferReply({ ephemeral: true });
@@ -115,7 +123,7 @@ export default {
     else await sendLeaveFn(target);
     await log(interaction.guild, isWelcome ? 'welcome test' : 'leave test',
       `» simulated for ${target.user.tag} by ${interaction.user.tag}`, 'bot');
-    return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [embed('Desire',
+    return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [embed('test sent',
       `${isWelcome ? 'Welcome' : 'Leave'} test sent for **${target.user.username}**. ` +
       (isWelcome
         ? 'One channel embed (deletes itself in 30 minutes) and one DM guide were sent.'

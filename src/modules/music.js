@@ -48,12 +48,12 @@ function trackEmbed(ctx, s, title = 'Now playing') {
   return ctx.embed(title,
     `**[${t.title}](${t.url})**\n\n${bar ? `${bar}\n\n` : ''}${ctx.SEP}`,
     { thumbnail: t.thumbnail || undefined, fields: [
-      { name: '⏱️ Duration', value: formatDuration(t.duration), inline: true },
-      { name: '🔊 Volume', value: `${Math.round(s.volume * 100)}%`, inline: true },
-      { name: '📋 Queue', value: s.queue.tracks.length ? `${s.queue.tracks.length} song(s) next` : 'empty', inline: true },
-      { name: 'Requested by', value: t.requestedBy ? `<@${t.requestedBy}>` : 'Desire', inline: true },
-      { name: '🔁 Loop', value: s.queue.loop, inline: true },
-      { name: '🎙️ Source', value: 'YouTube', inline: true },
+      { name: 'Duration', value: formatDuration(t.duration), inline: true },
+      { name: 'Volume', value: `${Math.round(s.volume * 100)}%`, inline: true },
+      { name: 'Queue', value: s.queue.tracks.length ? `${s.queue.tracks.length} song(s) next` : 'empty', inline: true },
+      { name: 'Requested by', value: t.requestedBy ? (ctx.client.users.cache.get(t.requestedBy)?.username || 'member') : 'Desire', inline: true },
+      { name: 'Loop', value: s.queue.loop, inline: true },
+      { name: 'Source', value: 'YouTube', inline: true },
     ] });
 }
 const sessions = new Map(); // guildId -> session
@@ -118,7 +118,7 @@ function playCurrent(guildId, ctx) {
     if (s.queue.current !== track) return;
     s.streamError = e.message;
     console.error('music stream failed:', e.message);
-    ctx.log?.(s.guild, '🎧 music stream failed', `» ${track.title}\n» ${e.message}`, 'bot').catch?.(() => {});
+    ctx.log?.(s.guild, 'music stream failed', `» **Track:** ${track.title}\n\n» **Error:** ${e.message}`, 'bot').catch?.(() => {});
     s.textChannel?.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('could not play',
       `**${track.title}**\n\n${musicFailText()}`)] }).catch(() => {});
     advance(guildId, ctx);
@@ -323,8 +323,8 @@ export default {
       try { tracks = await resolveTracks(ctx.config, parsed, interaction.user.id); }
       catch (e) {
         console.error('music resolve failed:', e.message);
-        ctx.log?.(interaction.guild, '🎧 music search failed',
-          `» ${parsed.target}\n» ${e.message}`, 'bot').catch?.(() => {});
+        ctx.log?.(interaction.guild, 'music search failed',
+          `» **Search:** ${parsed.target}\n\n» **Error:** ${e.message}`, 'bot').catch?.(() => {});
         return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('could not play',
           musicFailText())] });
       }
@@ -350,7 +350,7 @@ export default {
         ]);
         if (!started || s.streamError) {
           const why = s.streamError || 'audio did not start (stream timeout)';
-          ctx.log?.(interaction.guild, '🎧 music failed', `» ${tracks[0].title}\n» ${why}`, 'bot').catch?.(() => {});
+          ctx.log?.(interaction.guild, 'music failed', `» **Track:** ${tracks[0].title}\n\n» **Error:** ${why}`, 'bot').catch?.(() => {});
           return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('could not play',
             musicFailText())] });
         }
@@ -361,10 +361,10 @@ export default {
       return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('queued',
         `**[${first.title}](${first.url})**\n\n${ctx.SEP}`,
         { thumbnail: first.thumbnail || undefined, fields: [
-          { name: '⏱️ Duration', value: formatDuration(first.duration), inline: true },
-          { name: '📋 Position', value: `#${pos} in queue`, inline: true },
-          { name: '🎙️ Voice', value: `${joined.channel}`, inline: true },
-          ...(accepted > 1 ? [{ name: '➕ Playlist', value: `+${accepted - 1} more songs`, inline: true }] : []),
+          { name: 'Duration', value: formatDuration(first.duration), inline: true },
+          { name: 'Position', value: `#${pos} in queue`, inline: true },
+          { name: 'Voice', value: `${joined.channel}`, inline: true },
+          ...(accepted > 1 ? [{ name: 'Playlist', value: `+${accepted - 1} more songs`, inline: true }] : []),
         ] })] });
     }
     if (sub === 'join') {
@@ -383,41 +383,41 @@ export default {
     }
     if (sub === 'pause') {
       if (!s.queue.current) return reply('Nothing is playing right now.');
-      s.player.pause(); return reply('⏸️ Paused. Use `/resume` to continue.');
+      s.player.pause(); return reply('Paused. Use `/resume` to continue.');
     }
     if (sub === 'resume') {
       if (!s.queue.current) return reply('Nothing is playing right now.');
-      s.player.unpause(); return reply('▶️ Resumed.');
+      s.player.unpause(); return reply('Resumed.');
     }
     if (sub === 'skip') {
       if (!s.queue.current) return reply('Nothing is playing right now.');
       const skipped = s.queue.current.title;
       killProc(s); s.queue.skip(); playCurrent(guildId, ctx);
-      return reply(`⏭️ Skipped: **${skipped}**`);
+      return reply(`Skipped: **${skipped}**`);
     }
     if (sub === 'stop' || sub === 'leave') {
       if (sub === 'stop' && ctx.config.music247) {
         killProc(s); s.queue.clear(); try { s.player.stop(true); } catch {}
-        return reply('⏹️ Music stopped, queue cleared. 24/7 is on, so I am staying in voice.');
+        return reply('Music stopped, queue cleared. 24/7 is on, so I am staying in voice.');
       }
       if (sub === 'leave' && ctx.config.music247) { ctx.config.music247 = false; ctx.saveSettings?.(); }
       destroySession(guildId);
-      return reply(sub === 'stop' ? '⏹️ Music stopped, queue cleared.' : '👋 Left the voice channel.');
+      return reply(sub === 'stop' ? 'Music stopped, queue cleared.' : 'Left the voice channel.');
     }
     if (sub === 'volume') {
       const percent = interaction.options.getInteger('percent', true);
       s.volume = percent / 100;
       s.resource?.volume?.setVolume(s.volume);
-      return reply(`🔊 Volume: **${percent}%**`);
+      return reply(`Volume: **${percent}%**`);
     }
     if (sub === 'loop') {
       const mode = interaction.options.getString('mode', true);
-      s.queue.loop = mode; return reply(`🔁 Loop: **${mode}**`);
+      s.queue.loop = mode; return reply(`Loop: **${mode}**`);
     }
     if (sub === 'shuffle') { s.queue.shuffle(); return reply('Queue shuffled.'); }
     if (sub === 'remove') {
       const removed = s.queue.remove(interaction.options.getInteger('position', true));
-      return reply(removed ? `🗑️ Removed: **${removed.title}**` : 'Nothing at that position.');
+      return reply(removed ? `Removed: **${removed.title}**` : 'Nothing at that position.');
     }
     // queue / nowplaying
     const cur = s.queue.current;
@@ -430,7 +430,7 @@ export default {
       `**Now:** [${cur.title}](${cur.url}) · ${formatDuration(cur.duration)}\n\n${ctx.SEP}\n\n` +
       (lines.length ? lines.join('\n\n') : 'Nothing else in the queue.') +
       (s.queue.tracks.length > 10 ? `\n\n» +${s.queue.tracks.length - 10} more` : '') +
-      `\n\n${ctx.SEP}\n\n🔁 Loop: ${s.queue.loop} · 🔊 Volume: ${Math.round(s.volume * 100)}%`,
+      `\n\n${ctx.SEP}\n\n» Loop: ${s.queue.loop} · Volume: ${Math.round(s.volume * 100)}%\n\n${ctx.SEP}`,
       { thumbnail: cur.thumbnail || undefined })] });
   },
 };

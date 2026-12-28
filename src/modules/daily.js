@@ -32,9 +32,14 @@ export default {
       db.lastDailyPost = date; save(); return;
     }
     const { quote, task } = dailyForDate(date);
-    const msg = await ch.send({ allowedMentions: { parse: [] }, embeds: [embed('daily',
-      `${SEP}\n**${quote}**\n\n🎯 **Today's small task**\n${task}\n\n` +
-      `React when done. Reply in a thread with your goal.`)] }).catch(() => null);
+    const msg = await ch.send({ allowedMentions: { parse: [] },
+      embeds: [embed('daily',
+        `${SEP}\n\n**${quote}**\n\n${SEP}\n\n🎯 **Today's small task**\n\n${task}\n\n${SEP}\n\n` +
+        `» React when done.\n\n» Reply in the thread with your goal.\n\n${SEP}`)],
+      components: this.ctx.buttons && this.ctx.channelButtons
+        ? this.ctx.buttons(this.ctx.channelButtons(guild,
+            [['Post progress', 'progress'], ['Find a partner', 'partner']])) : [],
+    }).catch(() => null);
     if (msg) {
       db.lastDailyPost = date; save();
       await msg.startThread({ name: `daily goal — ${date}` }).catch(() => {});

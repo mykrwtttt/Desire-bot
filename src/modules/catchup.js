@@ -29,9 +29,9 @@ async function grantAnnounced(member, key, ctx, why) {
   const lvl = ctx.channelOf(member.guild, 'lvl');
   if (lvl?.isTextBased()) await lvl.send({ allowedMentions: { parse: [], users: [member.id] }, content: `${member}`,
     embeds: [ctx.embed('role earned',
-      `**${member.user.username}** earned the **${r.name}** role\n\n${ctx.SEP}\n\n» ${why}\n\nThank you for helping Desire grow.`,
+      `${ctx.SEP}\n\n**${member.user.username}** earned the **${r.name}** role\n\n${ctx.SEP}\n\n» ${why}\n\nThank you for helping Desire grow.\n\n${ctx.SEP}`,
       { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {});
-  await ctx.log(member.guild, 'role earned', `» ${member.user.tag} · ${r.name} · ${why}`, 'mod');
+  await ctx.log(member.guild, 'role earned', `» **Member:** ${member.user.tag}\n\n» **Role:** ${r.name}\n\n» ${why}`, 'mod');
   return true;
 }
 
@@ -80,7 +80,7 @@ async function reconcile(ctx) {
         await welcomeApi.send(m);
         db.catchup.welcomed = [...db.catchup.welcomed.slice(-499), m.id];
         await ctx.log(guild, 'member joined (catch-up)',
-          `» ${m.user.tag} (${m.id}) joined while the bot was offline\n» ${guild.memberCount} members now`, 'join');
+          `» **Member:** ${m.user.tag} (${m.id}) joined while the bot was offline\n\n» **Members now:** ${guild.memberCount}`, 'join');
       }
       if (missed.length) ctx.save();
       return missed.length ? `${missed.length} missed join(s) welcomed` : null;
@@ -189,8 +189,8 @@ async function reconcile(ctx) {
     console.log(`catch-up: ${done.length ? done.join(' · ') : 'nothing missed'}`, errors);
     if (done.length || errors.length)
       await ctx.log(guild, 'offline catch-up',
-        `» ${done.length ? done.join('\n» ') : 'nothing missed'}` +
-        (errors.length ? `\n» errors: ${errors.join(' · ')}` : ''), 'bot');
+        `» ${done.length ? done.join('\n\n» ') : 'nothing missed'}` +
+        (errors.length ? `\n\n» **Errors:** ${errors.join(' · ')}` : ''), 'bot');
   } finally { running = false; }
 }
 

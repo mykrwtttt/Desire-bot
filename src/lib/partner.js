@@ -27,7 +27,7 @@ export async function closePartnerPosts(guild, ctx, userId, why, exceptId = null
   for (const thread of active?.threads.values() ?? []) {
     if (thread.ownerId !== userId || thread.id === exceptId) continue;
     const db = ctx.getDb(); if (db.forums) delete db.forums[thread.id]; ctx.save();
-    await thread.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('post closed', `» ${why}\n\nThank you for being here.`)] }).catch(() => {});
+    await thread.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('post closed', `${ctx.SEP}\n\n» ${why}\n\nThank you for being here.\n\n${ctx.SEP}`)] }).catch(() => {});
     await thread.setLocked(true, why).catch(() => {});
     await thread.setArchived(true, why).catch(() => {});
     closed++;

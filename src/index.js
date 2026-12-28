@@ -78,7 +78,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     // Desire guild only: no DM commands, no other-server commands/buttons.
     if (!interaction.guild || interaction.guild.id !== config.guildId) {
       if (interaction.isAutocomplete()) return interaction.respond([]).catch(() => {});
-      if (interaction.isRepliable()) return deny('Desire', 'Commands only work in the Desire server.');
+      if (interaction.isRepliable()) return deny('commands', 'Commands only work in the Desire server.');
       return;
     }
     if (interaction.isButton()) {
@@ -103,7 +103,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.isChatInputCommand() && !interaction.isMessageContextMenuCommand()) return;
     const command = interaction.commandName;
     if (!accessFor(command) || !byCommand.has(command))
-      return deny('Desire', 'Unknown command.');
+      return deny('commands', 'Unknown command.');
     // Handler-side permission gate: default_member_permissions only hides
     // the command, it is never trusted on its own.
     if (!ctx.canUse(command, interaction.member))
@@ -122,7 +122,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       return deny('commands', 'Commands only work in #cmds.');
     const mod = byCommand.get(command);
     if (!ctx.isEnabled(mod.name))
-      return deny('Desire', 'This feature is currently off.');
+      return deny('commands', 'This feature is currently off.');
     // Cooldown last, after permission/channel checks, so a denied attempt
     // never burns the cooldown and a member can never mention-spam.
     const wait = ctx.checkCooldown(command, {
@@ -137,11 +137,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
   } catch (e) {
     console.error('interaction error:', e);
     if (interaction.guild) ctx.log(interaction.guild, 'command error',
-      `» /${interaction.commandName || 'button'} by ${interaction.user?.tag}\n» ${e.message}`, 'bot').catch(() => {});
+      `» **Command:** /${interaction.commandName || 'button'}\n\n» **By:** ${interaction.user?.tag}\n\n» **Error:** ${e.message}`, 'bot').catch(() => {});
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred)
-      await interaction.reply({ ephemeral: true, embeds: [ctx.embed('Desire', 'Something went wrong, please try again.')], allowedMentions: NO_MENTIONS }).catch(() => {});
+      await interaction.reply({ ephemeral: true, embeds: [ctx.embed('error', 'Something went wrong, please try again.')], allowedMentions: NO_MENTIONS }).catch(() => {});
     else if (interaction.deferred)
-      await interaction.editReply({ embeds: [ctx.embed('Desire', 'Something went wrong, please try again.')], allowedMentions: NO_MENTIONS }).catch(() => {});
+      await interaction.editReply({ embeds: [ctx.embed('error', 'Something went wrong, please try again.')], allowedMentions: NO_MENTIONS }).catch(() => {});
   }
 });
 

@@ -14,8 +14,10 @@ export default {
         const own = (ctx.config.invite || '').split('/').pop();
         const reasons = checkContent(msg.content, own);
         if (reasons.length && !ctx.isStaff(msg.member)) {
+          ctx.automodDeletes?.mark(msg.id);
           await ctx.log(msg.guild, 'automod flag',
-            `» ${msg.author.tag} in #${msg.channel.name} (edited)\n» ${reasons.join(', ')}\n» ${(msg.content||'').slice(0, 300)}`, 'mod');
+            `» **Member:** ${msg.author.tag}\n\n» **Channel:** <#${msg.channel.id}> (edited message)\n\n` +
+            `» **Reason:** ${reasons.join(', ')}\n\n» **Deleted:** ${(msg.content || '').slice(0, 300)}`, 'mod');
           await msg.delete().catch(() => {});
         }
       } catch {}
@@ -34,8 +36,10 @@ export default {
     if (isFlooding(st.times, now)) reasons.push('message flood');
     if (st.dup >= 2) reasons.push('repeated same message');
     if (reasons.length && !isStaff(msg.member)) {
+      ctx.automodDeletes?.mark(msg.id);
       await log(msg.guild, 'automod flag',
-        `» ${msg.author.tag} in #${msg.channel.name}\n» ${reasons.join(', ')}\n» ${msg.content.slice(0, 300)}`, 'mod');
+        `» **Member:** ${msg.author.tag}\n\n» **Channel:** <#${msg.channel.id}>\n\n` +
+        `» **Reason:** ${reasons.join(', ')}\n\n» **Deleted:** ${msg.content.slice(0, 300)}`, 'mod');
       await msg.delete().catch(() => {}); return false;
     }
     return true; // false = stop later modules (message deleted)

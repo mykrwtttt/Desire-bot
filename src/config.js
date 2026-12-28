@@ -21,13 +21,13 @@ export const config = {
   ownerId: env('OWNER_ID'),   // empty = guild owner is the owner
   channels: {
     cmds: chan('COMMAND_CHANNEL_ID', 'cmds'),
-    logs: chan('LOG_CHANNEL_ID', 'logs'),
     'mod-logs': chan('MOD_LOG_CHANNEL_ID', 'mod-logs'),
     'join-logs': chan('JOIN_LOG_CHANNEL_ID', 'join-logs'),
     'message-logs': chan('MESSAGE_LOG_CHANNEL_ID', 'message-logs'),
     'voice-logs': chan('VOICE_LOG_CHANNEL_ID', 'voice-logs'),
     'bot-logs': chan('BOT_LOG_CHANNEL_ID', 'bot-logs'),
-    report: chan('REPORT_CHANNEL_ID', 'report'),
+    transcripts: chan('TRANSCRIPTS_CHANNEL_ID', 'transcripts'),
+    storage: chan('STORAGE_CHANNEL_ID', 'storage'),
     lvl: chan('LEVEL_CHANNEL_ID', 'lvl'),
     help: chan('HELP_CHANNEL_ID', 'help'),
     resources: chan('RESOURCES_CHANNEL_ID', 'resources'),

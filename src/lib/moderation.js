@@ -69,13 +69,13 @@ export const HELP_GROUPS = [
     '/nowplaying · /loop <off|track|queue> · /shuffle',
     'prefix also works: !play, !skip, !stop, !queue, !pause, !resume, !volume',
   ]],
-  ['🛠️ Utility', [
+  ['Utility', [
     '/ping — bot latency',
     '/stats — uptime, memory, CPU load, members',
     '/help — this list',
     'prefix: !ping, !stats, !help',
   ]],
-  ['🛡️ Moderation (mod/admin only)', [
+  ['Moderation (mod/admin only)', [
     '/purge <amount> [user] [bots] — clear messages (max 1000, batches of 100)',
     '/ban <user> [reason] [delete-days] · /kick <user> [reason]',
     '/timeout <user> <duration> [reason] — 10m, 1h, 7d',
@@ -91,10 +91,14 @@ export const HELP_GROUPS = [
   ]],
 ];
 export const helpText = (sep) =>
-  HELP_GROUPS.map(([title, lines]) => `**${title}**\n${lines.join('\n')}`).join(`\n${sep}\n`) +
-  `\n${sep}\nPrefix is \`${PREFIX}\` · slash commands in #cmds, moderation commands in any channel.`;
+  HELP_GROUPS.map(([title, lines]) =>
+    `**${title}**\n\n${lines.map(l => `» ${l}`).join('\n\n')}`).join(`\n\n${sep}\n\n`) +
+  `\n\n${sep}\n\nPrefix is \`${PREFIX}\` · slash commands in #cmds, moderation commands in any channel.`;
 
+// Field values keep one command per line (field limit 1024) but every
+// line is a » bullet; groups are separated by the field headings.
 export const helpFields = () => [
-  ...HELP_GROUPS.map(([name, lines]) => ({ name, value: lines.join('\n') })),
+  ...HELP_GROUPS.map(([name, lines]) => ({
+    name, value: lines.map(l => `» ${l}`).join('\n').slice(0, 1024) })),
   { name: 'Note', value: `Prefix is \`${PREFIX}\` · slash commands in #cmds, moderation commands in any channel.` },
 ];

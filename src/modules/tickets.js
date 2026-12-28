@@ -8,17 +8,76 @@ import { dailyCap } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
 import { ticketEmbedText, cleanTicketReason } from '../lib/ticket.js';
 import { styledCategory, normalizeName } from '../lib/structure.js';
+import { transcriptHeader, transcriptPlan, transcriptFileName } from '../lib/logs.js';
+import { linkButton } from '../lib/ui.js';
 
 // Tickets: /report [reason] -> private channel under the last category
 // 《 tickets 》 (owner + staff + bot only), polished embed with rules,
 // Claim (staff) + Close (owner/staff) buttons, no public panel.
 // One open ticket per user, 10-minute cooldown, max 3 per day.
+// Open/claim/close summaries go to #mod-logs only (no #report channel);
+// closing first saves the full chat to private #transcripts.
 const ticketButtons = (claimed) => [new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId('ticket_claim')
     .setLabel(claimed ? 'Claimed' : 'Claim ticket')
     .setStyle(ButtonStyle.Secondary).setDisabled(!!claimed),
   new ButtonBuilder().setCustomId('ticket_close')
     .setLabel('Close ticket').setStyle(ButtonStyle.Secondary))];
+// Fetch the whole ticket chat in order (paginated, capped for safety).
+async function fetchTicketMessages(channel) {
+  const all = [];
+  let before;
+  for (let page = 0; page < 20; page++) {
+    const batch = await channel.messages.fetch({ limit: 100, before }).catch(() => null);
+    if (!batch?.size) break;
+    const msgs = [...batch.values()];
+    all.push(...msgs);
+    before = msgs.at(-1)?.id;
+    if (batch.size < 100) break;
+  }
+  return all.reverse().map(m => ({
+    author: m.member?.displayName || m.author?.username || 'member',
+    content: m.content || '',
+    attachments: [...(m.attachments?.values?.() ?? [])].map(a => a.url).filter(Boolean),
+    embeds: m.embeds?.length || 0,
+  }));
+}
+// Save transcript to #transcripts. Returns the header message, or null
+// when saving failed (caller must keep the ticket open/retryable).
+async function saveTranscript(interaction, ctx, t) {
+  const guild = interaction.guild;
+  const ch = ctx.channelOf(guild, 'transcripts');
+  if (!ch?.isTextBased()) return null;
+  const messages = await fetchTicketMessages(interaction.channel);
+  const owner = guild.members.cache.get(t.userId);
+  const claimed = t.claimedBy ? guild.members.cache.get(t.claimedBy) : null;
+  const header = transcriptHeader({
+    SEP: ctx.SEP, ticketName: interaction.channel.name,
+    ownerName: owner?.user.username || 'member',
+    claimedByName: claimed?.user.username || null,
+    closedByName: interaction.user.username,
+    reason: t.reason, status: 'Closed', count: messages.length,
+  });
+  const plan = transcriptPlan(messages);
+  if (plan.mode === 'file') {
+    return ch.send({ allowedMentions: { parse: [] },
+      embeds: [ctx.embed('ticket transcript', header)],
+      files: [{ attachment: Buffer.from(plan.text, 'utf8'),
+        name: transcriptFileName(interaction.channel.name) }],
+    }).catch(() => null);
+  }
+  let first = null;
+  const chunks = plan.chunks.length ? plan.chunks : ['(no messages in this ticket)'];
+  for (let i = 0; i < chunks.length; i++) {
+    const sent = await ch.send({ allowedMentions: { parse: [] },
+      embeds: [ctx.embed(i === 0 ? 'ticket transcript' : 'ticket transcript (continued)',
+        i === 0 ? `${header}\n\n\`\`\`\n${chunks[i]}\n\`\`\`` : `\`\`\`\n${chunks[i]}\n\`\`\``)],
+    }).catch(() => null);
+    if (!sent) return null;
+    first ??= sent;
+  }
+  return first;
+}
 export default {
   name: 'tickets',
   commands: ['report'],
@@ -57,7 +116,11 @@ export default {
     const existing = Object.entries(db.tickets).find(([, t]) => t.userId === interaction.user.id && t.open);
     if (existing) {
       const alive = await guild.channels.fetch(existing[0]).catch(() => null);
-      if (alive) return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [embed('ticket already open', `You already have an open ticket: <#${existing[0]}>`)] });
+      if (alive) return interaction.editReply({ allowedMentions: { parse: [] },
+        embeds: [embed('ticket already open',
+          `${SEP}\n\n» You already have an open ticket: <#${existing[0]}>\n\n${SEP}`)],
+        components: ctx.buttons ? ctx.buttons([linkButton('Open ticket',
+          `https://discord.com/channels/${guild.id}/${existing[0]}`)]) : [] });
       existing[1].open = false; save();
     }
     // Cooldown/cap are consumed only once a ticket actually gets created.
@@ -108,11 +171,13 @@ export default {
       components: ticketButtons(false),
     }).catch(() => null);
     if (first) { db.tickets[ch.id].messageId = first.id; save(); }
-    const reportCh = ctx.channelOf(guild, 'report');
-    if (reportCh?.isTextBased()) await reportCh.send({ allowedMentions: { parse: [] }, embeds: [embed('new ticket',
-      `» ${interaction.user.tag} · ${reason}\n\n» Ticket: <#${ch.id}>`)] }).catch(() => {});
-    await log(guild, 'ticket opened', `» ${interaction.user.tag} · ${reason} · <#${ch.id}>`, 'mod');
-    return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [embed('ticket opened', `Staff will reply soon: ${ch}`)] });
+    await log(guild, 'ticket opened',
+      `» **Member:** ${interaction.user.tag}\n\n» **Ticket:** <#${ch.id}>\n\n» **Reason:** ${reason}`, 'mod');
+    return interaction.editReply({ allowedMentions: { parse: [] },
+      embeds: [embed('ticket opened',
+        `${SEP}\n\n» Staff will reply soon in <#${ch.id}>.\n\n» Please do not ping staff inside the ticket.\n\n${SEP}`)],
+      components: ctx.buttons ? ctx.buttons([linkButton('Open ticket',
+        `https://discord.com/channels/${guild.id}/${ch.id}`)]) : [] });
   },
   async onButton(interaction, ctx) {
     if (!['ticket_close', 'ticket_claim'].includes(interaction.customId)) return false;
@@ -135,7 +200,8 @@ export default {
       }
       t.claimedBy = interaction.user.id; ctx.save();
       const owner = interaction.guild.members.cache.get(t.userId);
-      await ctx.log(interaction.guild, 'ticket claimed', `» <#${interaction.channel.id}> claimed by ${interaction.user.tag}`, 'mod');
+      await ctx.log(interaction.guild, 'ticket claimed',
+        `» **Ticket:** <#${interaction.channel.id}>\n\n» **Claimed by:** ${interaction.user.tag}`, 'mod');
       // Update the first embed in place: status Claimed, no duplicate mention.
       await interaction.update({ allowedMentions: { parse: [] },
         embeds: [ctx.embed('Support ticket', ticketEmbedText({
@@ -152,9 +218,26 @@ export default {
       await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'Only the ticket owner or staff can close this.')] });
       return true;
     }
+    await interaction.deferReply({ ephemeral: true }).catch(() => {});
+    // Transcript first: if saving fails the ticket stays open and
+    // retryable — the chat is never lost by closing.
+    const transcript = await saveTranscript(interaction, ctx, t);
+    if (!transcript) {
+      await ctx.log(interaction.guild, 'transcript failed',
+        `» **Ticket:** <#${interaction.channel.id}>\n\n» Transcript could not be saved, so the ticket was kept open.`, 'bot');
+      await interaction.editReply({ allowedMentions: { parse: [] },
+        embeds: [ctx.embed('ticket', 'I could not save the transcript, so this ticket stays open. Please try closing again in a moment.')] }).catch(() => {});
+      return true;
+    }
     t.open = false; ctx.save();
-    await ctx.log(interaction.guild, 'ticket closed', `» <#${interaction.channel.id}> closed by ${interaction.user.tag}`, 'mod');
-    await interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('ticket closing', 'This ticket is closing…')] });
+    await ctx.log(interaction.guild, 'ticket closed',
+      `» **Ticket:** ${interaction.channel.name}\n\n» **Closed by:** ${interaction.user.tag}\n\n` +
+      `» **Transcript:** [jump to transcript](${transcript.url})`, 'mod');
+    await interaction.editReply({ allowedMentions: { parse: [] },
+      embeds: [ctx.embed('ticket closing',
+        `${ctx.SEP}\n\n» Transcript saved for staff.\n\n» This ticket is closing now.\n\n${ctx.SEP}`)],
+      components: ctx.buttons ? ctx.buttons([linkButton('View transcript', transcript.url)]) : [],
+    }).catch(() => {});
     setTimeout(() => interaction.channel.delete().catch(() => {}), 2_000);
     return true;
   },

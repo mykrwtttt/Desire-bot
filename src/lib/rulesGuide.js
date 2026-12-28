@@ -24,7 +24,7 @@ const PURPOSE = {
 
 export function serverMapText(mention, SEP) {
   const lines = STRUCTURE
-    .filter((c) => c.category !== 'staff')
+    .filter((c) => c.category !== 'staff' && c.category !== 'tickets')
     .map((c) =>
       `**${c.category}**\n\n` +
       c.channels.map((ch) => `${mention(ch.name)} — ${PURPOSE[ch.name] || ch.topic}`).join('\n\n'))

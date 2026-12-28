@@ -26,13 +26,13 @@ async function maybeGrant(member, rec, result, ctx, announce = true) {
   if (announce && lvl?.isTextBased()) await lvl.send({ allowedMentions: { parse: [], users: [member.id] },
     content: `${member}`,
     embeds: [ctx.embed('supporter earned',
-      `**${member.user.username}** is now a **supporter**\n\n${ctx.SEP}\n\n` +
-      `» 🆘 help contributions: ${result.help}\n\n» 📚 resources shared: ${result.learn}\n\n` +
-      `Thank you for helping Desire grow.`,
+      `${ctx.SEP}\n\n**${member.user.username}** is now a **supporter**\n\n${ctx.SEP}\n\n` +
+      `» Help contributions: ${result.help}\n\n» Resources shared: ${result.learn}\n\n` +
+      `Thank you for helping Desire grow.\n\n${ctx.SEP}`,
       { thumbnail: member.user.displayAvatarURL() })],
   }).catch(() => {});
   await ctx.log(member.guild, 'supporter earned',
-    `» ${member.user.tag} · help ${result.help} · resources ${result.learn}`, 'mod');
+    `» **Member:** ${member.user.tag}\n\n» **Help:** ${result.help} · **Resources:** ${result.learn}`, 'mod');
   return true;
 }
 export default {
@@ -113,10 +113,15 @@ export default {
   },
   async onCommand(interaction, ctx) {
     const p = supporterProgress(ctx.user(interaction.user.id), targetOf(ctx));
-    return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('supporter progress',
-      `**Help** ${progressBar(p.help, p.helpTarget)} ${p.help}/${p.helpTarget}\n\n` +
-      `**Resources** ${progressBar(p.learn, p.learnTarget)} ${p.learn}/${p.learnTarget}\n\n${ctx.SEP}\n\n` +
-      (p.done ? '» target complete — the supporter role is yours'
-              : '» complete both targets = supporter role, automatic'))] });
+    return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
+      embeds: [ctx.embed('supporter progress',
+        `${ctx.SEP}\n\n**Help** ${progressBar(p.help, p.helpTarget)} ${p.help}/${p.helpTarget}\n\n` +
+        `**Resources** ${progressBar(p.learn, p.learnTarget)} ${p.learn}/${p.learnTarget}\n\n${ctx.SEP}\n\n` +
+        (p.done ? '» target complete — the supporter role is yours'
+                : '» complete both targets = supporter role, automatic') +
+        `\n\n${ctx.SEP}`)],
+      components: ctx.buttons && ctx.channelButtons
+        ? ctx.buttons(ctx.channelButtons(interaction.guild,
+            [['Help others', 'help'], ['Share resources', 'resources'], ['Bump server', 'bump']])) : [] });
   },
 };

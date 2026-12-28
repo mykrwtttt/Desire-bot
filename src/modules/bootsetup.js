@@ -2,11 +2,13 @@ import { Events, ChannelType, PermissionFlagsBits as P, SystemChannelFlagsBitFie
 import { STRUCTURE, ROLES, styledCategory, normalizeName } from '../lib/structure.js';
 import { syncMemberRole } from '../lib/autorole.js';
 import { isTicketChannel } from '../lib/stateless.js';
+import { isObsoleteStaffChannel } from '../lib/logs.js';
 
 // Setup-on-boot: the Desire bot ALONE sets the whole server up.
 // Finds channels/roles by name, creates missing categories (《 name 》),
 // channels, roles; fixes topics, permissions, slowmodes, forum
-// tags/guidelines, order. Idempotent, never deletes anything.
+// tags/guidelines, order. Idempotent. Only deletion: exact obsolete
+// staff #logs/#report after rerouting — #storage/kept logs stay.
 // Needs bot permissions: Manage Channels, Manage Roles, Manage Messages.
 const FLAG = {
   view: P.ViewChannel, history: P.ReadMessageHistory, reactions: P.AddReactions,
@@ -187,6 +189,19 @@ async function setupGuild(guild, ctx) {
     }
   });
 
+  // 2d. Delete obsolete duplicate staff channels (#logs, #report) —
+  // exact names, staff category only, never member/ticket/transcript/
+  // storage/kept-log channels. Idempotent: second boot deletes none.
+  const staffCat = guild.channels.cache.find(c =>
+    c.type === ChannelType.GuildCategory && normalizeName(c.name) === 'staff');
+  if (staffCat) await step('obsolete channel cleanup', async () => {
+    for (const ch of [...guild.channels.cache.values()]) {
+      if (!isObsoleteStaffChannel(ch, staffCat.id)) continue;
+      await ch.delete('Desire bot: obsolete duplicate log channel');
+      done.push(`#${ch.name} deleted (obsolete)`);
+    }
+  });
+
   // 3. Order managed categories/channels as in STRUCTURE
   await step('channel order', async () => {
     const current = [...ordered].sort((a, b) => a.position - b.position);
@@ -195,10 +210,12 @@ async function setupGuild(guild, ctx) {
   });
 
   console.log(`setup-on-boot ${guild.name}: ${done.length} changes`, done, errors);
-  const logs = byName('bot-logs') || byName('logs');
-  if (logs?.isTextBased()) await logs.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('Desire bot setup',
-    `${ctx.SEP}\n» setup-on-boot complete\n» changes: ${done.length ? done.join(' · ') : 'none, already set'}` +
-    (errors.length ? `\n» errors: ${errors.join(' · ')}` : ''))] }).catch(() => {});
+  const logs = byName('bot-logs');
+  if (logs?.isTextBased()) await logs.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('bot setup',
+    `${ctx.SEP}\n\n» **Setup:** complete\n\n` +
+    `» **Changes:** ${done.length ? done.join(' · ') : 'none, already set'}` +
+    (errors.length ? `\n\n» **Errors:** ${errors.join(' · ')}` : '') +
+    `\n\n${ctx.SEP}`)] }).catch(() => {});
   return { done, errors };
 }
 

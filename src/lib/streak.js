@@ -78,11 +78,11 @@ export function markStreakNotice(rec, today, kind) {
 }
 export function streakNoticeText(kind, r, author) {
   if (kind === 'already')
-    return `Already counted for today ✅\n\nYour streak is on **Day ${r.count}**. Post tomorrow and it becomes **Day ${r.count + 1}**.\n\n» Best streak: **${r.best} days**`;
+    return `Already counted for today\n\nYour streak is on **Day ${r.count}**. Post tomorrow and it becomes **Day ${r.count + 1}**.\n\n» Best streak: **${r.best} days**`;
   if (r.reset)
     return `Your streak has started again\n\nStarting again from **Day 1** — post tomorrow to reach Day 2.\n\n» Best streak: **${r.best} days**`;
   if (r.count === 1)
-    return `Your streak has started — **Day 1** 🔥\n\nPost your progress again tomorrow — that makes **Day 2**.\n\n» Best streak: **${r.best} days**`;
+    return `Your streak has started — **Day 1**\n\nPost your progress again tomorrow — that makes **Day 2**.\n\n» Best streak: **${r.best} days**`;
   return `Your streak has started for today — **Day ${r.count}** ${streakFlame(r.count)}\n\nCome back tomorrow — Day ${r.count + 1} is waiting for you.\n\n» Best streak: **${r.best} days**`;
 }
 export function effectiveStreak(s = {}, today) {
