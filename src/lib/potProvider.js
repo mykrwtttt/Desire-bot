@@ -54,7 +54,7 @@ function spawnPot() {
   potProc.stderr.on('data', keep);
   potProc.on('error', e => {
     potReady = false;
-    onLog('🎧 PO-token provider failed', `» spawn: ${e.message}`);
+    onLog('PO-token provider failed', `» spawn: ${e.message}`);
   });
   potProc.on('close', code => {
     const wasReady = potReady;
@@ -63,14 +63,14 @@ function spawnPot() {
       restarts++;
       setTimeout(spawnPot, 2_000 * restarts).unref?.();
     } else {
-      onLog('🎧 PO-token provider down',
+      onLog('PO-token provider down',
         `» exit ${code}${wasReady ? ' (was ready)' : ''}, restarts exhausted\n» ${tail.trim().split('\n').pop() || ''}`);
     }
   });
   waitReady().then(ok => {
     potReady = ok;
     if (ok) { restarts = 0; console.log('PO-token provider ready on', POT_URL); }
-    else onLog('🎧 PO-token provider not ready', `» ${POT_URL}/ping is not responding\n» ${tail.trim().split('\n').pop() || ''}`);
+    else onLog('PO-token provider not ready', `» ${POT_URL}/ping is not responding\n» ${tail.trim().split('\n').pop() || ''}`);
   });
 }
 
@@ -81,7 +81,7 @@ function updateYtdlp() {
   execFile(STANDALONE, ['--update-to', 'nightly'],
     { timeout: 90_000 }, (e, stdout, stderr) => {
       const line = String(stdout || stderr || '').trim().split('\n').pop() || '';
-      if (e) onLog('🎧 yt-dlp update failed', `» ${line || e.message}`);
+      if (e) onLog('yt-dlp update failed', `» ${line || e.message}`);
       else console.log('yt-dlp update check:', line);
     });
 }
@@ -97,7 +97,7 @@ export function startPotProvider(log) {
     return;
   }
   if (!existsSync(POT_BIN)) {
-    onLog('🎧 PO-token provider missing',
+    onLog('PO-token provider missing',
       '» bin/bgutil-pot not found (postinstall download failed?). Running on the client ladder only.');
     return;
   }
