@@ -57,7 +57,7 @@ export const HELP_GROUPS = [
     '/leaderboard — top members by XP',
     '/partner looking|found — looking-for-partner role on/off (found also closes your partner posts)',
     '/supporter — supporter progress',
-    '/report [reason] — private ticket',
+    '/report [reason] — private support ticket (do not ping staff inside it)',
     '/streak show [user] · /streak leaderboard — progress streak',
     '/translate <text> — translate to English (only you see it); or right-click a message → Apps → Translate to English',
   ]],
