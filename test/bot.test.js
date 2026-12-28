@@ -85,12 +85,17 @@ test('music query parse (YouTube only)',()=>{
   assert.equal(tracks[0].source,'youtube');
 });
 
-import {YT_CLIENTS,ytArgs,isBotCheck,musicFailText,verboseTailChunks,potObtainedFrom,redactVerbose} from '../src/lib/ytdlp.js';
+import {YT_CLIENTS,ytArgs,isBotCheck,isClientDead,musicFailText,verboseTailChunks,potObtainedFrom,redactVerbose} from '../src/lib/ytdlp.js';
 test('yt-dlp ladder + PO token args',()=>{
-  assert.deepEqual(YT_CLIENTS,['mweb','web_safari','web','android_vr','tv_downgraded','web_embedded']);
+  assert.deepEqual(YT_CLIENTS,['visionos','tv_samsung','mweb','web_safari','android_vr','tv_downgraded','web_embedded','ios_producer']);
+  assert.ok(!YT_CLIENTS.includes('web')); // SABR-only, no direct URLs
+  assert.ok(!YT_CLIENTS.includes('tv_embedded')); // not a current yt-dlp client
+  assert.match(YT_FORMATS[0],/protocol\^=http/); // direct https audio first
   // web_safari is WebPO: gets fetch_pot too; trailing slash stripped
   const s=ytArgs('web_safari',{potUrl:'http://127.0.0.1:4416/'});
-  assert.ok(s.join(' ').includes('player_client=web_safari;player_skip=webpage,configs;fetch_pot=always'));
+  assert.ok(s.join(' ').includes('player_client=web_safari;player_skip=webpage;fetch_pot=always'));
+  assert.ok(!s.join(' ').includes('configs')); // config needed for format URLs
+  assert.ok(!s.join(' ').includes('missing_pot')); // broken formats stay skipped
   assert.ok(s.join(' ').includes('base_url=http://127.0.0.1:4416'));
   assert.ok(!s.join(' ').includes('4416/'));
   // verbose tail: redacted, chunked, last chunks kept
@@ -105,17 +110,23 @@ test('yt-dlp ladder + PO token args',()=>{
   assert.ok(a.join(' ').includes('--js-runtimes node'));
   assert.ok(a.join(' ').includes('youtube:player_client=web'));
   assert.ok(a.join(' ').includes('youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416'));
-  // mweb-first ladder; player_skip + fetch_pot=always + missing_pot, http only
-  assert.ok(a.join(' ').includes('player_client=web;player_skip=webpage,configs;fetch_pot=always;formats=missing_pot'));
+  // player_skip=webpage only + fetch_pot=always (GVS), http only
+  assert.ok(a.join(' ').includes('player_client=web;player_skip=webpage;fetch_pot=always'));
   assert.ok(!a.join(' ').includes('pot_trace'));
   assert.ok(!a.join(' ').includes('bgutilcli'));
   const c=ytArgs('mweb',{potUrl:'http://127.0.0.1:4416'});
-  assert.ok(c.join(' ').includes('player_client=mweb;player_skip=webpage,configs;fetch_pot=always;formats=missing_pot'));
+  assert.ok(c.join(' ').includes('player_client=mweb;player_skip=webpage;fetch_pot=always'));
   const t=ytArgs('mweb',{potUrl:'http://127.0.0.1:4416',potTrace:true});
   assert.ok(t.join(' ').includes('pot_trace=true'));
   assert.ok(a.join(' ').includes('--plugin-dirs bin/yt-dlp-plugins'));
   assert.ok(a.join(' ').includes('--impersonate chrome'));
   assert.deepEqual(ytArgs('mweb'),['--js-runtimes','node','--extractor-args','youtube:player_client=mweb']);
+  // SABR/no-format = dead client: skip its formats, rotate client
+  assert.ok(isClientDead('Requested format is not available'));
+  assert.ok(isClientDead('Some mweb client https formats have been skipped as they are missing a URL. SABR'));
+  const plan=attemptPlan(['visionos','mweb'],['f1','f2']);
+  assert.equal(nextAttemptIndex(plan,0,'Requested format is not available'),2);
+  assert.equal(nextAttemptIndex(plan,0,'some format error'),1);
   assert.ok(isBotCheck("Sign in to confirm you're not a bot"));
   assert.ok(isBotCheck('HTTP Error 403: Forbidden'));
   assert.ok(!isBotCheck('Video unavailable'));
@@ -259,14 +270,14 @@ import {attemptPlan,nextAttemptIndex,jsRuntimeArg,YT_FORMATS,SELF_TEST_URL} from
 import {findOwnEmbed,ticketOwnerFromChannel,isTicketChannel,mergeSupporterCounts} from '../src/lib/stateless.js';
 test('music attempt plan clients x formats',()=>{
   const plan=attemptPlan();
-  assert.equal(plan.length,18);
-  assert.deepEqual(plan[0],{client:'mweb',format:'bestaudio/best'});
-  assert.deepEqual(plan.at(-1),{client:'web_embedded',format:'worstaudio/worst'});
-  assert.ok(YT_FORMATS.includes('best'));
+  assert.equal(plan.length,24);
+  assert.deepEqual(plan[0],{client:'visionos',format:YT_FORMATS[0]});
+  assert.deepEqual(plan.at(-1),{client:'ios_producer',format:'worstaudio/worst'});
+  assert.ok(YT_FORMATS.some(f=>f.includes('best')));
   assert.match(SELF_TEST_URL,/youtube\.com\/watch\?v=/);
   // bot-check skips remaining formats on that client; format errors rotate
   assert.equal(nextAttemptIndex(plan,0,"Sign in to confirm you're not a bot"),3);
-  assert.equal(nextAttemptIndex(plan,0,'Requested format is not available'),1);
+  assert.equal(nextAttemptIndex(plan,0,'Requested format is not available'),3); // dead client: skip formats
   assert.equal(nextAttemptIndex(plan,plan.length-1,'HTTP Error 403: Forbidden'),plan.length);
   // bundled Deno is the JS runtime (Node 20 < yt-dlp's Node 22 floor)
   assert.equal(jsRuntimeArg({denoPath:'/x/bin/deno',nodePath:'/usr/bin/node'}),'deno:/x/bin/deno');
@@ -558,7 +569,7 @@ test('corrupt yt-dlp guard: magic, sha sums, command pick',()=>{
   assert.equal(pickYtdlpCommand({configPath:'/usr/bin/yt-dlp'}).cmd,'/usr/bin/yt-dlp');
 });
 
-import {needsTranslation,buildTranslatedContent,translateToEnglish} from '../src/lib/translate.js';
+import {needsTranslation,buildTranslatedContent,translateToEnglish,glossPakka} from '../src/lib/translate.js';
 test('auto-translate: english ignored, hinglish/other translated',async()=>{
   assert.equal(needsTranslation('hello guys how are you today'),false);
   assert.equal(needsTranslation('good morning everyone, lets study'),false);
@@ -589,6 +600,12 @@ test('auto-translate: english ignored, hinglish/other translated',async()=>{
   assert.equal(await translateToEnglish('aaj padhai ni hui kal pakka karunga',echoThenReal),
     'I did not study today, I will definitely do it tomorrow');
   assert.match(urls[0],/sl=hi/);
+  // pakka gloss: sent as "definitely", never left untranslated in output
+  assert.equal(glossPakka('kal pakkaaa karunga pakki baat'),'kal definitely karunga definitely baat');
+  assert.ok(decodeURIComponent(urls[0]).includes('definitely'));
+  assert.ok(!/pakka/.test(decodeURIComponent(urls[0])));
+  const pakkaEcho=async()=>[[['I will pakka do it tomorrow','x']]];
+  assert.equal(await translateToEnglish('kal pakka karunga',pakkaEcho),'I will definitely do it tomorrow');
   const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
   assert.match(idx,/translate/);
 });
