@@ -380,4 +380,9 @@ test('welcome 30min, leave DM only, no tagline, blue rejoin link',()=>{
   assert.match(src,/\[Click here to join again\]\(/);
   const leave=src.slice(src.indexOf('async function sendLeave'),src.indexOf('sendWelcomeFn'));
   assert.doesNotMatch(leave,/channelOf|ch\.send/); // DM only, never #chat
+  assert.doesNotMatch(src,/Save this link/); // DM guide, no save-the-link line
+  for(const f of ['Daily goals','Silent focus','Progress','Help','Resources','Partner','Levels'])
+    assert.match(src,new RegExp(f));
+  assert.match(src,/Welcome to the server/);
+  assert.match(src,/Give us your intro/);
 });
