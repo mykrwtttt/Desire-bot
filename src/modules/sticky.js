@@ -22,7 +22,7 @@ export default {
       if (!this.keyFor(msg.channel)) return;
       if (!stickyShouldRepost(
         { authorId: msg.author.id, authorBot: msg.author.bot, webhookId: msg.webhookId },
-        ctx.client.user?.id, this.lastRefreshAt[msg.channel.id] || 0)) return;
+        ctx.client.user?.id, 0)) return; // cooldown defer hota hai schedule() me, drop ni
       this.schedule(msg.channel);
     });
     ctx.client.once(Events.ClientReady, async (c) => {
@@ -66,7 +66,7 @@ export default {
         `📸 **Progress pics** — setup, food, workout, study desk\n\n` +
         `✅ **Daily wins** — goal done, streak kept, task finished\n\n` +
         `🤝 **Support others** — react and reply, small wins count too\n\n${SEP}\n\n` +
-        `Casual photos go to #chat. This channel is your proof of growth.`)] };
+        `Post daily: Day 1 → Day 2 → Day 3… (IST days, miss = reset). Check /streak show or /streak leaderboard.\n\nCasual photos go to #chat. This channel is your proof of growth.`)] };
     return null;
   },
   schedule(channel, delay = 3_000) {
@@ -76,10 +76,18 @@ export default {
     this.timers[channel.id] = setTimeout(() => this.refresh(channel), wait);
   },
   async refresh(channel) {
+    this.locks ??= {};
+    if (this.locks[channel.id]) { this.dirty ??= {}; this.dirty[channel.id] = true; return; }
+    this.locks[channel.id] = true;
+    try { await this.refreshInner(channel); } finally {
+      this.locks[channel.id] = false;
+      if (this.dirty?.[channel.id]) { this.dirty[channel.id] = false; this.schedule(channel, 1_000); }
+    }
+  },
+  async refreshInner(channel) {
     const { getDb, save, client } = this.ctx;
     const payload = this.payloadFor(channel); if (!payload) return;
     this.lastRefreshAt ??= {};
-    this.lastRefreshAt[channel.id] = Date.now();
     const db = getDb();
     let oldId = db.sticky[channel.id];
     if (!oldId) { // restart with lost data: find own sticky in history
@@ -90,6 +98,7 @@ export default {
     }
     const msg = await channel.send(payload).catch(() => null);
     if (!msg) return;
+    this.lastRefreshAt[channel.id] = Date.now();
     db.sticky[channel.id] = msg.id; save();
     if (oldId && oldId !== msg.id) await channel.messages.delete(oldId).catch(() => {});
   },
