@@ -10,7 +10,7 @@ export const DAILY_POSTS = [
   ['Consistency beats intensity.', 'Do the same small habit today that you did yesterday.'],
   ['Excuses sound best to the person making them.', 'Replace one excuse with a 10-minute start.'],
   ['Discipline is choosing what you want most over what you want now.', 'Study first, reels later. Timer on.'],
-  ['You are one decision away from a different life.', 'Decide your #partner buddy today, or check on yours.'],
+  ['You are one decision away from a different life.', 'Post in #partner today, or check on your partner.'],
   ['Fall seven times, stand up eight.', 'Redo one question you got wrong. Only one.'],
   ['Quiet work, loud results.', 'One silent focus session. No talking, just work.'],
   ['The pain of discipline is less than the pain of regret.', 'Revise one weak topic for 20 minutes.'],
