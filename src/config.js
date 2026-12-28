@@ -42,7 +42,7 @@ export const config = {
     welcome: chan('WELCOME_CHANNEL_ID', 'chat'),
     lounge: chan('LOUNGE_CHANNEL_ID', 'lounge'),
     focus: chan('FOCUS_CHANNEL_ID', 'focus'),
-    'ticket-category': chan('TICKET_CATEGORY_ID', ''),
+    'ticket-category': chan('TICKET_CATEGORY_ID', '《 tickets 》'),
   },
   roles: {
     member: role('ROLE_MEMBER_ID', 'member'),
