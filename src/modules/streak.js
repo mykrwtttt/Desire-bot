@@ -1,18 +1,23 @@
 import { nextProgressStreak, streakFlame, effectiveStreak } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
 
-// #progress snap-streak: post progress -> bot replies Day N embed.
-// Consecutive IST days, unlimited. /streak, /streak leaderboard.
+// Activity streak: real activity only — #progress posts, #help/#resources/
+// #partner forum posts+replies. Normal #chat does NOT count, /daily does
+// NOT count. Consecutive IST days, unlimited. /streak, /streak leaderboard.
+const ACTIVITY_CHANNELS = ['progress', 'help', 'resources', 'partner'];
 export default {
   name: 'streak',
   commands: ['streak'],
   async onMessage(msg, ctx) {
-    if (msg.channel.id !== ctx.channelId(msg.guild, 'progress')) return true;
+    const parentId = msg.channel.parentId || msg.channel.id;
+    const inProgress = parentId === ctx.channelId(msg.guild, 'progress');
+    const counts = ACTIVITY_CHANNELS.some(k => parentId === ctx.channelId(msg.guild, k));
+    if (!counts) return true;
     const rec = ctx.user(msg.author.id);
     const r = nextProgressStreak(rec, istDateString(msg.createdAt));
     rec.progressStreak = { count: r.count, lastDate: r.lastDate, best: r.best };
     ctx.save();
-    if (r.alreadyToday) return true; // one streak reply per day
+    if (r.alreadyToday || !inProgress) return true; // reply only in #progress, once/day
     await msg.reply({ embeds: [ctx.embed(`Day ${r.count}`,
       r.reset
         ? `Your streak reset, and that is okay.\n\nStarting again from **Day 1** — post tomorrow to reach Day 2.\n\n» Best streak: **${r.best} days**`
@@ -35,7 +40,7 @@ export default {
         return `${medals[i] || `**${i + 1}.**`} ${u ? u.username : `<@${x.uid}>`} — ${streakFlame(x.eff)} Day ${x.eff} · best ${x.s.best}`;
       }));
       return interaction.reply({ embeds: [ctx.embed('streak leaderboard',
-        lines.join('\n') || 'No streaks yet. Post in #progress to start Day 1.')] });
+        lines.join('\n') || 'No streaks yet. Post in #progress, #help, #resources or #partner to start Day 1.')] });
     }
     const target = interaction.options.getUser?.('user') || interaction.user;
     const raw = ctx.user(target.id).progressStreak || { count: 0, best: 0, lastDate: null };
@@ -43,7 +48,7 @@ export default {
     const s = { ...raw, count: effectiveStreak(raw, today) };
     return interaction.reply({ embeds: [ctx.embed(`${target.username} · streak`,
       s.count
-        ? `**Day ${s.count}** ${s.lastDate === today ? '(done for today ✅)' : '(post in #progress today)'}\n\n» Best streak: **${s.best} days**\n\nPost your progress every day and the streak keeps growing — there is no limit.`
+        ? `**Day ${s.count}** ${s.lastDate === today ? '(done for today ✅)' : '(be active today)'}\n\n» Best streak: **${s.best} days**\n\nBe active every day (#progress, #help, #resources, #partner) and the streak keeps growing — there is no limit.`
         : 'Your streak has not started yet.\n\nPost today\'s win in #progress — that makes **Day 1**.',
       { thumbnail: target.displayAvatarURL() })] });
   },
