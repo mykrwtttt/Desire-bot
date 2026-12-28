@@ -1,18 +1,8 @@
-// postinstall: fetch the strongest no-cookie YouTube stack, VERIFIED:
-//   1. standalone yt-dlp (bundles curl_cffi -> --impersonate chrome)
-//   2. bgutil PO-token yt-dlp plugin zip -> bin/yt-dlp-plugins/
-//   3. bgutil-pot PO-token provider server binary -> bin/bgutil-pot
-//   4. Deno -> bin/deno (yt-dlp JS runtime; Node 20 on Actions is
-//      below yt-dlp's Node >=22 floor, so challenges went unsolved)
-// Root cause of the zlib-header crash: a truncated standalone binary
-// was accepted (only ">10KB" was checked) and PyInstaller then failed
-// extracting its payload. Now every file downloads to .tmp, must match
-// Content-Length exactly, pass magic bytes + realistic min size,
-// yt-dlp must match the release SHA2-256SUMS, executables must pass a
-// --version/--help smoke run, and only then atomically rename into
-// place. 3 retries each; a failed fetch keeps any existing good copy.
-// If the standalone still fails, fall back to pip yt-dlp[default]
-// in bin/pylibs (runtime uses python3 -m yt_dlp). Non-fatal overall.
+// postinstall: fetch verified standalone yt-dlp (SoundCloud extractor
+// engine only; YouTube/PO-token/Deno stack removed). Downloads to .tmp,
+// must match Content-Length, magic bytes, min size and release
+// SHA2-256SUMS, pass --version smoke, then atomic rename. 3 retries;
+// failed fetch keeps existing good copy, pip fallback in bin/pylibs.
 import { createWriteStream, existsSync, chmodSync, mkdirSync, statSync,
   renameSync, unlinkSync, readFileSync, openSync, readSync, closeSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -26,14 +16,6 @@ const FILES = [
     dest: 'bin/yt-dlp-standalone', exec: true, magic: 'elf', min: 10_000_000,
     sums: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS', sumsName: YT_NAME,
     smoke: ['--version'] },
-  { url: 'https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/latest/download/bgutil-ytdlp-pot-provider-rs.zip',
-    dest: 'bin/yt-dlp-plugins/bgutil-ytdlp-pot-provider-rs.zip', extract: true, magic: 'zip', min: 1_000 }, // real zip is ~6KB
-  { url: `https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/latest/download/bgutil-pot-linux-${arch}`,
-    dest: 'bin/bgutil-pot', exec: true, magic: 'elf', min: 1_000_000, smoke: ['--version'] },
-  { url: `https://github.com/denoland/deno/releases/latest/download/deno-${arch}-unknown-linux-gnu.zip`,
-    dest: 'bin/deno.zip', extract: true, extractDir: 'bin', magic: 'zip', min: 10_000_000,
-    sums: `https://github.com/denoland/deno/releases/latest/download/deno-${arch}-unknown-linux-gnu.zip.sha256sum`,
-    sumsName: `deno-${arch}-unknown-linux-gnu.zip` },
 ];
 
 const download = (u, dest, redirects = 0) => new Promise((resolve, reject) => {
@@ -109,22 +91,11 @@ async function fetchVerified(f) {
   return false;
 }
 
-mkdirSync('bin/yt-dlp-plugins', { recursive: true });
+mkdirSync('bin', { recursive: true });
 let standaloneOk = false;
 for (const f of FILES) {
   const ok = await fetchVerified(f);
   if (f.dest === 'bin/yt-dlp-standalone') standaloneOk = ok || existsSync(f.dest);
-  if (ok && f.extract) {
-    const dir = f.extractDir || 'bin/yt-dlp-plugins';
-    try { execFileSync('unzip', ['-o', '-q', f.dest, '-d', dir]); }
-    catch { execFileSync('python3', ['-m', 'zipfile', '-e', f.dest, dir]); }
-    if (f.dest === 'bin/deno.zip' && existsSync('bin/deno')) {
-      chmodSync('bin/deno', 0o755);
-      const r = spawnSync('./bin/deno', ['--version'], { timeout: 30_000, encoding: 'utf8' });
-      console.log(r.status === 0 ? `smoke OK bin/deno ${(r.stdout || '').trim().split('\n')[0]}`
-        : 'smoke FAILED bin/deno — yt-dlp will fall back to node runtime');
-    }
-  }
 }
 // Fallback: pip yt-dlp[default] into bin/pylibs (python3 -m yt_dlp).
 if (!standaloneOk) {
