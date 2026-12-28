@@ -22,7 +22,7 @@ export default {
     if (!ch?.isTextBased()) return;
     const { date } = istParts();
     const { quote, task } = dailyForDate(date);
-    const msg = await ch.send({ embeds: [embed('Desire · daily',
+    const msg = await ch.send({ embeds: [embed('🤍 daily',
       `${SEP}\n🤍 **${quote}**\n\n🎯 **Today's small task**\n${task}\n\n` +
       `React when done. Reply in a thread with your goal.`)] }).catch(() => null);
     if (msg) { db.lastDailyPost = date; save(); }
