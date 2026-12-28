@@ -544,3 +544,18 @@ test('translate: beautiful embed + slash/context replies ephemeral',async()=>{
   assert.match(c.calls.reply[0].embeds[0].description,/no text to translate/);
   _setTranslatorForTest(null);
 });
+
+import {cleanProgressText,PROGRESS_STICKY_LAST_LINE} from '../src/modules/sticky.js';
+test('progress sticky last line forced exact, saved override rejected',()=>{
+  assert.equal(PROGRESS_STICKY_LAST_LINE,
+    'Check /streak to show your streak and /leaderboard to see the leaderboard.');
+  // Old saved override ending in Casual photos must not win.
+  assert.equal(cleanProgressText(
+    'Post your win.\n\nCasual photos go to #chat. This channel is your proof of growth.'),'');
+  assert.equal(cleanProgressText(
+    PROGRESS_STICKY_LAST_LINE+'\n\nCasual photos go to #chat.'),'');
+  assert.equal(cleanProgressText('Post daily: Day 1'),'');
+  // Saved text that already ends with the exact line is kept.
+  assert.equal(cleanProgressText('Custom top\n\n'+PROGRESS_STICKY_LAST_LINE),
+    'Custom top\n\n'+PROGRESS_STICKY_LAST_LINE);
+});
