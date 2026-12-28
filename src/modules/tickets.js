@@ -7,7 +7,7 @@ import {
 // button, no public panel. One open ticket per user.
 export default {
   name: 'tickets',
-  commands: ['report'],
+  commands: ['report', 'ticket'],
   async onCommand(interaction, ctx) {
     const { client, config, getDb, save, embed, SEP, roleOf, log } = ctx;
     const guild = interaction.guild, db = getDb();
@@ -35,6 +35,9 @@ export default {
       components: [new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('ticket_close').setLabel('close ticket').setStyle(ButtonStyle.Secondary))],
     });
+    const reportCh = ctx.channelOf(guild, 'report');
+    if (reportCh?.isTextBased()) await reportCh.send({ embeds: [embed('🎫 new ticket',
+      `» ${interaction.user.tag} · ${reason}\n\n» Ticket: <#${ch.id}>`)] }).catch(() => {});
     await log(guild, '🎫 ticket opened', `» ${interaction.user.tag} · ${reason} · <#${ch.id}>`, 'mod');
     return interaction.reply({ ephemeral: true, embeds: [embed('🎫 ticket opened', `Staff jald reply karega: ${ch} 🤍`)] });
   },
