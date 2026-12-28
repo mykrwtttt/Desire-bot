@@ -17,9 +17,13 @@ export function buddySet(state,from,to,now=Date.now()){
     return{ok:false,reason:'cooldown'};
   state.cool[from]=now;
   if(state.pairs[from]) return{ok:false,reason:'already-paired',buddy:state.pairs[from]};
+  if(state.pairs[to]) return{ok:false,reason:'target-paired',buddy:state.pairs[to]};
   if(state.pending[to]===from){ // they already asked me -> pair up
-    delete state.pending[to]; delete state.pending[from];
     state.pairs[from]=to; state.pairs[to]=from;
+    // Clear every request touching either side, so nobody waits on a
+    // pairing that can never happen now.
+    for(const k of Object.keys(state.pending))
+      if(k===from||k===to||state.pending[k]===from||state.pending[k]===to) delete state.pending[k];
     return{ok:true,paired:true,buddy:to};
   }
   state.pending[from]=to;
@@ -28,6 +32,7 @@ export function buddySet(state,from,to,now=Date.now()){
 export function buddyRemove(state,user){
   const buddy=state.pairs[user];
   if(buddy){delete state.pairs[user];delete state.pairs[buddy];}
-  delete state.pending[user];
+  for(const k of Object.keys(state.pending))
+    if(k===user||k===buddy||state.pending[k]===user||state.pending[k]===buddy) delete state.pending[k];
   return{removed:buddy||null};
 }

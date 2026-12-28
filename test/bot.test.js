@@ -37,6 +37,9 @@ test('buddy mutual accept',()=>{
   assert.equal(buddySet(s,'b','a').paired,true);
   assert.equal(s.pairs.a,'b');
   assert.equal(buddySet(s,'a','c').ok,false);
+  // someone already paired cannot be requested (no stuck pending)
+  assert.equal(buddySet(s,'c','a').reason,'target-paired');
+  assert.equal(s.pending.c,undefined);
   assert.equal(buddyRemove(s,'a').removed,'b');
   assert.equal(s.pairs.b,undefined);
 });
@@ -53,7 +56,7 @@ test('commands defined',()=>{
   assert.deepEqual(COMMANDS.map(c=>c.name),
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
-     'rank','leaderboard','xp','setlevel','daily','buddy','report','streak','supporter',
+     'rank','leaderboard','xp','setlevel','daily','buddy','partner','report','streak','supporter',
      'nowplaying','loop','shuffle','translate','Translate to English','welcome-test','leave-test']);
 });
 test('music queue',()=>{
@@ -338,7 +341,7 @@ test('forum roles + lifecycle', () => {
   assert.deepEqual(LIFECYCLE_FORUMS,['help','partner']);
   // partner flow
   assert.equal(nextStage('partner','yes'),'partners');
-  assert.equal(nextStage('partner','no'),'wait');
+  assert.equal(nextStage('partner','no'),'partner-done'); // found/no longer: role off + post closed
   assert.equal(dueAction({stage:'partner',forum:'partner',askedAt:0},WAIT_MS),'close');
   assert.equal(dueAction({stage:'wait',forum:'partner',askedAt:0},WAIT_MS),'ask-partner');
   assert.equal(dueAction({stage:'partners',forum:'partner',askedAt:0},WAIT_MS),'ask-partner');
@@ -359,6 +362,16 @@ test('forum roles + lifecycle', () => {
     {id:'d',online:true,bot:true,roles:['india','study']}];
   assert.deepEqual(rankMatches(pool,'owner',ownerRoles).map(p=>p.id),['a','b']); // online first, best match first
   assert.deepEqual(rankMatches(pool.map(p=>({...p,online:false})),'owner',ownerRoles).map(p=>p.id),['a','c','b']); // all offline fallback
+  // partner loop wiring: post gives role, No/found/buddy-pair removes it,
+  // auto-close keeps it (closeThread alone never touches the role)
+  const fsrc=readFileSync(new URL('../src/modules/forum.js',import.meta.url),'utf8');
+  assert.match(fsrc,/addLooking\(owner, ctx, 'Posted in #partner'\)/);
+  assert.match(fsrc,/partnerDone\(thread\.guild, ctx, st\.owner/);
+  assert.match(fsrc,/Auto-close keeps the looking-for-partner role/);
+  assert.doesNotMatch(fsrc.slice(fsrc.indexOf('async function closeThread'),fsrc.indexOf('async function sweep')),/removeLooking|partnerDone/);
+  const ssrc=readFileSync(new URL('../src/modules/social.js',import.meta.url),'utf8');
+  assert.match(ssrc,/partnerDone\(interaction\.guild, ctx, interaction\.user\.id, 'Buddy paired\.'\)/);
+  assert.match(ssrc,/partnerDone\(interaction\.guild, ctx, target\.id, 'Buddy paired\.'\)/);
 });
 
 import {WELCOME_DELETE_MS,cleanWelcomeText} from '../src/lib/welcomeText.js';
@@ -389,7 +402,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   const guide=guideText(mention,'---');
   for(const f of ['features & commands','what posting earns you','roles & perks','Buddy','Daily','Streak','Levels','Music','Report','Translate'])
     assert.match(guide,new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
-  for(const c of ['/buddy set','/daily','/streak show','/rank','/leaderboard','/play','/report','/supporter','/help','/translate'])
+  for(const c of ['/buddy set','/partner found','/daily','/streak show','/rank','/leaderboard','/play','/report','/supporter','/help','/translate'])
     assert.ok(guide.includes(c),c);
   for(const r of ['@help helper','@resources helper','@partner helper','@supporter','@lvl 5','@lvl 10','@member','@looking for partner','5 successful bumps','10 helpful replies'])
     assert.ok(guide.includes(r),r);
