@@ -8,71 +8,32 @@ import {
 } from '@discordjs/voice';
 import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, ytdlpTarget, tracksFromInfo, searchVariants, autocompleteChoices } from '../lib/musicQuery.js';
-import { YT_CLIENTS, YT_FORMATS, SELF_TEST_URL, attemptPlan, nextAttemptIndex, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText, verboseTailChunks, potObtainedFrom, redactVerbose } from '../lib/ytdlp.js';
-import { startPotProvider, potReadyPromise, potUrl, potEnv, pluginDir, canImpersonate, jsRuntime } from '../lib/potProvider.js';
+import { musicFailText } from '../lib/ytdlp.js';
 import { ytdlpCommand, pipEnv } from '../lib/ytdlpBin.js';
 import { progressBar } from '../lib/ui.js';
 
-// Real music, kept light for HostMyBot free (256MB RAM / 50% CPU):
-//   extractor = yt-dlp binary (youtube-dl-exec downloads it on npm install;
-//               YTDLP_PATH env or a system yt-dlp also work)
-//   voice     = @discordjs/voice + opusscript (wasm, no native build)
-//   transcode = ffmpeg-static, found automatically by prism-media
-// No discord-player / play-dl: heavier, and play-dl's YouTube stream is
-// currently broken. One queue per guild; bot joins the user's voice channel,
-// or the lounge channel when the user is not in voice.
-// The focus channel stays silent (no music).
-
-// Song-name search + autocomplete use SoundCloud's full public catalog
-// (scsearch) because YouTube bot-checks datacenter IPs; yt: prefix and
-// YouTube links still try YouTube (PO-token ladder below) and fall back
-// to a SoundCloud match when the stream is blocked. No cookies. Bot-check on
-// datacenter IPs (GitHub Actions) is fought with: bundled bgutil PO-token
-// provider on localhost + plugin, client ladder web -> mweb -> android_vr
-// -> tv_downgraded -> web_embedded rotated on bot-check/403, node JS
-// runtime, chrome impersonation on the standalone binary. If every client
-// fails the user gets a clean error embed. A hard-flagged IP may still
-// block YouTube; nothing here can promise otherwise.
-let impersonateOff = false;
-function ytArgs(client, extra = {}) {
-  return buildYtArgs(client, {
-    potUrl: potUrl(), pluginDir: pluginDir(), jsRuntime: jsRuntime(),
-    impersonate: canImpersonate() && !impersonateOff, ...extra,
-  });
-}
+// Music is SoundCloud only (YouTube removed): song-name search +
+// autocomplete use SoundCloud's full public catalog (scsearch), and
+// SoundCloud links/sets play directly. yt-dlp is only the extractor
+// engine. One queue per guild; focus stays silent.
 // Verified resolver: standalone (smoke-checked) > pip module >
 // bundled zipapp. A corrupt standalone is quarantined, never retried.
 const ytdlpSpawn = (config, args) => {
   const c = ytdlpCommand(config);
   return spawn(c.cmd, [...c.prefix, ...args],
-    { env: c.kind === 'pip' ? pipEnv(potEnv()) : potEnv() });
+    { env: c.kind === 'pip' ? pipEnv() : process.env });
 };
 // Resolve a query/URL to tracks via yt-dlp JSON (search or playlist, capped).
 async function resolveTracks(config, parsed, requestedBy) {
-  if (parsed.source === 'soundcloud') return resolveSoundCloud(config, parsed, requestedBy);
-  let lastErr;
-  for (const client of YT_CLIENTS) {
-    try { return await resolveOnce(config, parsed, requestedBy, client); }
-    catch (e) {
-      lastErr = e;
-      if (isImpersonateError(e.message) && !impersonateOff) {
-        impersonateOff = true; // zipapp/no curl_cffi: retry ladder without it
-        return resolveTracks(config, parsed, requestedBy);
-      }
-      // Retry every client on ANY failure (bot-check, 403, format,
-      // network) — a different client often succeeds.
-      console.error(`music resolve ${client} failed:`, e.message);
-    }
-  }
-  throw lastErr;
+  return resolveSoundCloud(config, parsed, requestedBy);
 }
-function resolveOnce(config, parsed, requestedBy, client) {
+function resolveOnce(config, parsed, requestedBy) {
   return new Promise((resolve, reject) => {
     const args = ['--dump-single-json', '--flat-playlist', '--playlist-end', '50', '--retries', '3',
-      '--no-warnings', '--quiet', ...(client ? ytArgs(client) : []), ytdlpTarget(parsed)];
+      '--no-warnings', '--quiet', ytdlpTarget(parsed)];
     const proc = ytdlpSpawn(config, args);
     let out = '', err = '';
-    const timer = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('search timeout')); }, client ? 45_000 : 20_000); // tv_samsung JS solving is slow
+    const timer = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('search timeout')); }, 20_000);
     proc.stdout.on('data', d => { out += d; });
     proc.stderr.on('data', d => { err += d; });
     proc.on('error', e => { clearTimeout(timer); reject(e); });
@@ -89,11 +50,11 @@ function resolveOnce(config, parsed, requestedBy, client) {
 // exact query, then a cleaned variant, merging hits so the catalog
 // feels broad (not a tiny list) even for messy song names.
 async function resolveSoundCloud(config, parsed, requestedBy) {
-  if (parsed.kind === 'url') return resolveOnce(config, parsed, requestedBy, null);
+  if (parsed.kind === 'url') return resolveOnce(config, parsed, requestedBy);
   const seen = new Set(); const out = [];
   for (const q of searchVariants(parsed.target)) {
     const tracks = await resolveOnce(config,
-      { kind: 'search', source: 'soundcloud', target: q }, requestedBy, null)
+      { kind: 'search', source: 'soundcloud', target: q }, requestedBy)
       .catch(() => []);
     for (const t of tracks) if (!seen.has(t.url)) { seen.add(t.url); out.push(t); }
     if (out.length >= 10) break;
@@ -109,7 +70,7 @@ async function autocompleteSearch(config, query) {
   const hit = acCache.get(key);
   if (hit && Date.now() - hit.at < 60_000) return hit.choices;
   const tracks = await resolveOnce(config,
-    { kind: 'search', source: 'soundcloud', target: query }, null, null);
+    { kind: 'search', source: 'soundcloud', target: query }, null);
   const choices = autocompleteChoices(tracks);
   acCache.set(key, { at: Date.now(), choices });
   if (acCache.size > 100) acCache.delete(acCache.keys().next().value);
@@ -129,7 +90,7 @@ function trackEmbed(ctx, s, title = 'Now playing') {
       { name: '📋 Queue', value: s.queue.tracks.length ? `${s.queue.tracks.length} song(s) next` : 'empty', inline: true },
       { name: 'Requested by', value: t.requestedBy ? `<@${t.requestedBy}>` : 'Desire', inline: true },
       { name: '🔁 Loop', value: s.queue.loop, inline: true },
-      { name: '🎙️ Source', value: t.source || 'youtube', inline: true },
+      { name: '🎙️ Source', value: 'SoundCloud', inline: true },
     ] });
 }
 const sessions = new Map(); // guildId -> session
@@ -171,56 +132,25 @@ function playCurrent(guildId, ctx) {
     return;
   }
   clearTimeout(s.idleTimer); killProc(s);
-  if (s.attemptTrack !== track) { s.attemptTrack = track; s.attemptIdx = 0; }
-  const plan = attemptPlan();
-  const attempt = plan[Math.min(s.attemptIdx || 0, plan.length - 1)];
-  const isSC = track.source === 'soundcloud';
-  const proc = ytdlpSpawn(ctx.config, isSC
-    ? ['-f', 'bestaudio/best', '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3', track.url]
-    : ['-f', attempt.format, '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3',
-       ...ytArgs(attempt.client), track.url]);
+  const proc = ytdlpSpawn(ctx.config,
+    ['-f', 'bestaudio/best', '-o', '-', '--no-playlist', '--no-warnings', '--quiet', '--retries', '3', track.url]);
   s.proc = proc;
   let err = '';
   s.streamError = null; s.streamBytes = 0;
   proc.stderr.on('data', d => { err = (err + d).slice(-500); });
   proc.stdout.on('data', d => { s.streamBytes += d.length; });
   proc.on('error', e => { s.streamError = e.message; console.error('yt-dlp spawn failed:', e.message); });
-  proc.on('close', async code => {
+  proc.on('close', code => {
     if (code !== 0 && s.streamBytes === 0) {
       const why = err.trim().split('\n').pop() || `yt-dlp exit ${code}`;
-      // Rotate through the whole client ladder on bot-check/403.
-      if (isImpersonateError(why) && !impersonateOff) {
-        impersonateOff = true;
-        return playCurrent(guildId, ctx);
-      }
-      const nextIdx = nextAttemptIndex(attemptPlan(), s.attemptIdx || 0, why);
-      if (nextIdx < attemptPlan().length) {
-        s.attemptIdx = nextIdx;
-        const next = attemptPlan()[s.attemptIdx];
-        console.error(`music stream failed (${why}), trying ${next.client} / ${next.format}`);
-        return playCurrent(guildId, ctx);
-      }
-      // YouTube blocked this host: swap in a SoundCloud match by title
-      // instead of failing the song outright.
-      if (!isSC && !track.scFallbackTried) {
-        track.scFallbackTried = true;
-        try {
-          const alt = await resolveSoundCloud(ctx.config,
-            { kind: 'search', source: 'soundcloud', target: track.title }, track.requestedBy);
-          if (alt.length && s.queue.current === track) {
-            Object.assign(track, alt[0], { announced: false });
-            s.attemptIdx = 0; s.attemptTrack = null;
-            ctx.log?.(s.guild, '🎧 music SoundCloud fallback',
-              `» YouTube blocked, playing SoundCloud match: ${track.title}`, 'bot').catch?.(() => {});
-            return playCurrent(guildId, ctx);
-          }
-        } catch {}
-      }
       s.streamError = why;
       console.error('music stream failed:', why);
-      ctx.log?.(s.guild, '🎧 music stream failed', `» ${track.title}\n» ${why}`, 'bot').catch?.(() => {});
+      ctx.log?.(s.guild, '🎧 music stream failed', `» ${track.title}
+» ${why}`, 'bot').catch?.(() => {});
       s.textChannel?.send({ embeds: [ctx.embed('could not play',
-        `**${track.title}**\n\n${musicFailText(isBotCheck(why))}`)] }).catch(() => {});
+        `**${track.title}**
+
+${musicFailText()}`)] }).catch(() => {});
     }
   });
   proc.stdout.on('error', () => {});
@@ -286,71 +216,17 @@ async function ensureConnection(interaction, ctx) {
   return { connection, channel: target };
 }
 
-// Startup self-test: resolve a known YouTube video through the client
-// ladder and report to #bot-logs, so a broken host/IP is visible at boot
-// instead of on the first /play.
-function verboseProbe(ctx) {
-  return new Promise(resolve => {
-    // mweb first, player_skip + fetch_pot=always + pot_trace: forces
-    // the tokenized innertube request and traces token fetching, so
-    // #bot-logs shows obtained YES/NO with the reason.
-    const proc = ytdlpSpawn(ctx.config, ['-v', '--skip-download', '--no-playlist', '-f', YT_FORMATS[0], ...ytArgs('mweb', { potTrace: true }), SELF_TEST_URL]);
-    let err=''; const t=setTimeout(()=>{proc.kill('SIGKILL');resolve(err);},45_000);
-    // Keep the full verbose output (64k cap): the old 8k tail cut the
-    // pot_trace lines, so bot-logs showed NO with no reason.
-    proc.stderr.on('data',d=>{err=(err+d).slice(-65536);});
-    proc.stdout.on('data',d=>{err=(err+d).slice(-65536);});
-    proc.on('error',()=>{clearTimeout(t);resolve(err);});
-    proc.on('close',()=>{clearTimeout(t);resolve(err);});
-  });
-}
-function streamCheck(ctx, client) {
-  return new Promise((resolve, reject) => {
-    const proc = ytdlpSpawn(ctx.config,
-      ['--get-url', '-f', YT_FORMATS[0], '--no-playlist', '--no-warnings', '--quiet',
-       ...ytArgs(client), SELF_TEST_URL]);
-    let out = '', err = '';
-    const t = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('stream check timeout')); }, 60_000);
-    proc.stdout.on('data', d => { out += d; });
-    proc.stderr.on('data', d => { err += d; });
-    proc.on('error', e => { clearTimeout(t); reject(e); });
-    proc.on('close', code => {
-      clearTimeout(t);
-      if (code === 0 && /^https?:\/\//m.test(out)) return resolve(true);
-      reject(new Error(err.trim().split('\n').pop() || `yt-dlp exit ${code}`));
-    });
-  });
-}
+// Startup self-test: SoundCloud catalog search must return tracks.
 async function selfTest(ctx, log) {
-  const verbose = await verboseProbe(ctx);
-  const potObtained = potObtainedFrom(verbose);
-  log('music PO-token check', `» PO token obtained: ${potObtained ? 'YES' : 'NO'} · provider: ${potUrl() || 'NOT READY'} (http only)\n» full verbose tail in next message(s), tokens redacted`);
-  // Full verbose stderr tail (redacted, chunked for embed limits) so
-  // the exact pot trace / plugin error is visible in #bot-logs.
-  const chunks = verboseTailChunks(verbose);
-  if (!chunks.length) log('music verbose tail', '» (empty — yt-dlp produced no output)');
-  chunks.forEach((c, i) => log(`music verbose tail ${i + 1}/${chunks.length}`,
-    '» ' + c.split('\n').join('\n» ')));
-  // Real stream check, not --flat-playlist metadata: extraction must
-  // hand back a playable audio URL (that is where bot-check / missing
-  // JS runtime / missing PO token actually bite).
-  const failures = [];
-  for (const client of YT_CLIENTS) {
-    try {
-      await streamCheck(ctx, client);
-      log('music self-test passed',
-        `» YouTube stream OK via client ${client} · js runtime ${jsRuntime()} · formats ${YT_FORMATS.join(' → ')}`);
-      return true;
-    } catch (e) {
-      console.error(`music self-test ${client}:`, e.message);
-      failures.push(`» ${client}: ${redactVerbose(e.message).slice(0, 160)}`);
-    }
+  try {
+    const tracks = await resolveSoundCloud(ctx.config,
+      { kind: 'search', source: 'soundcloud', target: 'lofi' }, null);
+    log('music self-test passed', `» SoundCloud search OK · ${tracks.length} track(s) found`);
+    return true;
+  } catch (e) {
+    log('music self-test failed', `» SoundCloud search failed: ${e.message}`);
+    return false;
   }
-  // Per-client reasons in #bot-logs: bot-check on all = flagged IP;
-  // format/SABR errors = client/format problem. Very different fixes.
-  log('music self-test failed',
-    `» YouTube stream failed on every client. Music may not work on this host/IP.\n${failures.join('\n')}`);
-  return false;
 }
 // 24/7 mode: sit in lounge even when empty. One bot = one voice channel
 // per server (Discord limit), so music cannot play in several channels
@@ -369,31 +245,26 @@ async function joinLounge247(ctx, log) {
 }
 export default {
   name: 'music',
-  // Startup: PO-token provider + yt-dlp nightly update check (non-fatal,
-  // failures go to #bot-logs once the client is ready).
+  // Startup: extractor check + SoundCloud self-test (non-fatal).
   register(ctx) {
     const log = (title, desc) => {
       console.error(title, desc);
       const guild = ctx.client.guilds?.cache.get(ctx.config.guildId) || ctx.client.guilds?.cache.first();
       if (guild) ctx.log(guild, title, desc, 'bot').catch(() => {});
     };
-    const boot = () => { ytdlpCommand(ctx.config, log); startPotProvider(log);
+    const boot = () => { ytdlpCommand(ctx.config, log);
       if (ctx.config.music247) setTimeout(() => joinLounge247(ctx, log).catch(() => {}), 5_000);
-      // Self-test only after the /get_pot token probe settles (ready =
-      // token actually minted), capped so a hung provider cannot
-      // delay the report forever.
-      Promise.race([potReadyPromise(), new Promise(r => setTimeout(r, 75_000))])
-        .then(() => selfTest(ctx, log).catch(() => {})); };
+      selfTest(ctx, log).catch(() => {}); };
     if (ctx.client.isReady?.()) boot();
     else ctx.client.once('ready', boot);
   },
   commands: ['play', 'skip', 'stop', 'queue', 'pause', 'resume', 'volume', '247', 'nowplaying', 'loop', 'shuffle'],
   // /play typing suggestions: SoundCloud catalog search, pick to play
-  // exactly that track. Links / yt: queries get no suggestions.
+  // exactly that track. Links get no suggestions.
   async onAutocomplete(interaction, ctx) {
     const focused = interaction.options.getFocused(true);
     const q = (focused.value || '').trim();
-    if (focused.name !== 'query' || q.length < 2 || /^https?:\/\//i.test(q) || /^yt:/i.test(q))
+    if (focused.name !== 'query' || q.length < 2 || /^https?:\/\//i.test(q) || /^(yt|youtube):/i.test(q))
       return interaction.respond([]);
     const choices = await autocompleteSearch(ctx.config, q.replace(/^sc:\s*/i, ''))
       .catch(() => []);
@@ -461,9 +332,9 @@ export default {
     }
     if (sub === 'play') {
       const parsed = parseQuery(interaction.options.getString('query', true));
-      if (parsed.kind === 'empty') return reply('Give me a song name, a SoundCloud link, or a YouTube link.');
+      if (parsed.kind === 'empty') return reply('Give me a song name or a SoundCloud link.');
       if (parsed.kind === 'unsupported')
-        return reply('That link is not supported. Share a song name, a SoundCloud link, or a YouTube link.');
+        return reply('Music is SoundCloud only now. Share a song name or a SoundCloud link.');
       await interaction.deferReply();
       let tracks;
       try { tracks = await resolveTracks(ctx.config, parsed, interaction.user.id); }
@@ -472,7 +343,7 @@ export default {
         ctx.log?.(interaction.guild, '🎧 music search failed',
           `» ${parsed.target}\n» ${e.message}`, 'bot').catch?.(() => {});
         return interaction.editReply({ embeds: [ctx.embed('could not play',
-          musicFailText(isBotCheck(e.message)))] });
+          musicFailText())] });
       }
       // Search: play the first hit. URL/playlist: queue everything found.
       if (parsed.kind === 'search') tracks = tracks.slice(0, 1);
@@ -498,7 +369,7 @@ export default {
           const why = s.streamError || 'audio did not start (stream timeout)';
           ctx.log?.(interaction.guild, '🎧 music failed', `» ${tracks[0].title}\n» ${why}`, 'bot').catch?.(() => {});
           return interaction.editReply({ embeds: [ctx.embed('could not play',
-            musicFailText(isBotCheck(why)))] });
+            musicFailText())] });
         }
       }
       if (!wasPlaying) { if (s.queue.current) s.queue.current.announced = true; return interaction.editReply({ embeds: [trackEmbed(ctx, s)] }); }
