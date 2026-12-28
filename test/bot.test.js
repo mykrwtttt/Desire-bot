@@ -414,9 +414,16 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     assert.match(map,new RegExp(`<#${ch}>`));
   assert.doesNotMatch(map,/bot-logs|mod-logs|storage|#learn|#pic/); // no staff, no old names
   const guide=guideText(mention,'---');
-  for(const f of ['Start here','Daily goals','Silent focus','Progress','Help','Resources','Partner','Levels and commands'])
-    assert.match(guide,new RegExp(f));
-  assert.match(guide,/<#cmds>/); assert.match(guide,/\/help/);
+  for(const f of ['features & commands','what posting earns you','roles & perks','Buddy','Daily','Streak','Levels','Music','Report'])
+    assert.match(guide,new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+  for(const c of ['/buddy set','/daily','/streak show','/rank','/leaderboard','/play','/report','/supporter','/help'])
+    assert.ok(guide.includes(c),c);
+  for(const r of ['@help helper','@resources helper','@partner helper','@supporter','@lvl 5','@lvl 10','@member','@looking for partner','5 successful bumps','10 helpful replies'])
+    assert.ok(guide.includes(r),r);
+  for(const ch of ['progress','help','resources','partner','bump','chat','intro','daily','cmds','lounge','lvl'])
+    assert.match(guide,new RegExp(`<#${ch}>`));
+  assert.ok(guide.length<4096,'guide fits one embed');
+  assert.doesNotMatch(guide,/Start here|Silent focus/); // map explains channels, guide explains features
   const src=readFileSync(new URL('../src/modules/rules.js',import.meta.url),'utf8');
   assert.match(src,/setCustomId\(RULES_BUTTONS\.map\)/);
   assert.match(src,/setCustomId\(RULES_BUTTONS\.guide\)/);
