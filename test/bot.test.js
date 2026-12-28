@@ -289,3 +289,31 @@ test('anticheat: meaningful, hash, caps, automod bypass, command validation',()=
   assert.deepEqual(validateCommands(COMMANDS),[]);
   assert.ok(validateCommands([{name:'x',description:'a'},{name:'x',description:'b'}]).length);
 });
+
+import {probePot,potProbeBody,potTokenFrom,stderrTail,PROBE_CONTENT_BINDING} from '../src/lib/potProvider.js';
+test('PO probe: ready only when /get_pot returns a token', async () => {
+  assert.deepEqual(potProbeBody(), {content_binding: PROBE_CONTENT_BINDING});
+  assert.equal(potTokenFrom({po_token:'x'.repeat(30)}).length, 30);
+  assert.equal(potTokenFrom({po_token:'short'}), null);
+  assert.equal(potTokenFrom({}), null);
+  assert.equal(potTokenFrom(null), null);
+  const calls=[];
+  const okFetch = async (url, opts) => { calls.push([url, JSON.parse(opts.body)]);
+    return { ok:true, status:200, json: async () => ({po_token:'t'.repeat(40)}) }; };
+  const ok = await probePot('http://127.0.0.1:4416', okFetch, 3);
+  assert.equal(ok.ok, true); assert.equal(ok.attempts, 1);
+  assert.deepEqual(calls, [['http://127.0.0.1:4416/get_pot', {content_binding: PROBE_CONTENT_BINDING}]]);
+  // ping-style success without a token is NOT ready; retries then fails
+  let n=0;
+  const noToken = async () => { n++; return { ok:true, status:200, json: async () => ({}) }; };
+  const bad = await probePot('http://127.0.0.1:4416', noToken, 2);
+  assert.equal(bad.ok, false); assert.equal(n, 2); assert.match(bad.error, /no po_token/);
+  const errFetch = async () => ({ ok:false, status:503, json: async () => ({error:'mint failed'}) });
+  const err = await probePot('http://127.0.0.1:4416', errFetch, 1);
+  assert.equal(err.ok, false); assert.match(err.error, /503.*mint failed/);
+});
+test('stderr tail keeps last lines', () => {
+  assert.equal(stderrTail('a\nb\nc\nd', 2), 'c\nd');
+  assert.equal(stderrTail('', 5), '');
+  assert.equal(stderrTail('only\n\n', 5), 'only');
+});
