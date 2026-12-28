@@ -1,5 +1,6 @@
 import { Events, ChannelType, PermissionFlagsBits as P, SystemChannelFlagsBitField } from 'discord.js';
 import { STRUCTURE, ROLES, styledCategory, normalizeName } from '../lib/structure.js';
+import { syncMemberRole } from '../lib/autorole.js';
 
 // Setup-on-boot: the Desire bot ALONE sets the whole server up.
 // Finds channels/roles by name, creates missing categories (《 name 》),
@@ -25,17 +26,49 @@ async function setupGuild(guild, ctx) {
   const everyone = guild.roles.everyone;
   const byName = (name) => guild.channels.cache.find(c => normalizeName(c.name) === name);
 
-  // 1. Roles (create missing, no special permissions, never reorder/delete)
+  // 1. Roles (create missing, never reorder/delete). Level reward roles
+  // carry real perks like before; mod carries moderation perms (manual
+  // staff role, never auto-granted by XP). Existing roles only ever
+  // gain missing perms — nothing is stripped.
+  const ROLE_PERMS = {
+    'lvl 5': [P.UseExternalEmojis, P.UseExternalStickers, P.AttachFiles,
+      P.EmbedLinks, P.CreatePublicThreads, P.SendMessagesInThreads,
+      P.AddReactions, P.Stream, P.UseSoundboard, P.UseExternalSounds],
+    'lvl 10': [P.UseExternalEmojis, P.UseExternalStickers, P.AttachFiles,
+      P.EmbedLinks, P.CreatePublicThreads, P.CreatePrivateThreads,
+      P.SendMessagesInThreads, P.AddReactions, P.Stream, P.UseSoundboard,
+      P.UseExternalSounds, P.ChangeNickname, P.PrioritySpeaker],
+    mod: [P.ManageMessages, P.ModerateMembers, P.KickMembers,
+      P.ManageThreads, P.MuteMembers, P.MoveMembers, P.ViewAuditLog],
+  };
   const roles = {};
   for (const name of ROLES) {
     roles[name] = guild.roles.cache.find(r => r.name.toLowerCase() === name);
     if (!roles[name]) await step(`role ${name}`, async () => {
       roles[name] = await guild.roles.create({
-        name, permissions: [], mentionable: name === 'bump', reason: 'Desire bot setup-on-boot',
+        name, permissions: ROLE_PERMS[name] || [],
+        mentionable: name === 'bump', reason: 'Desire bot setup-on-boot',
       });
       done.push(`role @${name} created`);
     });
+    if (roles[name] && ROLE_PERMS[name]) await step(`role perms ${name}`, async () => {
+      const missing = ROLE_PERMS[name].filter(p => !roles[name].permissions.has(p));
+      if (missing.length) {
+        await roles[name].setPermissions(
+          roles[name].permissions.add(missing), 'Desire bot: level/mod role perks');
+        done.push(`role @${name} perms set`);
+      }
+    });
   }
+
+  // 1b. Auto member role: existing humans missing @member get it now
+  // (joined before the bot, or while it was offline). Bots excluded.
+  await step('auto member sync', async () => {
+    const members = await guild.members.fetch();
+    const res = await syncMemberRole(members.values(), ctx.roleOf);
+    if (res.granted) done.push(`@member granted to ${res.granted} existing member${res.granted === 1 ? '' : 's'}`);
+    for (const e of res.errors.slice(0, 5)) errors.push(`auto member ${e}`);
+  });
 
   // 2. Categories + channels in order
   const ordered = [];
