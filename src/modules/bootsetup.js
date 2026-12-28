@@ -21,8 +21,9 @@ const permObj = (perms) => Object.fromEntries(
 async function setupGuild(guild, ctx) {
   const done = [], errors = [];
   const step = async (label, fn) => { try { await fn(); } catch (e) { errors.push(`${label}: ${e.message}`); } };
-  await guild.channels.fetch().catch(() => {});
-  await guild.roles.fetch().catch(() => {});
+  // Gateway cache is normally populated; only fetch when it is empty.
+  if (!guild.channels.cache.size) await guild.channels.fetch().catch(() => {});
+  if (!guild.roles.cache.size) await guild.roles.fetch().catch(() => {});
   const everyone = guild.roles.everyone;
   const byName = (name) => guild.channels.cache.find(c => normalizeName(c.name) === name);
 
@@ -100,22 +101,30 @@ async function setupGuild(guild, ctx) {
         await step(`topic #${spec.name}`, async () => { await ch.setTopic(spec.topic); done.push(`#${spec.name} topic set`); });
       if (spec.slowmode != null && 'rateLimitPerUser' in ch && ch.rateLimitPerUser !== spec.slowmode)
         await step(`slowmode #${spec.name}`, async () => { await ch.setRateLimitPerUser(spec.slowmode); done.push(`#${spec.name} slowmode ${spec.slowmode}s`); });
-      // @everyone permissions (merge edit, harmless reactions/emoji stay)
-      await step(`perms #${spec.name}`, () =>
-        ch.permissionOverwrites.edit(everyone, permObj(spec.perms), { reason: 'Desire bot setup-on-boot' }));
+      // Permission overwrites: diff first — an unchanged server must cost
+      // zero API edits on boot (was ~60 serial edits every restart).
+      const ensureOverwrite = async (target, desired) => {
+        if (!target) return;
+        const cur = ch.permissionOverwrites.cache.get(target.id);
+        const matches = cur && Object.entries(desired).every(([flag, want]) =>
+          want ? cur.allow.has(BigInt(flag)) && !cur.deny.has(BigInt(flag))
+               : cur.deny.has(BigInt(flag)) && !cur.allow.has(BigInt(flag)));
+        if (!matches)
+          await ch.permissionOverwrites.edit(target, desired, { reason: 'Desire bot setup-on-boot' });
+      };
+      await step(`perms #${spec.name}`, () => ensureOverwrite(everyone, permObj(spec.perms)));
       // Bot itself can always work here (sticky/automod/daily)
-      await step(`bot perms #${spec.name}`, () =>
-        ch.permissionOverwrites.edit(guild.members.me, {
-          [P.ViewChannel]: true, [P.SendMessages]: true, [P.EmbedLinks]: true,
-          [P.AttachFiles]: true, [P.ReadMessageHistory]: true, [P.ManageMessages]: true,
-          [P.UseApplicationCommands]: true, [P.CreatePublicThreads]: true,
-          [P.SendMessagesInThreads]: true, [P.Connect]: true, [P.Speak]: true,
-        }, { reason: 'Desire bot setup-on-boot' }));
+      await step(`bot perms #${spec.name}`, () => ensureOverwrite(guild.members.me, {
+        [P.ViewChannel]: true, [P.SendMessages]: true, [P.EmbedLinks]: true,
+        [P.AttachFiles]: true, [P.ReadMessageHistory]: true, [P.ManageMessages]: true,
+        [P.UseApplicationCommands]: true, [P.CreatePublicThreads]: true,
+        [P.SendMessagesInThreads]: true, [P.Connect]: true, [P.Speak]: true,
+      }));
       if (spec.staffOnly) for (const rn of ['mod', 'admin']) {
         if (roles[rn]) await step(`staff perms #${spec.name}`, () =>
-          ch.permissionOverwrites.edit(roles[rn], {
+          ensureOverwrite(roles[rn], {
             [P.ViewChannel]: true, [P.SendMessages]: true, [P.ReadMessageHistory]: true,
-          }, { reason: 'Desire bot setup-on-boot' }));
+          }));
       }
       // Forum tags (merge, never remove existing)
       if (spec.tags && ch.type === ChannelType.GuildForum) {
@@ -144,8 +153,11 @@ async function setupGuild(guild, ctx) {
   });
 
   // 3. Order managed categories/channels as in STRUCTURE
-  await step('channel order', () =>
-    guild.channels.setPositions(ordered.map((channel, position) => ({ channel, position }))));
+  await step('channel order', async () => {
+    const current = [...ordered].sort((a, b) => a.position - b.position);
+    if (current.some((c, i) => c.id !== ordered[i].id))
+      await guild.channels.setPositions(ordered.map((channel, position) => ({ channel, position })));
+  });
 
   console.log(`setup-on-boot ${guild.name}: ${done.length} changes`, done, errors);
   const logs = byName('bot-logs') || byName('logs');
@@ -160,10 +172,9 @@ export default {
   register(ctx) {
     const run = (guild) => setupGuild(guild, ctx).catch(e => console.error('setup-on-boot:', e.message));
     ctx.client.once(Events.ClientReady, async (c) => {
-      const guilds = c.guilds.cache.get(ctx.config.guildId)
-        ? [c.guilds.cache.get(ctx.config.guildId)] : [...c.guilds.cache.values()];
-      for (const g of guilds) await run(g);
+      const g = c.guilds.cache.get(ctx.config.guildId);
+      if (g) await run(g);
     });
-    ctx.client.on(Events.GuildCreate, run);
+    ctx.client.on(Events.GuildCreate, (g) => { if (g.id === ctx.config.guildId) run(g); });
   },
 };

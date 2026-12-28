@@ -1,13 +1,25 @@
 import { PermissionFlagsBits } from 'discord.js';
-import {
-  joinVoiceChannel, createAudioPlayer, createAudioResource, StreamType,
-  AudioPlayerStatus, VoiceConnectionStatus, NoSubscriberBehavior, entersState,
-  getVoiceConnection,
-} from '@discordjs/voice';
 import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, autocompleteChoices, MUSIC_PAUSED, MUSIC_PAUSED_TEXT } from '../lib/musicQuery.js';
-import { resolveYouTube, searchYouTube, openYouTubeStream, musicFailText } from '../lib/youtube.js';
 import { progressBar } from '../lib/ui.js';
+
+// Heavy music stack (@discordjs/voice + youtubei.js) is lazy-loaded only
+// when music is unpaused — while paused it costs zero boot time/RSS on
+// the 512 MB host. Deps stay installed so unpausing is a flag flip.
+let joinVoiceChannel, createAudioPlayer, createAudioResource, StreamType,
+  AudioPlayerStatus, VoiceConnectionStatus, NoSubscriberBehavior, entersState,
+  getVoiceConnection, resolveYouTube, searchYouTube, openYouTubeStream, musicFailText;
+let stackPromise = null;
+function loadMusicStack() {
+  stackPromise ??= Promise.all([import('@discordjs/voice'), import('../lib/youtube.js')])
+    .then(([v, y]) => {
+      ({ joinVoiceChannel, createAudioPlayer, createAudioResource, StreamType,
+        AudioPlayerStatus, VoiceConnectionStatus, NoSubscriberBehavior, entersState,
+        getVoiceConnection } = v);
+      ({ resolveYouTube, searchYouTube, openYouTubeStream, musicFailText } = y);
+    });
+  return stackPromise;
+}
 
 // Music is YouTube only, via youtubei.js InnerTube (the open-source
 // discord-player-youtubei method, ANDROID_VR-first client ladder like
@@ -182,7 +194,7 @@ async function selfTest(ctx, log) {
 // per server (Discord limit), so music cannot play in several channels
 // at once without extra bot accounts; queue stays per guild.
 async function joinLounge247(ctx, log) {
-  const guild = ctx.client.guilds?.cache.get(ctx.config.guildId) || ctx.client.guilds?.cache.first();
+  const guild = ctx.client.guilds?.cache.get(ctx.config.guildId);
   const lounge = guild && ctx.channelOf(guild, 'lounge');
   if (!guild || !lounge?.isVoiceBased()) return false;
   const s = getSession(guild.id, ctx);
@@ -201,10 +213,10 @@ export default {
     if (MUSIC_PAUSED) return;
     const log = (title, desc) => {
       console.error(title, desc);
-      const guild = ctx.client.guilds?.cache.get(ctx.config.guildId) || ctx.client.guilds?.cache.first();
+      const guild = ctx.client.guilds?.cache.get(ctx.config.guildId);
       if (guild) ctx.log(guild, title, desc, 'bot').catch(() => {});
     };
-    const boot = () => {
+    const boot = async () => { await loadMusicStack();
       if (ctx.config.music247) setTimeout(() => joinLounge247(ctx, log).catch(() => {}), 5_000);
       selfTest(ctx, log).catch(() => {}); };
     if (ctx.client.isReady?.()) boot();
@@ -215,6 +227,7 @@ export default {
   // exactly that track. Links get no suggestions.
   async onAutocomplete(interaction, ctx) {
     if (MUSIC_PAUSED) return interaction.respond([]).catch(() => {});
+    await loadMusicStack();
     const focused = interaction.options.getFocused(true);
     const q = (focused.value || '').trim();
     if (focused.name !== 'query' || q.length < 2 || /^https?:\/\//i.test(q))
@@ -240,6 +253,7 @@ export default {
     const [raw, ...rest] = msg.content.slice(1).trim().split(/\s+/);
     const cmd = (raw || '').toLowerCase();
     if (!['play', 'skip', 'stop', 'queue', 'pause', 'resume', 'volume'].includes(cmd)) return true;
+    if (MUSIC_PAUSED && ctx.channelId && msg.channel.id !== ctx.channelId(msg.guild, 'cmds')) return true;
     const query = rest.join(' ');
     let deferred = null;
     const shim = {
@@ -269,6 +283,7 @@ export default {
     if (MUSIC_PAUSED)
       return interaction.reply({ ephemeral: true,
         embeds: [ctx.embed('music', MUSIC_PAUSED_TEXT)] });
+    await loadMusicStack();
     const sub = interaction.commandName;
     const guildId = interaction.guild.id;
     const s = getSession(guildId, ctx);

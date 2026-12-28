@@ -15,7 +15,7 @@ export default {
   // Stateless boot: rediscover open ticket channels from the server.
   register(ctx) {
     ctx.client.once(Events.ClientReady, async (c) => {
-      const guild = c.guilds.cache.get(ctx.config.guildId) || c.guilds.cache.first();
+      const guild = c.guilds.cache.get(ctx.config.guildId);
       if (!guild) return;
       await guild.channels.fetch().catch(() => {});
       const db = ctx.getDb(); let found = 0;
@@ -44,23 +44,23 @@ export default {
     const guild = interaction.guild, db = getDb();
     await interaction.deferReply({ ephemeral: true });
     const trec = ctx.user(interaction.user.id);
-    if (trec.lastTicketAt && Date.now()-trec.lastTicketAt < 600_000)
-      return interaction.editReply({ embeds: [embed('ticket', 'Please wait a few minutes before opening another ticket.')] });
-    if (!dailyCap(trec, 'ticketDay', istDateString(), 3))
-      return interaction.editReply({ embeds: [embed('ticket', 'Ticket limit reached for today. Staff will help with your existing tickets.')] });
-    trec.lastTicketAt = Date.now(); save();
     const existing = Object.entries(db.tickets).find(([, t]) => t.userId === interaction.user.id && t.open);
     if (existing) {
       const alive = await guild.channels.fetch(existing[0]).catch(() => null);
       if (alive) return interaction.editReply({ embeds: [embed('ticket already open', `You already have an open ticket: <#${existing[0]}>`)] });
       existing[1].open = false; save();
     }
+    // Cooldown/cap are consumed only once a ticket actually gets created.
+    if (trec.lastTicketAt && Date.now()-trec.lastTicketAt < 600_000)
+      return interaction.editReply({ embeds: [embed('ticket', 'Please wait a few minutes before opening another ticket.')] });
+    if ((trec.ticketDay?.date === istDateString() ? trec.ticketDay.count : 0) >= 3)
+      return interaction.editReply({ embeds: [embed('ticket', 'Ticket limit reached for today. Staff will help with your existing tickets.')] });
     const overwrites = [
       { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
       { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
       { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels] },
     ];
-    for (const k of (interaction.commandName === 'report' ? ['admin'] : ['mod', 'admin'])) { const r = roleOf(guild, k); if (r) overwrites.push({ id: r.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }); }
+    for (const k of ['mod', 'admin']) { const r = roleOf(guild, k); if (r) overwrites.push({ id: r.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }); }
     // Owner (da) always sees tickets: guild owner + OWNER_ID env if set.
     for (const oid of new Set([guild.ownerId, config.ownerId].filter(Boolean))) overwrites.push({ id: oid, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] });
     const ch = await guild.channels.create({
@@ -70,7 +70,8 @@ export default {
       topic: `ticket-owner:${interaction.user.id}`,
       permissionOverwrites: overwrites,
     });
-    db.tickets[ch.id] = { userId: interaction.user.id, open: true, createdAt: Date.now() }; save();
+    db.tickets[ch.id] = { userId: interaction.user.id, open: true, createdAt: Date.now() };
+    trec.lastTicketAt = Date.now(); dailyCap(trec, 'ticketDay', istDateString(), 3); save();
     const reason = (interaction.options.getString('reason') || 'no reason given').slice(0, 500);
     await ch.send({
       content: `${interaction.user}`,

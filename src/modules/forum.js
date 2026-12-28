@@ -1,6 +1,8 @@
 import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { FORUMS, LIFECYCLE_FORUMS, HELPER_ROLE, countContribution, countBump, isBumpSuccess, nextStage, dueAction, rankMatches } from '../lib/forum.js';
-import { isMeaningful } from '../lib/anticheat.js';
+import { isMeaningful, contentHash, dailyCap, threadCap } from '../lib/anticheat.js';
+import { DISBOARD_BOT_ID } from '../lib/moderation.js';
+import { istDateString } from '../lib/social.js';
 import { forumPromptState } from '../lib/catchup.js';
 import { lookingRole, addLooking, partnerDone } from '../lib/partner.js';
 
@@ -23,14 +25,15 @@ async function grantRole(member, key, ctx, why) {
 async function ask(thread, ctx, forum) {
   const db = ctx.getDb(); db.forums ??= {};
   const partner = forum === 'partner';
-  db.forums[thread.id] = { owner: thread.ownerId, parent: thread.parentId, forum,
-    stage: partner ? 'partner' : 'resolved', askedAt: Date.now() };
-  ctx.save();
-  await thread.send({ content: `<@${thread.ownerId}>`,
+  const sent = await thread.send({ content: `<@${thread.ownerId}>`,
     embeds: [partner
       ? ctx.embed('are you still looking for a partner?', '» **Yes** — we will bring people who match you\n\n» **No** — you found a partner, or you are no longer looking. We close this post and remove your looking-for-partner role')
       : ctx.embed('is your issue resolved?', '» **Yes** — we close this post\n\n» **No** — tell us, and we will get help to you')],
-    components: buttons(partner ? 'partner' : 'resolved') }).catch(() => {});
+    components: buttons(partner ? 'partner' : 'resolved') }).catch(() => null);
+  if (!sent) return; // failed prompt must not auto-close unasked
+  db.forums[thread.id] = { owner: thread.ownerId, parent: thread.parentId, forum,
+    stage: partner ? 'partner' : 'resolved', askedAt: Date.now() };
+  ctx.save();
 }
 const memberInfo = (m) => ({ id: m.id, bot: m.user.bot,
   online: !!m.presence && m.presence.status !== 'offline',
@@ -47,13 +50,17 @@ async function mentionMatches(thread, ctx, st, role, title, line) {
   return picked;
 }
 async function closeThread(thread, ctx, why) {
-  const db = ctx.getDb(); if (db.forums) delete db.forums[thread.id]; ctx.save();
+  const db = ctx.getDb(); db.forums ??= {};
+  // Tombstone until archive succeeds, so sweep never re-prompts a closed post.
+  db.forums[thread.id] = { ...(db.forums[thread.id] || {}), stage: 'close', askedAt: Date.now() };
+  ctx.save();
   await thread.send({ embeds: [ctx.embed('post closed', `» ${why}\n\nThank you for being here.`)] }).catch(() => {});
   await thread.setLocked(true, why).catch(() => {});
-  await thread.setArchived(true, why).catch(() => {});
+  const archived = await thread.setArchived(true, why).then(() => true).catch(() => false);
+  if (archived) { delete db.forums[thread.id]; ctx.save(); }
 }
 async function sweep(ctx) {
-  const guild = ctx.client.guilds.cache.get(ctx.config.guildId) || ctx.client.guilds.cache.first();
+  const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
   if (!guild) return;
   const db = ctx.getDb(); db.forums ??= {};
   for (const f of FORUMS) {
@@ -106,13 +113,17 @@ export default {
     ctx.client.on(Events.MessageCreate, async (msg) => {
       try {
         if (!msg.guild || msg.channelId !== ctx.channelId(msg.guild, 'bump')) return;
-        if (!msg.author.bot || !/disboard/i.test(msg.author.username)) return;
+        if (msg.author.id !== DISBOARD_BOT_ID) return;
         const text = [msg.content, ...msg.embeds.map(e => `${e.title || ''} ${e.description || ''}`)].join(' ');
         if (!isBumpSuccess(text)) return;
         const db = ctx.getDb(); db.bumpMsgs ??= [];
         if (db.bumpMsgs.includes(msg.id)) return;
-        const user = msg.mentions.users.find(u => !u.bot);
-        if (!user) return;
+        let user = msg.mentions.users.find(u => !u.bot);
+        if (!user) {
+          const m = text.match(/<@!?(\d+)>/);
+          if (m) user = await msg.client.users.fetch(m[1]).catch(() => null);
+        }
+        if (!user || user.bot) return;
         db.bumpMsgs = [...db.bumpMsgs.slice(-200), msg.id];
         const rec = ctx.user(user.id);
         const { count, earned } = countBump(rec); ctx.save();
@@ -143,6 +154,12 @@ export default {
     if (msg.webhookId || msg.channel.ownerId === msg.author.id) return true;
     if (!isMeaningful(msg.content, { minWords: 4 })) return true;
     const rec = ctx.user(msg.author.id);
+    const hash = contentHash(msg.content);
+    if (hash && hash === rec.lastHelpHash) return true; // copy-paste farming
+    this.helpThreads ??= new Map();
+    if (!threadCap(this.helpThreads, `${msg.author.id}:${msg.channel.id}`, 3)) return true;
+    if (!dailyCap(rec, 'helpDay', istDateString(), 10)) return true;
+    rec.lastHelpHash = hash;
     const { count, earned } = countContribution(rec, forum); ctx.save();
     if (earned && msg.member) await grantRole(msg.member, HELPER_ROLE[forum], ctx, `${count} helpful replies in #${forum}`);
     return true;
@@ -153,6 +170,8 @@ export default {
     const thread = interaction.channel;
     const db = ctx.getDb(); db.forums ??= {};
     const st = db.forums[thread.id] || { owner: thread.ownerId, parent: thread.parentId, stage: kind, askedAt: Date.now() };
+    if (db.forums[thread.id] && st.stage !== kind)
+      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('forum', 'This question was already answered.')] }), true;
     if (interaction.user.id !== st.owner && !ctx.isStaff(interaction.member))
       return interaction.reply({ ephemeral: true, embeds: [ctx.embed('forum', 'Only the post owner can answer this.')] }), true;
     await interaction.deferUpdate().catch(() => {});

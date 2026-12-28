@@ -113,12 +113,16 @@ export default {
       return ok('slowmode', sec ? `**${sec}s** slowmode set in <#${channel.id}>.` : `Slowmode turned off in <#${channel.id}>.`);
     }
     if (cmd === 'lock' || cmd === 'unlock') {
+      const readOnly = ['rules', 'news', 'lvl', 'daily'].some(k => channel.id === ctx.channelId(guild, k));
+      if (readOnly || channel.permissionOverwrites.cache.get(guild.roles.everyone.id)?.deny.has('ViewChannel'))
+        return err('That channel is read-only or staff-only — lock/unlock does not apply there.');
       const everyone = guild.roles.everyone;
-      await channel.permissionOverwrites.edit(everyone,
-        { SendMessages: cmd === 'lock' ? false : null },
+      await channel.permissionOverwrites.edit(everyone, cmd === 'lock'
+        ? { SendMessages: false, CreatePublicThreads: false, SendMessagesInThreads: false }
+        : { SendMessages: true, CreatePublicThreads: true, SendMessagesInThreads: true },
         { reason: `${cmd} by ${member.user.tag}` });
       await log(cmd, `${member.user.tag} · #${channel.name}`);
-      return ok(cmd === 'lock' ? '🔒 channel locked' : '🔓 channel unlocked', `<#${channel.id}> is now ${cmd === 'lock' ? 'locked' : 'unlocked'}.`);
+      return ok(cmd === 'lock' ? 'channel locked' : 'channel unlocked', `<#${channel.id}> is now ${cmd === 'lock' ? 'locked' : 'unlocked'}.`);
     }
     // user-target actions
     const target = a.targetMember;

@@ -42,12 +42,10 @@ client.once(Events.ClientReady, async (c) => {
   console.log(`Desire bot online as ${c.user.tag}`);
   applyPresence(c); // streaming badge + custom status
   applyAppDescription(c); // bot bio
-  const guilds = config.guildId
-    ? [c.guilds.cache.get(config.guildId)].filter(Boolean)
-    : [...c.guilds.cache.values()];
+  const guilds = [c.guilds.cache.get(config.guildId)].filter(Boolean);
   for (const g of guilds) await registerCommands(g);
 });
-client.on(Events.GuildCreate, registerCommands);
+client.on(Events.GuildCreate, (g) => { if (g.id === config.guildId) registerCommands(g); });
 
 client.on(Events.MessageCreate, async (msg) => {
   if (msg.author.bot || msg.webhookId || msg.system || !msg.guild) return;
@@ -112,4 +110,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
 });
 
 process.on('unhandledRejection', (e) => console.error('unhandled:', e?.message || e));
+for (const sig of ['SIGTERM', 'SIGINT'])
+  process.on(sig, async () => { await store.flushStore().catch(() => {}); process.exit(0); });
 client.login(config.token);

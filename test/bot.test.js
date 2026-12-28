@@ -246,7 +246,7 @@ test('slash choices within Discord 25 cap',()=>{
   for(const c of COMMANDS) walk(c.options);
 });
 test('effective streak stale',()=>{
-  assert.equal(effectiveStreak({count:5,lastDate:'2026-12-27'},'2026-12-28'),5);
+  assert.equal(effectiveStreak({count:5,lastDate:'2026-12-27'},'2026-12-28'),0); // pre-epoch never counts
   assert.equal(effectiveStreak({count:5,lastDate:'2026-12-25'},'2026-12-28'),0);
 });
 import {PRESENCE,APP_DESCRIPTION} from '../src/lib/presence.js';
@@ -458,11 +458,11 @@ import {streakFromDates,mergeStreak,mergeHelperCounts,unseenBumps,missedJoins,da
 test('offline catch-up merges are idempotent, no duplicates',()=>{
   // Streak rebuilt from history dates
   assert.deepEqual(streakFromDates(['2026-12-26','2026-12-27','2026-12-28'],'2026-12-28'),
-    {count:3,lastDate:'2026-12-28',best:3});
+    {count:1,lastDate:'2026-12-28',best:1}); // pre-epoch history ignored
   assert.equal(streakFromDates(['2026-12-20','2026-12-21'],'2026-12-28').count,0); // stale run
   const rec={progressStreak:{count:1,lastDate:'2026-12-27',best:5}};
   assert.equal(mergeStreak(rec,['2026-12-26','2026-12-27','2026-12-28'],'2026-12-28').changed,true);
-  assert.deepEqual(rec.progressStreak,{count:3,lastDate:'2026-12-28',best:5}); // best kept
+  assert.deepEqual(rec.progressStreak,{count:1,lastDate:'2026-12-28',best:1}); // epoch: Day 1 only
   assert.equal(mergeStreak(rec,['2026-12-26','2026-12-27','2026-12-28'],'2026-12-28').changed,false); // re-run no-op
   // Helper counts max-merge, never double-counted
   const h={forumHelp:{help:12}};
@@ -598,4 +598,56 @@ import {config as botConfig} from '../src/config.js';
 test('config imports without DISCORD_TOKEN (tests need no token)',()=>{
   assert.equal(typeof botConfig.token,'string');
   assert.ok(botConfig.guildId);
+});
+
+
+import {STREAK_EPOCH,migrateStreakEpoch,effectiveBest} from '../src/lib/streak.js';
+test('streak epoch: launch day cannot be Day 2',()=>{
+  assert.equal(STREAK_EPOCH,'2026-12-28');
+  // Pre-epoch yesterday + epoch today = Day 1 (history rebuild path).
+  assert.deepEqual(streakFromDates(['2026-12-27','2026-12-28'],'2026-12-28'),
+    {count:1,lastDate:'2026-12-28',best:1});
+  // Epoch day + next day = Day 2.
+  assert.deepEqual(streakFromDates(['2026-12-28','2026-12-29'],'2026-12-29'),
+    {count:2,lastDate:'2026-12-29',best:2});
+  assert.deepEqual(streakFromDates(['2026-12-26','2026-12-27'],'2026-12-28'),
+    {count:0,lastDate:null,best:0});
+  // Live path from a pre-epoch stored record.
+  assert.equal(nextProgressStreak({progressStreak:{count:1,lastDate:'2026-12-27',best:5}},'2026-12-28').count,1);
+  // Stored inflated 2 on epoch day self-corrects even without migration.
+  const r=nextProgressStreak({progressStreak:{count:2,lastDate:'2026-12-28',best:2}},'2026-12-28');
+  assert.equal(r.count,1); assert.equal(r.best,1); assert.equal(r.alreadyToday,true);
+  assert.equal(effectiveStreak({count:2,lastDate:'2026-12-28'},'2026-12-28'),1);
+  assert.equal(effectiveBest({count:2,lastDate:'2026-12-28',best:9},'2026-12-28'),1);
+  // Migration repairs stored data, idempotent.
+  const rec={progressStreak:{count:2,lastDate:'2026-12-28',best:2},streakNotice:{date:'2026-12-28',started:true}};
+  assert.equal(migrateStreakEpoch(rec,'2026-12-28'),true);
+  assert.deepEqual(rec.progressStreak,{count:1,lastDate:'2026-12-28',best:1});
+  assert.equal(rec.streakNotice,undefined); // corrected day re-announces
+  assert.equal(migrateStreakEpoch(rec,'2026-12-28'),false);
+  const old={progressStreak:{count:3,lastDate:'2026-12-27',best:3},lastStreakHash:'x'};
+  assert.equal(migrateStreakEpoch(old,'2026-12-28'),true);
+  assert.deepEqual(old.progressStreak,{count:0,lastDate:null,best:0});
+  assert.equal(old.lastStreakHash,undefined);
+  const legit={progressStreak:{count:2,lastDate:'2026-12-29',best:2}};
+  assert.equal(migrateStreakEpoch(legit,'2026-12-29'),false);
+  // Catch-up re-run cannot re-inflate.
+  const m={progressStreak:{count:2,lastDate:'2026-12-28',best:2}};
+  mergeStreak(m,['2026-12-27','2026-12-28'],'2026-12-28');
+  assert.equal(m.progressStreak.count,1);
+  mergeStreak(m,['2026-12-27','2026-12-28'],'2026-12-28');
+  assert.equal(m.progressStreak.count,1);
+});
+
+test('automod: own invite allowed, others blocked; app commands usable in chat',()=>{
+  assert.deepEqual(checkContent('join us discord.gg/ZUUQAH487w','ZUUQAH487w'),[]);
+  assert.ok(checkContent('join discord.gg/abc123','ZUUQAH487w').length);
+  const chat=STRUCTURE.flatMap(g=>g.channels).find(c=>c.name==='chat');
+  const progress=STRUCTURE.flatMap(g=>g.channels).find(c=>c.name==='progress');
+  assert.equal(chat.perms.appCommands,true);
+  assert.equal(progress.perms.appCommands,true);
+  // Answered forum posts restore to wait/helpers, never auto-close stage.
+  const msgs=[{author:{id:'bot'},createdTimestamp:2,embeds:[{title:'no problem'}]},
+    {author:{id:'bot'},createdTimestamp:1,embeds:[{title:'is your issue resolved?'}]}];
+  assert.equal(forumPromptState(msgs,'bot').stage,'wait');
 });

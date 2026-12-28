@@ -87,7 +87,7 @@ export default {
     ctx.client.once(Events.ClientReady, (c) => {
       // After bootsetup creates/fixes #rules.
       setTimeout(async () => {
-        const guild = c.guilds.cache.get(ctx.config.guildId) || c.guilds.cache.first();
+        const guild = c.guilds.cache.get(ctx.config.guildId);
         if (guild && ctx.isEnabled('rules'))
           await ensureRules(guild, ctx).catch(e => console.error('rules:', e.message));
       }, 12_000);

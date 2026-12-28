@@ -9,9 +9,8 @@ export const BUMP_STICKY_TITLE = 'A small favour, only when you are free';
 export const BUMP_STICKY_TEXT =
   'Desire is small right now, and it grows only because of people like you.\n\n' +
   '━━━━━━━━━━━━\n\n' +
-  '🔔 When the reminder comes, /bump here takes two seconds. That is it.\n\n' +
+  '🔔 Type /bump here — it takes two seconds. That is it.\n\n' +
   '⭐ Feeling extra kind? [Vote on Top.gg](https://top.gg/discord/servers/924368700910927872) — every member gets their own vote.\n\n' +
-  '🚀 Or [Bump on Discord.me](https://discord.me/desire-self-improvement) whenever you remember us.\n\n' +
   '━━━━━━━━━━━━\n\n' +
   'No pressure, no daily duty. Just whenever you remember us. Thank you for being here. 🤍';
 
