@@ -1,4 +1,4 @@
-import { nextProgressStreak, streakFlame, effectiveStreak } from '../lib/streak.js';
+import { nextProgressStreak, streakFlame, effectiveStreak, streakNoticeKind, markStreakNotice, streakNoticeText } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
 import { isMeaningful, contentHash } from '../lib/anticheat.js';
 
@@ -33,14 +33,15 @@ export default {
     const r = nextProgressStreak(rec, today);
     rec.progressStreak = { count: r.count, lastDate: r.lastDate, best: r.best };
     ctx.save();
-    if (r.alreadyToday || !inProgress) return true; // reply only in #progress, once/day
-    await msg.reply({ embeds: [ctx.embed(`Day ${r.count}`,
-      r.reset
-        ? `Your streak reset, and that is okay.\n\nStarting again from **Day 1** — post tomorrow to reach Day 2.\n\n» Best streak: **${r.best} days**`
-        : r.count === 1
-          ? `Your streak has started ${msg.author}\n\nPost your progress again tomorrow — that makes **Day 2**.\n\n» Best streak: **${r.best} days**`
-          : `**Day ${r.count}** complete ${msg.author} ${streakFlame(r.count)}\n\nCome back tomorrow — Day ${r.count + 1} is waiting for you.\n\n» Best streak: **${r.best} days**`,
-      { thumbnail: msg.author.displayAvatarURL() })] }).catch(() => {});
+    // Confirmation only in #progress: first progress post of the day shows
+    // the streak started, one repeat shows already-counted, then silence.
+    // #help/#partner/#resources activity counts but never gets this message.
+    const kind = streakNoticeKind(rec, today, inProgress);
+    if (!kind) return true;
+    const sent = await msg.reply({ embeds: [ctx.embed(`Day ${r.count}`,
+      streakNoticeText(kind, r, msg.author),
+      { thumbnail: msg.author.displayAvatarURL() })] }).then(() => true).catch(() => false);
+    if (sent) { markStreakNotice(rec, today, kind); ctx.save(); }
     return true;
   },
   async onCommand(interaction, ctx) {
