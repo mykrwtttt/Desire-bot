@@ -267,3 +267,19 @@ test('247 command + music-247 setting',()=>{
   assert.ok(c); assert.equal(c.default_member_permissions,'16');
   assert.equal(COMMANDS.find(x=>x.name==='setup'),undefined);
 });
+
+import {validateCommands,isMeaningful,contentHash,dailyCap} from '../src/lib/anticheat.js';
+test('anticheat: meaningful, hash, caps, automod bypass, command validation',()=>{
+  assert.equal(isMeaningful('🔥🔥🔥',{minWords:2}),false);
+  assert.equal(isMeaningful('https://example.com',{minWords:2}),false);
+  assert.equal(isMeaningful('finished physics chapter',{minWords:2}),true);
+  assert.equal(isMeaningful('',{allowAttachment:true,hasAttachment:true}),true);
+  assert.equal(contentHash('Hello   World'),contentHash('hello world'));
+  const rec={}; assert.equal(dailyCap(rec,'d','2026-12-28',1),true);
+  assert.equal(dailyCap(rec,'d','2026-12-28',1),false);
+  assert.equal(dailyCap(rec,'d','2026-12-29',1),true);
+  assert.ok(checkContent('join discord dot gg/abc123').length);
+  assert.ok(checkContent('d i s c o r d . g g/abc123').length);
+  assert.deepEqual(validateCommands(COMMANDS),[]);
+  assert.ok(validateCommands([{name:'x',description:'a'},{name:'x',description:'b'}]).length);
+});
