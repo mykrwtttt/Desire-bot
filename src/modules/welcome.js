@@ -29,7 +29,7 @@ export default {
       `📸 **Progress** — post your wins and streak in ${mention(g, 'progress')}.\n\n` +
       `🆘 **Help** — stuck on something? Ask in ${mention(g, 'help')}; helpers will guide you.\n\n` +
       `📚 **Resources** — free guides, courses and useful links in ${mention(g, 'resources')}.\n\n` +
-      `🤝 **Partner** — find an accountability buddy in ${mention(g, 'partner')}.\n\n` +
+      `🤝 **Partner** — find an accountability partner in ${mention(g, 'partner')}.\n\n` +
       `⭐ **Levels** — stay active, earn XP and roles. Commands live in ${mention(g, 'cmds')}; try \`/help\`.`;
 
     async function sendWelcome(member) {
