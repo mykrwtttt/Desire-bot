@@ -559,3 +559,9 @@ test('progress sticky last line forced exact, saved override rejected',()=>{
   assert.equal(cleanProgressText('Custom top\n\n'+PROGRESS_STICKY_LAST_LINE),
     'Custom top\n\n'+PROGRESS_STICKY_LAST_LINE);
 });
+
+import {config as botConfig} from '../src/config.js';
+test('config imports without DISCORD_TOKEN (tests need no token)',()=>{
+  assert.equal(typeof botConfig.token,'string');
+  assert.ok(botConfig.guildId);
+});

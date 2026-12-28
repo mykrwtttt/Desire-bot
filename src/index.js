@@ -2,7 +2,8 @@
 // modules/index.js + _template.js.example for adding upcoming features).
 // This file only: creates the client, builds ctx, routes events/commands.
 import { Client, GatewayIntentBits, REST, Routes, Events } from 'discord.js';
-import { config } from './config.js';
+import { config, requireToken } from './config.js';
+requireToken(); // bot startup only — tests import config without a token
 import * as store from './store.js';
 import { COMMANDS } from './lib/commands.js';
 import { validateCommands } from './lib/anticheat.js';
