@@ -31,8 +31,8 @@ is kept light (see Music).
 `/play /skip /stop /pause /resume /queue /volume /nowplaying /loop /shuffle /247`
 (commands run in #cmds like everything else).
 
-- `play <name>` = SoundCloud search with autocomplete suggestions;
-  SoundCloud links/sets work too (SoundCloud only — YouTube and other
+- `play <name>` = YouTube search with autocomplete suggestions;
+  YouTube links/playlists work too (YouTube only — other
   links get a clean refusal)
   (playlist capped at 50, queue capped by `MUSIC_MAX_QUEUE`, default 100).
 - Bot joins **your** voice channel, or **#lounge** if you're not in voice
@@ -40,10 +40,10 @@ is kept light (see Music).
   silent** — music there is refused. Auto-leaves when the channel empties
   (60s) or the queue ends (`MUSIC_IDLE_LEAVE_SEC`, default 120).
 - Stack, chosen light for 256MB: **yt-dlp** extractor engine for
-  SoundCloud search + stream (`scripts/fetch-ytdlp.mjs` fetches the
+  YouTube search + stream (`scripts/fetch-ytdlp.mjs` fetches the
   verified standalone yt-dlp on install) + **@discordjs/voice** +
   **opusscript** + **ffmpeg-static**.
-- Honest limits: if a SoundCloud song fails the bot reports instead
+- Honest limits: if a YouTube song fails the bot reports instead
   of crashing. Keep yt-dlp updated (reinstall).
   One stream at a time per server; no volume control (keeps CPU low).
 
@@ -92,7 +92,7 @@ scan karke rebuild hote hai, open tickets channels se rediscover hote
 hai. `data/db.json` sirf streak, buddy, warnings aur exact XP ke liye
 chahiye; `data/config.json` /setup settings ke liye. Dono backup rakho,
 par data kho bhi jaye to server setup dobara ban jata hai.
-Music startup pe SoundCloud search self-test karta hai aur result #bot-logs me bhejta hai.
+Music startup pe YouTube search self-test karta hai aur result #bot-logs me bhejta hai.
 Music queue is in-memory only (restart = queue clear, by design).
 
 ## Tests
@@ -115,4 +115,4 @@ Developer Portal intents: Server Members + Message Content ON.
 
 ## Music source
 
-SoundCloud only. YouTube links/playlists are refused cleanly.
+YouTube only. SoundCloud/other links are refused cleanly.

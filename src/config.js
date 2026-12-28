@@ -77,7 +77,6 @@ export const config = {
   stickyProgressText: env('STICKY_PROGRESS_TEXT'),
   stickyBumpTitle: BUMP_STICKY_TITLE,
   stickyBumpText: BUMP_STICKY_TEXT,
-  ytdlpPath: env('YTDLP_PATH'),
   disabledFeatures: env('DISABLE_FEATURES').split(',').map(s => s.trim()).filter(Boolean),
 };
 if (!config.token) { console.error('DISCORD_TOKEN env missing. Set it in the host env/secret.'); process.exit(1); }

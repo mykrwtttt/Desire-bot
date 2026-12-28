@@ -61,7 +61,7 @@ export const HELP_GROUPS = [
     '/translate <text> — translate to English (only you see it); or right-click a message → Apps → Translate to English',
   ]],
   ['🎧 Music (in lounge, focus stays silent)', [
-    '/play <song or link> — play / queue',
+    '/play <song or YouTube link> — play / queue',
     '/skip · /stop · /pause · /resume',
     '/queue — show the queue',
     '/volume <0-150> — volume',
