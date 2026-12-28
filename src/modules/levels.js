@@ -6,7 +6,7 @@ import { progressBar, pct } from '../lib/ui.js';
 // lvl 5 / lvl 10 / mod(lvl 25) roles are seeded to that level's XP if
 // their record is below it. Existing higher XP is never downgraded.
 // Level-ups in #lvl, role rewards, /level /rank /leaderboard.
-const REWARDS = [[5, 'lvl5'], [10, 'lvl10'], [25, 'mod']];
+const REWARDS = [[5, 'lvl5'], [10, 'lvl10']];
 
 async function seedFromRoles(guild, ctx) {
   await guild.members.fetch().catch(() => {});
@@ -92,7 +92,7 @@ export default {
         return `${medals[i] || `**${i + 1}.**`} ${u ? u.username : `<@${x.uid}>`} — lvl ${levelFromXp(x.xp)} · ${x.xp} XP`;
       }));
       return interaction.reply({ embeds: [ctx.embed('🏆 leaderboard',
-        (lines.join('\n\n') || 'Abhi koi XP ni hai. Chat karo, level badhao. 🤍') +
+        (lines.join('\n') || 'Abhi koi XP ni hai. Chat karo, level badhao. 🤍') +
         `\n\n${ctx.SEP}\n» tumhari position: #${rankOf(db, interaction.user.id).position}`)] });
     }
     const target = interaction.options.getUser('user') || interaction.user;

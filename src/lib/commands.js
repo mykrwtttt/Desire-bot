@@ -7,7 +7,7 @@ const ROLE_KEYS = ['member','updates','supporter','lvl5','lvl10','mod','admin','
 const FEATURE_KEYS = ['welcome','logs','rules','streak','automod','supporter','levels','sticky','social','tickets','music','daily','moderation'];
 const VALUE_KEYS = ['automod-delete','invite','owner-id','music-max-queue','music-idle-leave-sec','supporter-help','supporter-learn','daily-xp','xp-cooldown-sec','sticky-intro','sticky-progress','sticky-bump'];
 const userOpt = (required = true) => ({ name: 'user', description: 'User', type: 6, required });
-const reasonOpt = { name: 'reason', description: 'Reason', type: 3, required: false };
+const reasonOpt = { name: 'reason', description: 'Reason', type: 3, required: false, max_length: 500 };
 export const COMMANDS = [
   { name: 'ping', description: 'Check Desire bot is alive' },
   { name: 'help', description: 'Saari commands ki list' },
@@ -51,8 +51,8 @@ export const COMMANDS = [
     sub('set', 'Ask someone to be your buddy (they accept by setting you back)', [{ name: 'user', description: 'Your buddy', type: 6, required: true }]),
     sub('show', 'Show your current buddy'),
     sub('remove', 'Remove your buddy pairing')] },
-  { name: 'report', description: 'Open a private ticket / report', options: [{ name: 'reason', description: 'What is it about?', type: 3, required: false }] },
-  { name: 'ticket', description: 'Open a private ticket', options: [{ name: 'reason', description: 'What is it about?', type: 3, required: false }] },
+  { name: 'report', description: 'Open a private ticket / report', options: [{ name: 'reason', description: 'What is it about?', type: 3, required: false, max_length: 500 }] },
+  { name: 'ticket', description: 'Open a private ticket', options: [{ name: 'reason', description: 'What is it about?', type: 3, required: false, max_length: 500 }] },
   { name: 'streak', description: 'Progress streak (#progress daily posts)', options: [
     sub('show', 'Your streak', [{ name: 'user', description: 'Whose streak', type: 6, required: false }]),
     sub('leaderboard', 'Top streaks')] },
@@ -74,9 +74,10 @@ export const COMMANDS = [
     sub('xp-exclude', 'Exclude a channel from XP', [
       { name: 'channel', description: 'Channel', type: 7, required: true },
       { name: 'action', description: 'add or remove', type: 3, required: true, choices: choices(['add','remove']) }]),
-    sub('clear', 'Clear a channel/role setting (back to name match)', [
-      { name: 'kind', description: 'channel or role', type: 3, required: true, choices: choices(['channel','role']) },
-      { name: 'key', description: 'Setting key', type: 3, required: true, choices: choices([...CHANNEL_KEYS, ...ROLE_KEYS]) }])] },
+    sub('clear-channel', 'Clear a channel setting (back to name match)', [
+      { name: 'key', description: 'Channel key', type: 3, required: true, choices: choices(CHANNEL_KEYS) }]),
+    sub('clear-role', 'Clear a role setting (back to name match)', [
+      { name: 'key', description: 'Role key', type: 3, required: true, choices: choices(ROLE_KEYS) }])] },
   { name: 'music', description: 'Music in voice (YouTube / SoundCloud)', options: [
     sub('play', 'Play a song (name, YouTube/SoundCloud link or playlist)', [
       { name: 'query', description: 'Song name or link. Prefix sc: for SoundCloud search', type: 3, required: true },
@@ -96,3 +97,6 @@ export const COMMANDS = [
     sub('volume', 'Volume (0-150)', [{ name: 'percent', description: 'Volume percent', type: 4, required: true, min_value: 0, max_value: 150 }]),
     sub('leave', 'Leave voice channel')] },
 ];
+
+const PERMS = { purge:'8192', ban:'4', kick:'2', timeout:'1099511627776', untimeout:'1099511627776', warn:'1099511627776', slowmode:'16', lock:'16', unlock:'16', setup:'8' };
+for (const c of COMMANDS) if (PERMS[c.name]) c.default_member_permissions = PERMS[c.name];

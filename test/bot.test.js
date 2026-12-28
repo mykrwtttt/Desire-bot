@@ -4,7 +4,6 @@ import {xpForLevel,levelFromXp,levelProgress,xpGain,canGainXp} from '../src/lib/
 import {checkContent,isFlooding} from '../src/lib/automod.js';
 import {nextStreak,buddySet,buddyRemove,istDateString} from '../src/lib/social.js';
 import {bumpSupporter,supporterProgress} from '../src/lib/supporter.js';
-import {COMMANDS} from '../src/lib/commands.js';
 import {GuildQueue,formatDuration} from '../src/lib/queue.js';
 import {parseQuery,ytdlpTarget,tracksFromInfo} from '../src/lib/musicQuery.js';
 import {applySetting,parseValue,serializeSettings,applySettingsFile} from '../src/lib/settings.js';
@@ -199,4 +198,15 @@ test('progress streak unlimited',()=>{
   }
   assert.equal(r.count,6); assert.equal(r.best,6); // Day 6, no cap at 3
   r=nextProgressStreak(rec,'2027-01-05'); assert.equal(r.count,1); assert.equal(r.reset,true); assert.equal(r.best,6);
+});
+
+import {COMMANDS} from '../src/lib/commands.js';
+import {effectiveStreak} from '../src/lib/streak.js';
+test('slash choices within Discord 25 cap',()=>{
+  const walk=(opts)=>{for(const o of opts||[]){assert.ok(!o.choices||o.choices.length<=25,o.name);walk(o.options);}};
+  for(const c of COMMANDS) walk(c.options);
+});
+test('effective streak stale',()=>{
+  assert.equal(effectiveStreak({count:5,lastDate:'2026-12-27'},'2026-12-28'),5);
+  assert.equal(effectiveStreak({count:5,lastDate:'2026-12-25'},'2026-12-28'),0);
 });

@@ -63,8 +63,8 @@ export default {
       config.xpExcludeIds = [...set];
       return done(`xp-exclude ${add ? 'add' : 'remove'} <#${ch.id}>`);
     }
-    if (sub === 'clear') {
-      const kind = interaction.options.getString('kind', true);
+    if (sub === 'clear-channel' || sub === 'clear-role') {
+      const kind = sub === 'clear-channel' ? 'channel' : 'role';
       const key = interaction.options.getString('key', true);
       const r = applySetting(config, kind, key, '');
       return r.ok ? done(`${kind} ${key} clear (name match chalega)`) : interaction.reply({ ephemeral: true, embeds: [embed('⚙️ setup', r.error)] });

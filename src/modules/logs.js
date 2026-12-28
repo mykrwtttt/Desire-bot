@@ -3,7 +3,7 @@ import { Events } from 'discord.js';
 // Split logs: message delete/edit -> #message-logs, voice -> #voice-logs.
 // (Mod actions -> #mod-logs and join/leave -> #join-logs are routed at
 // their call sites via ctx.log(..., 'mod' | 'join').)
-const LOG_CHANNELS = ['logs', 'mod-logs', 'join-logs', 'message-logs', 'voice-logs'];
+const LOG_CHANNELS = ['logs', 'mod-logs', 'join-logs', 'message-logs', 'voice-logs', 'bot-logs', 'report', 'storage'];
 const clip = (s, n = 900) => !s ? '*(empty / embed / attachment)*'
   : s.length > n ? s.slice(0, n) + '…' : s;
 export default {

@@ -11,14 +11,27 @@ export default {
   async onCommand(interaction, ctx) {
     const { client, config, getDb, save, embed, SEP, roleOf, log } = ctx;
     const guild = interaction.guild, db = getDb();
+    this.creating ??= new Set();
+    if (this.creating.has(interaction.user.id)) return interaction.reply({ ephemeral: true, embeds: [embed('🎫 ticket', 'Ek second, ticket ban rha hai…')] });
+    this.creating.add(interaction.user.id);
+    try { return await this.createTicket(interaction, ctx); } finally { this.creating.delete(interaction.user.id); }
+  },
+  async createTicket(interaction, ctx) {
+    const { client, config, getDb, save, embed, SEP, roleOf, log } = ctx;
+    const guild = interaction.guild, db = getDb();
+    await interaction.deferReply({ ephemeral: true });
     const existing = Object.entries(db.tickets).find(([, t]) => t.userId === interaction.user.id && t.open);
-    if (existing) return interaction.reply({ ephemeral: true, embeds: [embed('🎫 ticket already open', `Tumhara ticket pehle se open hai: <#${existing[0]}>`)] });
+    if (existing) {
+      const alive = await guild.channels.fetch(existing[0]).catch(() => null);
+      if (alive) return interaction.editReply({ embeds: [embed('🎫 ticket already open', `Tumhara ticket pehle se open hai: <#${existing[0]}>`)] });
+      existing[1].open = false; save();
+    }
     const overwrites = [
       { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
       { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
       { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels] },
     ];
-    for (const k of ['mod', 'admin']) { const r = roleOf(guild, k); if (r) overwrites.push({ id: r.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }); }
+    for (const k of (interaction.commandName === 'report' ? ['admin'] : ['mod', 'admin'])) { const r = roleOf(guild, k); if (r) overwrites.push({ id: r.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }); }
     // Owner (da) always sees tickets: guild owner + OWNER_ID env if set.
     for (const oid of new Set([guild.ownerId, config.ownerId].filter(Boolean))) overwrites.push({ id: oid, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] });
     const ch = await guild.channels.create({
@@ -28,7 +41,7 @@ export default {
       permissionOverwrites: overwrites,
     });
     db.tickets[ch.id] = { userId: interaction.user.id, open: true, createdAt: Date.now() }; save();
-    const reason = interaction.options.getString('reason') || 'no reason given';
+    const reason = (interaction.options.getString('reason') || 'no reason given').slice(0, 500);
     await ch.send({
       content: `${interaction.user}`,
       embeds: [embed('🎫 ticket', `${SEP}\n» ${reason}\n» staff will reply here. close with the button below.`)],
@@ -39,7 +52,7 @@ export default {
     if (reportCh?.isTextBased()) await reportCh.send({ embeds: [embed('🎫 new ticket',
       `» ${interaction.user.tag} · ${reason}\n\n» Ticket: <#${ch.id}>`)] }).catch(() => {});
     await log(guild, '🎫 ticket opened', `» ${interaction.user.tag} · ${reason} · <#${ch.id}>`, 'mod');
-    return interaction.reply({ ephemeral: true, embeds: [embed('🎫 ticket opened', `Staff jald reply karega: ${ch} 🤍`)] });
+    return interaction.editReply({ embeds: [embed('🎫 ticket opened', `Staff jald reply karega: ${ch} 🤍`)] });
   },
   async onButton(interaction, ctx) {
     if (interaction.customId !== 'ticket_close') return false;
