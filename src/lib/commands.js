@@ -5,7 +5,7 @@ const choices = (arr) => arr.map(v => ({ name: v, value: v }));
 const CHANNEL_KEYS = ['cmds','logs','mod-logs','join-logs','message-logs','voice-logs','bot-logs','report','lvl','help','resources','intro','progress','daily','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category'];
 const ROLE_KEYS = ['member','updates','supporter','lvl5','lvl10','mod','admin','bump'];
 const FEATURE_KEYS = ['welcome','logs','rules','streak','automod','supporter','levels','sticky','social','tickets','music','daily','moderation'];
-const VALUE_KEYS = ['automod-delete','invite','owner-id','music-max-queue','music-idle-leave-sec','supporter-help','supporter-learn','daily-xp','xp-cooldown-sec','xp-min','xp-max','daily-hour','welcome-text','sticky-intro','sticky-progress','sticky-bump'];
+const VALUE_KEYS = ['automod-delete','invite','owner-id','music-max-queue','music-idle-leave-sec','music-247','supporter-help','supporter-learn','daily-xp','xp-cooldown-sec','xp-min','xp-max','daily-hour','welcome-text','sticky-intro','sticky-progress','sticky-bump'];
 const userOpt = (required = true) => ({ name: 'user', description: 'User', type: 6, required });
 const reasonOpt = { name: 'reason', description: 'Reason', type: 3, required: false, max_length: 500 };
 export const COMMANDS = [
@@ -39,6 +39,7 @@ export const COMMANDS = [
   { name: 'queue', description: 'Show the music queue' },
   { name: 'pause', description: 'Pause the music' },
   { name: 'resume', description: 'Resume the music' },
+  { name: '247', description: 'Mod only: toggle 24/7 stay in lounge voice' },
   { name: 'volume', description: 'Music volume (0-150)', options: [
     { name: 'percent', description: 'Volume percent', type: 4, required: true, min_value: 0, max_value: 150 }] },
   { name: 'level', description: 'Show your level and XP', options: [{ name: 'user', description: 'Whose level to show', type: 6, required: false }] },
@@ -100,5 +101,5 @@ export const COMMANDS = [
     sub('leave', 'Leave voice channel')] },
 ];
 
-const PERMS = { purge:'8192', ban:'4', kick:'2', timeout:'1099511627776', untimeout:'1099511627776', warn:'1099511627776', slowmode:'16', lock:'16', unlock:'16', setup:'8', xp:'8', setlevel:'8' };
+const PERMS = { purge:'8192', ban:'4', kick:'2', timeout:'1099511627776', untimeout:'1099511627776', warn:'1099511627776', slowmode:'16', lock:'16', unlock:'16', setup:'8', xp:'8', setlevel:'8', '247':'16' };
 for (const c of COMMANDS) if (PERMS[c.name]) c.default_member_permissions = PERMS[c.name];

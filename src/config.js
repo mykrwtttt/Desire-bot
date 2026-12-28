@@ -59,6 +59,7 @@ export const config = {
   automodDelete: env('AUTOMOD_DELETE') === 'true', // default: log only
   invite: env('INVITE_URL', 'https://discord.gg/ZUUQAH487w'),
   musicMaxQueue: Number(env('MUSIC_MAX_QUEUE', '100')) || 100,
+  music247: env('MUSIC_247') === 'true',
   musicIdleLeaveSec: Number(env('MUSIC_IDLE_LEAVE_SEC', '120')) || 120,
   supporterHelpTarget: 50,
   supporterLearnTarget: 3,
