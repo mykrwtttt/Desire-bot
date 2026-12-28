@@ -60,7 +60,7 @@ export const HELP_GROUPS = [
     '/streak — progress streak · /streak leaderboard',
   ]],
   ['🎧 Music (in lounge, focus stays silent)', [
-    '/play <song or YouTube link> — play / queue',
+    '/play <song or SoundCloud link> — play / queue',
     '/skip · /stop · /pause · /resume',
     '/queue — show the queue',
     '/volume <0-150> — volume',
