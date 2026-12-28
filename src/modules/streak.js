@@ -29,7 +29,7 @@ export default {
     // the streak started, one repeat shows already-counted, then silence.
     const kind = streakNoticeKind(rec, today, inProgress);
     if (!kind) return true;
-    const sent = await msg.reply({ embeds: [ctx.embed(`Day ${r.count}`,
+    const sent = await msg.reply({ allowedMentions: { parse: [], users: [msg.author.id], repliedUser: false }, embeds: [ctx.embed(`Day ${r.count}`,
       streakNoticeText(kind, r, msg.author),
       { thumbnail: msg.author.displayAvatarURL() })] }).then(() => true).catch(() => false);
     if (sent) { markStreakNotice(rec, today, kind); ctx.save(); }
@@ -44,16 +44,16 @@ export default {
         .map(x => ({ ...x, eff: effectiveStreak(x.s, istDateString()) })).filter(x => x.eff > 0).sort((a, b) => b.eff - a.eff || (b.s.best||0)-(a.s.best||0)).slice(0, 10);
       const lines = await Promise.all(sorted.map(async (x, i) => {
         const u = ctx.client.users.cache.get(x.uid) || await ctx.client.users.fetch(x.uid).catch(() => null);
-        return `**${i + 1}.** ${u ? u.username : `<@${x.uid}>`} — ${streakFlame(x.eff)} Day ${x.eff} · best ${effectiveBest(x.s, istDateString())}`;
+        return `**${i + 1}.** ${u ? u.username : 'member'} — ${streakFlame(x.eff)} Day ${x.eff} · best ${effectiveBest(x.s, istDateString())}`;
       }));
-      return interaction.reply({ embeds: [ctx.embed('streak leaderboard',
+      return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('streak leaderboard',
         lines.join('\n') || 'No streaks yet. Post in #progress to start Day 1.')] });
     }
     const target = interaction.options.getUser?.('user') || interaction.user;
     const raw = db.users[target.id]?.progressStreak || { count: 0, best: 0, lastDate: null }; // read-only: no record for lookups
     const today = istDateString();
     const s = { ...raw, count: effectiveStreak(raw, today), best: effectiveBest(raw, today) };
-    return interaction.reply({ embeds: [ctx.embed(`${target.username} · streak`,
+    return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed(`${target.username} · streak`,
       s.count
         ? `**Day ${s.count}** ${s.lastDate === today ? '(done for today ✅)' : '(post in #progress today)'}\n\n» Best streak: **${s.best} days**\n\nPost in #progress every day and the streak keeps growing — there is no limit.`
         : 'Your streak has not started yet.\n\nPost today\'s win in #progress — that makes **Day 1**.',

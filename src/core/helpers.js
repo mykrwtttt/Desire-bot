@@ -1,5 +1,6 @@
 import { EmbedBuilder, PermissionFlagsBits } from 'discord.js';
 import { SEP, EMBED_COLOR, FOOTER, AUTHOR } from '../lib/ui.js';
+import { Cooldowns, NO_MENTIONS, canUseCommand, accessFor, cooldownKey } from '../lib/access.js';
 
 export { SEP };
 // Every Desire embed: author 'Desire' + bot logo, dark colour, NO date/timestamp,
@@ -53,7 +54,8 @@ export function makeContext(client, config, store, extra = {}) {
   async function logTo(guild, kind, title, desc, opts = {}) {
     const ch = channelOf(guild, LOG_KEYS[kind] || 'logs') || channelOf(guild, 'logs');
     if (ch?.isTextBased())
-      await ch.send({ embeds: [ctxEmbed(title, desc, opts)] }).catch(() => {});
+      await ch.send({ embeds: [ctxEmbed(title, desc, opts)],
+        allowedMentions: opts.allowedMentions || NO_MENTIONS }).catch(() => {});
   }
   const log = (guild, title, desc, kind = 'logs') => logTo(guild, kind, title, desc);
   const isOwner = (member) => !!member && (
@@ -63,5 +65,23 @@ export function makeContext(client, config, store, extra = {}) {
     member.permissions.has(PermissionFlagsBits.Administrator) ||
     ['mod', 'admin'].some(k => { const r = roleOf(member.guild, k); return r && member.roles.cache.has(r.id); }));
   const isEnabled = (name) => !config.disabledFeatures.includes(name);
-  return { client, config, ...store, ...extra, embed: ctxEmbed, SEP, roleOf, channelOf, channelId, log, logTo, isStaff, isOwner, isEnabled };
+  const hasAdminRole = (member) => {
+    const r = member?.guild ? roleOf(member.guild, 'admin') : null;
+    return !!(r && member.roles?.cache?.has(r.id));
+  };
+  const isAdmin = (member) => !!member && (isOwner(member) ||
+    member.permissions?.has?.(PermissionFlagsBits.Administrator) || hasAdminRole(member));
+  // One shared cooldown store for slash, context, prefix and buttons.
+  const cooldowns = new Cooldowns();
+  const canUse = (command, member) =>
+    canUseCommand(command, member, { isOwner, isStaff, hasAdminRole });
+  // Returns remaining wait seconds (0 = allowed and consumed).
+  const checkCooldown = (command, opts = {}) => {
+    const access = accessFor(command);
+    if (!access) return 0;
+    return cooldowns.check(cooldownKey(command, opts), access.cooldown);
+  };
+  const checkButtonCooldown = (key, seconds, userId) =>
+    cooldowns.check(`button:${key}:${userId}`, seconds);
+  return { client, config, ...store, ...extra, embed: ctxEmbed, SEP, roleOf, channelOf, channelId, log, logTo, isStaff, isOwner, isAdmin, hasAdminRole, canUse, cooldowns, checkCooldown, checkButtonCooldown, isEnabled };
 }

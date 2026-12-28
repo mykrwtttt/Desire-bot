@@ -5,6 +5,7 @@ import { DISBOARD_BOT_ID } from '../lib/moderation.js';
 import { istDateString } from '../lib/social.js';
 import { forumPromptState } from '../lib/catchup.js';
 import { lookingRole, addLooking, partnerDone } from '../lib/partner.js';
+import { NO_MENTIONS, userMentions, denialText } from '../lib/access.js';
 
 const forumOf = (ctx, guild, parentId) => FORUMS.find(f => ctx.channelId(guild, f) === parentId) || null;
 const buttons = (kind) => [new ActionRowBuilder().addComponents(
@@ -16,7 +17,7 @@ async function grantRole(member, key, ctx, why) {
   if (!r || member.roles.cache.has(r.id)) return false;
   if (!await member.roles.add(r, why).then(() => true).catch(() => false)) return false;
   const lvl = ctx.channelOf(member.guild, 'lvl');
-  if (lvl?.isTextBased()) await lvl.send({ content: `${member}`,
+  if (lvl?.isTextBased()) await lvl.send({ content: `${member}`, allowedMentions: userMentions([member.id]),
     embeds: [ctx.embed('role earned', `**${member.user.username}** earned the **${r.name}** role\n\n${ctx.SEP}\n\n» ${why}\n\nThank you for helping Desire grow.`,
       { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {});
   await ctx.log(member.guild, 'role earned', `» ${member.user.tag} · ${r.name} · ${why}`, 'mod');
@@ -27,7 +28,7 @@ async function grantRole(member, key, ctx, why) {
 async function ask(thread, ctx, forum) {
   const db = ctx.getDb(); db.forums ??= {};
   const spec = promptSpec(forum);
-  const sent = await thread.send({ content: `<@${thread.ownerId}>`,
+  const sent = await thread.send({ content: `<@${thread.ownerId}>`, allowedMentions: userMentions([thread.ownerId]),
     embeds: [ctx.embed(spec.title, spec.lines)],
     components: buttons(spec.kind) }).catch(() => null);
   if (!sent) return null; // failed prompt must not auto-close unasked
@@ -45,8 +46,8 @@ async function mentionMatches(thread, ctx, st, role, title, line) {
   const members = role ? [...role.members.values()].map(memberInfo) : [];
   const picked = rankMatches(members, st.owner, owner ? memberInfo(owner).roles : []);
   const mentions = picked.map(p => `<@${p.id}>`).join(' ');
-  await thread.send({ content: mentions || undefined,
-    embeds: [ctx.embed(title, picked.length ? `${mentions}\n\n» ${line}`
+  await thread.send({ content: mentions || undefined, allowedMentions: userMentions(picked.map(p => p.id)),
+    embeds: [ctx.embed(title, picked.length ? `» ${line}`
       : '» Nobody matching is around right now. We will check again soon.')] }).catch(() => {});
   return picked;
 }
@@ -55,7 +56,7 @@ async function closeThread(thread, ctx, why) {
   // Tombstone until archive succeeds, so sweep never re-prompts a closed post.
   db.forums[thread.id] = { ...(db.forums[thread.id] || {}), stage: 'close', askedAt: Date.now() };
   ctx.save();
-  await thread.send({ embeds: [ctx.embed('post closed', `» ${why}\n\nThank you for being here.`)] }).catch(() => {});
+  await thread.send({ allowedMentions: NO_MENTIONS, embeds: [ctx.embed('post closed', `» ${why}\n\nThank you for being here.`)] }).catch(() => {});
   await thread.setLocked(true, why).catch(() => {});
   const archived = await thread.setArchived(true, why).then(() => true).catch(() => false);
   if (archived) { delete db.forums[thread.id]; ctx.save(); }
@@ -112,10 +113,10 @@ export default {
   async onCommand(interaction, ctx) {
     const forum = interaction.commandName === 'partner-test' ? 'partner' : 'help';
     const spec = promptSpec(forum);
-    const reply = (desc, extra = {}) => interaction.reply({ ephemeral: true,
+    const reply = (desc, extra = {}) => interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
       embeds: [ctx.embed(spec.title, desc)], ...extra });
-    if (!ctx.isStaff(interaction.member))
-      return reply('Staff only. This command forces the forum prompt immediately.');
+    if (!(ctx.canUse ? ctx.canUse(interaction.commandName, interaction.member) : ctx.isStaff(interaction.member)))
+      return reply(denialText(interaction.commandName));
     const picked = interaction.options.getChannel('thread');
     const thread = picked || (interaction.channel?.isThread?.() ? interaction.channel : null);
     const mode = interaction.options.getString('mode') || (thread ? 'force' : 'test');
@@ -138,11 +139,11 @@ export default {
     if (oldId) await thread.messages.fetch(oldId)
       .then(m => m.edit({ components: [] })).catch(() => {});
     const sent = await ask(thread, ctx, forum);
-    if (!sent) return interaction.editReply({ embeds: [ctx.embed(spec.title,
+    if (!sent) return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed(spec.title,
       'Could not post the prompt in that post. Nothing was changed.')] });
     await ctx.log(interaction.guild, 'forum prompt forced',
       `» #${forum} post ${thread.id} forced by ${interaction.user.tag}; timers reset from now`, 'bot');
-    return interaction.editReply({ embeds: [ctx.embed(spec.title,
+    return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed(spec.title,
       `Prompt posted in ${thread} and timers reset from now.\n\n${spec.flow}`)] });
   },
   register(ctx) {
@@ -212,9 +213,9 @@ export default {
     const db = ctx.getDb(); db.forums ??= {};
     const st = db.forums[thread.id] || { owner: thread.ownerId, parent: thread.parentId, stage: kind, askedAt: Date.now() };
     if (db.forums[thread.id] && st.stage !== kind)
-      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('forum', 'This question was already answered.')] }), true;
-    if (interaction.user.id !== st.owner && !ctx.isStaff(interaction.member))
-      return interaction.reply({ ephemeral: true, embeds: [ctx.embed('forum', 'Only the post owner can answer this.')] }), true;
+      return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('forum', 'This question was already answered.')] }), true;
+    if (interaction.user.id !== st.owner)
+      return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('forum', 'Only the post owner can answer this.')] }), true;
     await interaction.deferUpdate().catch(() => {});
     await interaction.message.edit({ components: [] }).catch(() => {});
     const next = nextStage(kind, answer);
@@ -229,7 +230,7 @@ export default {
     }
     if (next === 'need') {
       db.forums[thread.id] = { ...st, forum: forumOf(ctx, thread.guild, thread.parentId) || st.forum || 'help', stage: 'need', askedAt: Date.now() }; ctx.save();
-      await thread.send({ content: `<@${st.owner}>`,
+      await thread.send({ content: `<@${st.owner}>`, allowedMentions: userMentions([st.owner]),
         embeds: [ctx.embed('do you still need help?', '» **Yes** — we will bring helpers here\n\n» **No** — we will check again in 7 days')],
         components: buttons('need') }).catch(() => {});
       return true;
@@ -251,7 +252,7 @@ export default {
     }
     // wait: check again in 7 days
     db.forums[thread.id] = { ...st, forum: forumOf(ctx, thread.guild, thread.parentId) || st.forum || 'help', stage: 'wait', askedAt: Date.now() }; ctx.save();
-    await thread.send({ embeds: [ctx.embed('no problem', '» We will ask again in 7 days.')] }).catch(() => {});
+    await thread.send({ allowedMentions: NO_MENTIONS, embeds: [ctx.embed('no problem', '» We will ask again in 7 days.')] }).catch(() => {});
     return true;
   },
 };

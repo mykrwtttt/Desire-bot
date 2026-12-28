@@ -21,7 +21,7 @@ export default {
       target ? (target.content || '') : (interaction.options?.getString?.('text') || ''),
     ).trim();
     if (!text) {
-      return interaction.reply({
+      return interaction.reply({ allowedMentions: { parse: [] },
         ephemeral: true,
         embeds: [ctx.embed('translation',
           target

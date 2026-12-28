@@ -6,6 +6,7 @@ import {
 } from '../lib/moderation.js';
 import { addWarning, warningsToShow, clearWarnings } from '../lib/warnings.js';
 import { announceTargetError } from '../lib/announce.js';
+import { NO_MENTIONS, denialText, cooldownText, withNoMentions } from '../lib/access.js';
 
 // Moderation + utility, slash AND prefix (!). Hardcoded Desire behaviour:
 // mod/admin role OR the matching Discord permission; guild owner bypasses.
@@ -21,9 +22,12 @@ const MOD_COMMANDS = Object.keys(NEED);
 
 function allowed(ctx, member, cmd) {
   if (!member) return false;
-  if (ctx.isOwner(member) || ctx.isStaff(member)) return true;
+  // Central gate: staff role AND matching Discord permission (admin/owner
+  // bypass). Mod role alone no longer bans/locks without the permission.
+  if (ctx.canUse) return ctx.canUse(cmd, member);
+  if (ctx.isOwner(member)) return true;
   const need = NEED[cmd];
-  return need ? member.permissions.has(need) : true;
+  return !!need && ctx.isStaff(member) && member.permissions.has(need);
 }
 // Hierarchy guard: can't act on owner / higher-or-equal role / self / bot.
 function targetProblem(ctx, actor, target, action) {
@@ -95,7 +99,7 @@ export default {
         `» server: ${guild.name} · ${guild.memberCount} members · ${guild.channels.cache.size} channels`)] });
     }
     if (!allowed(ctx, member, cmd))
-      return err('This command is for mods/admins only.');
+      return err(denialText(cmd));
 
     if (cmd === 'warnings') {
       const targetUser = a.targetUser;
@@ -135,12 +139,14 @@ export default {
         hasUpdatesRole: !!updatesRole,
       });
       if (problem) return err(problem);
-      const message = String(a.message || '').trim();
+      const message = String(a.message || '').trim()
+        .replace(/@everyone|@here/g, '@\u200beveryone')
+        .replace(updatesRole ? new RegExp(`<@&${updatesRole.id}>`, 'g') : /$^/, '@updates');
       if (!message) return err('Give the announcement message first.');
       const sent = await target.send({
         content: ping === 'updates' ? `<@&${updatesRole.id}>` : undefined,
         embeds: [ctx.embed('announcement', message)],
-        allowedMentions: ping === 'updates' ? { roles: [updatesRole.id] } : { parse: [] },
+        allowedMentions: ping === 'updates' ? { parse: [], roles: [updatesRole.id] } : { parse: [] },
       }).catch(() => null);
       if (!sent) return err('I could not post there. Check my permissions in that channel.');
       await log('announcement',
@@ -213,7 +219,7 @@ export default {
       const count = addWarning(ctx.getDb(), target.id,
         { by: member.id, reason, at: Date.now() });
       ctx.save();
-      await target.send({ embeds: [ctx.embed('Desire warning', `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nPlease follow the rules. We are all here to get better.`)] }).catch(() => {});
+      await target.send({ allowedMentions: NO_MENTIONS, embeds: [ctx.embed('Desire warning', `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nPlease follow the rules. We are all here to get better.`)] }).catch(() => {});
       await log('warn', `${target.user.tag} · warning #${count} · by ${member.user.tag} · ${reason}`);
       return ok('warning', `**${target.user.tag}** warned · total **${count}**\n\n» Reason: ${reason}`);
     }
@@ -237,7 +243,7 @@ export default {
     await interaction.deferReply({ ephemeral }).catch(() => {});
     const reply = async (content, opts = {}) => {
       const payload = typeof content === 'string' ? { content } : content;
-      const msg = await interaction.editReply(payload).catch(() => null);
+      const msg = await interaction.editReply(withNoMentions(payload)).catch(() => null);
       if (opts.autoDeleteSec && msg) setTimeout(() => msg.delete().catch(() => {}), opts.autoDeleteSec * 1000);
       return msg;
     };
@@ -249,9 +255,15 @@ export default {
   // !slowmode 5 · !lock · !unlock · !ping · !stats · !help
   async onMessage(msg, ctx) {
     if (!msg.content.startsWith(PREFIX)) return true;
+    if (!msg.guild || msg.guild.id !== ctx.config.guildId) return true;
     const parts = msg.content.slice(PREFIX.length).trim().split(/\s+/);
     const cmd = (parts.shift() || '').toLowerCase();
-    if (cmd === 'ping') { await msg.reply({ embeds: [ctx.embed('pong', `» Latency: **${Math.max(0, ctx.client.ws.ping)}ms**`)] }).catch(() => {}); return false; }
+    if (cmd === 'ping') {
+      const wait = ctx.checkCooldown?.('ping', { userId: msg.author.id }) || 0;
+      if (!wait) await msg.reply({ embeds: [ctx.embed('pong', `» Latency: **${Math.max(0, ctx.client.ws.ping)}ms**`)],
+        allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
+      return false;
+    }
     if (!this.commands.includes(cmd)) return true; // music/other prefix handlers
     const mentioned = msg.mentions.members?.first() || null;
     const nums = parts.filter(p => /^\d+$/.test(p)).map(Number);
@@ -260,7 +272,6 @@ export default {
     if (cmd === 'purge') {
       a.bots = parts.includes('bots');
       a.amount = nums[0] || 100;
-      await msg.delete().catch(() => {}); // command message bhi saaf
     }
     if (cmd === 'slowmode') a.seconds = nums[0] ?? 0;
     if (cmd === 'timeout') {
@@ -269,11 +280,24 @@ export default {
     }
     if (['ban', 'kick', 'warn'].includes(cmd)) a.reason = rest.join(' ');
     const reply = async (content, opts = {}) => {
-      const payload = typeof content === 'string' ? { content } : content;
+      const payload = withNoMentions(typeof content === 'string' ? { content } : content);
       const sent = await msg.channel.send(payload).catch(() => null);
       if (opts.autoDeleteSec && sent) setTimeout(() => sent.delete().catch(() => {}), opts.autoDeleteSec * 1000);
       return sent;
     };
+    // Same permission + cooldown gates as slash. Permission first so a
+    // denied member never burns (or probes) the cooldown.
+    if (cmd !== 'help' && cmd !== 'stats' && !allowed(ctx, msg.member, cmd)) {
+      await reply({ embeds: [ctx.embed('staff only', denialText(cmd))] }).catch(() => {});
+      return false;
+    }
+    const wait = ctx.checkCooldown?.(cmd, { userId: msg.author.id,
+      targetId: mentioned?.id, channelId: msg.channel.id }) || 0;
+    if (wait) {
+      await reply({ embeds: [ctx.embed('slow down', cooldownText(cmd, wait))] }).catch(() => {});
+      return false;
+    }
+    if (cmd === 'purge') await msg.delete().catch(() => {}); // after gates only
     try {
       await this.run(cmd, a, { guild: msg.guild, member: msg.member, channel: msg.channel, reply }, ctx);
     } catch (e) {

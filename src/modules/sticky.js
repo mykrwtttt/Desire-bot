@@ -66,10 +66,10 @@ export default {
     const { config, SEP, embed } = this.ctx;
     const key = this.keyFor(channel);
     if (key === 'bump')
-      return { embeds: [embed(cleanText(config.stickyBumpTitle) || BUMP_STICKY_TITLE,
+      return { allowedMentions: { parse: [] }, embeds: [embed(cleanText(config.stickyBumpTitle) || BUMP_STICKY_TITLE,
         cleanText(config.stickyBumpText) || BUMP_STICKY_TEXT)] };
     if (key === 'intro')
-      return { embeds: [embed(TITLES.intro, cleanText(config.stickyIntroText) ||
+      return { allowedMentions: { parse: [] }, embeds: [embed(TITLES.intro, cleanText(config.stickyIntroText) ||
         `New here? Say hello properly.\n\n${SEP}\n\n` +
         `👋 **Your name** — what should we call you?\n\n` +
         `🎯 **Your goal** — study, fitness, habits, anything\n\n` +
@@ -77,7 +77,7 @@ export default {
         `Intros only here. hi/hello and discussion → #chat.\n` +
         `Small mistakes are fine. Repeated rule-breaking will get action.`)] };
     if (key === 'progress')
-      return { embeds: [embed(TITLES.progress, cleanProgressText(config.stickyProgressText) ||
+      return { allowedMentions: { parse: [] }, embeds: [embed(TITLES.progress, cleanProgressText(config.stickyProgressText) ||
         `Post your win here, however small.\n\n${SEP}\n\n` +
         `📸 **Progress pics** — setup, food, workout, study desk\n\n` +
         `✅ **Daily wins** — goal done, streak kept, task finished\n\n` +

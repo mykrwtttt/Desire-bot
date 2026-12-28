@@ -104,7 +104,7 @@ export default {
       const { added } = await syncRewardRoles(msg.member, after, ctx);
       const p = levelProgress(rec.xp);
       const ch = channelOf(msg.guild, 'lvl');
-      if (ch?.isTextBased()) await ch.send({
+      if (ch?.isTextBased()) await ch.send({ allowedMentions: { parse: [], users: [msg.author.id] },
         content: `${msg.author}`,
         embeds: [embed('level up',
           `**${msg.author.username}** reached **level ${after}**\n\n${SEP}\n\n` +
@@ -120,12 +120,12 @@ export default {
   async onCommand(interaction, ctx) {
     const db = ctx.getDb();
     if (interaction.commandName === 'xp' || interaction.commandName === 'setlevel') {
-      const adminRole = ctx.roleOf(interaction.guild, 'admin');
-      const isAdmin = ctx.isOwner(interaction.member) ||
-        interaction.member.permissions?.has?.('Administrator') ||
-        (adminRole && interaction.member.roles.cache.has(adminRole.id));
+      const isAdmin = ctx.canUse ? ctx.canUse(interaction.commandName, interaction.member)
+        : ctx.isAdmin ? ctx.isAdmin(interaction.member)
+        : ctx.isOwner(interaction.member) ||
+          interaction.member.permissions?.has?.('Administrator');
       if (!isAdmin)
-        return interaction.reply({ ephemeral: true, embeds: [ctx.embed('admin only', 'Only admins can change XP or levels.')] });
+        return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('admin only', 'Only admins can change XP or levels.')] });
       const target = interaction.options.getUser('user', true);
       const rec = ctx.user(target.id); const before = rec.xp || 0;
       if (interaction.commandName === 'setlevel') rec.xp = xpForLevel(interaction.options.getInteger('level', true));
@@ -140,7 +140,7 @@ export default {
         `» ${target.tag} · ${before} → ${rec.xp} XP · level ${levelFromXp(rec.xp)} · by ${interaction.user.tag}` +
         (sync.added.length ? `\n» roles added: @${sync.added.join(', @')}` : '') +
         (sync.removed.length ? `\n» roles removed: @${sync.removed.join(', @')}` : ''), 'mod');
-      return interaction.reply({ embeds: [ctx.embed('XP updated',
+      return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('XP updated',
         `**${target.username}** is now **level ${levelFromXp(rec.xp)}**\n\n${ctx.SEP}\n\n» XP: ${before} → **${rec.xp}**` +
         (sync.added.length ? `\n\n» Role unlocked: **@${sync.added.join(', @')}**` : '') +
         (sync.removed.length ? `\n\n» Role removed: @${sync.removed.join(', @')}` : '') +
@@ -151,9 +151,9 @@ export default {
       const { sorted, position } = rankOf(db, interaction.user.id);
       const lines = await Promise.all(sorted.slice(0, 10).map(async (x, i) => {
         const u = ctx.client.users.cache.get(x.uid) || await ctx.client.users.fetch(x.uid).catch(() => null);
-        return `**${i + 1}.** ${u ? u.username : `<@${x.uid}>`} — lvl ${levelFromXp(x.xp)} · ${x.xp} XP`;
+        return `**${i + 1}.** ${u ? u.username : 'member'} — lvl ${levelFromXp(x.xp)} · ${x.xp} XP`;
       }));
-      return interaction.reply({ embeds: [ctx.embed('leaderboard',
+      return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('leaderboard',
         (lines.join('\n') || 'No XP yet. Chat to start levelling up.') +
         `\n\n${ctx.SEP}\n» your position: #${position}`)] });
     }
@@ -161,7 +161,7 @@ export default {
     const p = levelProgress(db.users[target.id]?.xp || 0); // read-only lookup
     const { position, total } = rankOf(db, target.id);
     const span = p.intoLevel + p.neededForNext;
-    return interaction.reply({ embeds: [ctx.embed(`${target.username} · level ${p.level}`,
+    return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed(`${target.username} · level ${p.level}`,
       `${progressBar(p.intoLevel, span)} ${pct(p.intoLevel, span)}%\n\n${ctx.SEP}\n\n` +
       `» **Rank:** #${position} of ${total}\n\n` +
       `» **XP:** ${p.xp} total\n\n` +
