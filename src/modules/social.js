@@ -22,7 +22,7 @@ export default {
       if (target.bot) return interaction.reply({ ephemeral: true, embeds: [embed('buddy', 'A bot cannot be your buddy. Pick a human.')] });
       const r = buddySet(db.buddy, interaction.user.id, target.id); save();
       if (!r.ok) return interaction.reply({ ephemeral: true, embeds: [embed('buddy',
-        r.reason === 'self' ? 'You cannot be your own buddy.' : `You are already buddies with <@${r.buddy}>.`)] });
+        r.reason === 'self' ? 'You cannot be your own buddy.' : r.reason === 'cooldown' ? 'Wait a bit before changing buddy requests.' : `You are already buddies with <@${r.buddy}>.`)] });
       return interaction.reply(r.paired
         ? { embeds: [embed('buddy paired', `${interaction.user} + ${target}\n\nMention each other when one of you goes quiet. Grow together.`)] }
         : { ephemeral: true, embeds: [embed('buddy request', `${target} has been asked.\n\nWhen they run \`/buddy set\` on you, you will be paired.`)] });
