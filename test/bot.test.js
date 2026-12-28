@@ -52,7 +52,7 @@ test('commands defined',()=>{
   assert.deepEqual(COMMANDS.map(c=>c.name),
     ['ping','help','commands','stats','load','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','volume',
-     'level','rank','leaderboard','daily','buddy','report','ticket','streak','supporter','setup','music']);
+     'level','rank','leaderboard','xp','setlevel','daily','buddy','report','ticket','streak','supporter','setup','music']);
   const music=COMMANDS.find(c=>c.name==='music');
   assert.deepEqual(music.options.map(o=>o.name),
     ['play','join','pause','resume','skip','queue','nowplaying','loop','shuffle','remove','stop','volume','leave']);
@@ -235,3 +235,35 @@ test('presence streaming custom status',()=>{
 });
 
 test('app description bio',()=>{assert.match(APP_DESCRIPTION,/^Serving at Desire/);assert.match(APP_DESCRIPTION,/discord\.gg\/ZUUQAH487w$/);});
+
+import {attemptPlan,YT_FORMATS,SELF_TEST_URL} from '../src/lib/ytdlp.js';
+import {findOwnEmbed,ticketOwnerFromChannel,isTicketChannel,mergeSupporterCounts} from '../src/lib/stateless.js';
+test('music attempt plan clients x formats',()=>{
+  const plan=attemptPlan();
+  assert.equal(plan.length,15);
+  assert.deepEqual(plan[0],{client:'web',format:'bestaudio/best'});
+  assert.deepEqual(plan.at(-1),{client:'web_embedded',format:'worstaudio/worst'});
+  assert.ok(YT_FORMATS.includes('best'));
+  assert.match(SELF_TEST_URL,/youtube\.com\/watch\?v=/);
+});
+test('stateless rediscovery helpers',()=>{
+  const msgs=[{author:{id:'b1'},embeds:[{title:'Rules'}]},{author:{id:'x'},embeds:[{title:'Rules'}]}];
+  assert.equal(findOwnEmbed(msgs,'b1',['Rules']).author.id,'b1');
+  assert.equal(findOwnEmbed(msgs,'zz',['Rules']),null);
+  assert.equal(isTicketChannel({name:'ticket-da'}),true);
+  assert.equal(ticketOwnerFromChannel({topic:'ticket-owner:123456789'},'bot'), '123456789');
+  assert.equal(ticketOwnerFromChannel({topic:'',permissionOverwrites:[{id:'bot',type:1},{id:'999999999',type:1},{id:'111111111',type:0}]},'bot'),'999999999');
+  const rec={helpMessages:60,learnPosts:1};
+  mergeSupporterCounts(rec,{help:5,learn:3});
+  assert.deepEqual(rec,{helpMessages:60,learnPosts:3}); // never lowers
+});
+test('admin xp commands + settings',()=>{
+  const xp=COMMANDS.find(c=>c.name==='xp'), sl=COMMANDS.find(c=>c.name==='setlevel');
+  assert.deepEqual(xp.options.map(o=>o.name),['add','remove','set']);
+  assert.equal(xp.default_member_permissions,'8');
+  assert.equal(sl.default_member_permissions,'8');
+  const setup=COMMANDS.find(c=>c.name==='setup');
+  const keys=setup.options.find(o=>o.name==='value').options[0].choices.map(c=>c.value);
+  for(const k of ['xp-min','xp-max','daily-hour','welcome-text']) assert.ok(keys.includes(k),k);
+  assert.ok(keys.length<=25);
+});
