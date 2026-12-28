@@ -1,4 +1,4 @@
-import { nextProgressStreak, streakFlame } from '../lib/streak.js';
+import { nextProgressStreak, streakFlame, effectiveStreak } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
 
 // #progress snap-streak: post progress -> bot replies Day N embed.
@@ -9,7 +9,7 @@ export default {
   async onMessage(msg, ctx) {
     if (msg.channel.id !== ctx.channelId(msg.guild, 'progress')) return true;
     const rec = ctx.user(msg.author.id);
-    const r = nextProgressStreak(rec, istDateString());
+    const r = nextProgressStreak(rec, istDateString(msg.createdAt));
     rec.progressStreak = { count: r.count, lastDate: r.lastDate, best: r.best };
     ctx.save();
     if (r.alreadyToday) return true; // ek din me ek hi streak reply
@@ -28,18 +28,19 @@ export default {
     if (sub === 'leaderboard') {
       const sorted = Object.entries(db.users)
         .map(([uid, r]) => ({ uid, s: r.progressStreak || { count: 0, best: 0 } }))
-        .filter(x => x.s.count > 0).sort((a, b) => b.s.count - a.s.count).slice(0, 10);
+        .map(x => ({ ...x, eff: effectiveStreak(x.s, istDateString()) })).filter(x => x.eff > 0).sort((a, b) => b.eff - a.eff || (b.s.best||0)-(a.s.best||0)).slice(0, 10);
       const medals = ['🥇', '🥈', '🥉'];
       const lines = await Promise.all(sorted.map(async (x, i) => {
         const u = await ctx.client.users.fetch(x.uid).catch(() => null);
-        return `${medals[i] || `**${i + 1}.**`} ${u ? u.username : `<@${x.uid}>`} — ${streakFlame(x.s.count)} Day ${x.s.count} · best ${x.s.best}`;
+        return `${medals[i] || `**${i + 1}.**`} ${u ? u.username : `<@${x.uid}>`} — ${streakFlame(x.eff)} Day ${x.eff} · best ${x.s.best}`;
       }));
       return interaction.reply({ embeds: [ctx.embed('🔥 streak leaderboard',
-        lines.join('\n\n') || 'Abhi koi streak ni hai. #progress me post karke Day 1 start karo. 🤍')] });
+        lines.join('\n') || 'Abhi koi streak ni hai. #progress me post karke Day 1 start karo. 🤍')] });
     }
     const target = interaction.options.getUser?.('user') || interaction.user;
-    const s = ctx.user(target.id).progressStreak || { count: 0, best: 0, lastDate: null };
+    const raw = ctx.user(target.id).progressStreak || { count: 0, best: 0, lastDate: null };
     const today = istDateString();
+    const s = { ...raw, count: effectiveStreak(raw, today) };
     return interaction.reply({ embeds: [ctx.embed(`${streakFlame(s.count)} ${target.username} · streak`,
       s.count
         ? `**Day ${s.count}** ${s.lastDate === today ? '(aaj ka ho gaya ✅)' : '(aaj #progress me post karna hai)'}\n\n» Best streak: **${s.best} din**\n\nRoz progress post karo, streak badhta rahega — koi limit ni.`
