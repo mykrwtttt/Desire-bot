@@ -18,7 +18,7 @@ export default {
     if (st.dup >= 2) reasons.push('repeated same message');
     if (reasons.length && !isStaff(msg.member)) {
       await log(msg.guild, '🛡️ automod flag',
-        `» ${msg.author.tag} in #${msg.channel.name}\n» ${reasons.join(', ')}\n» ${msg.content.slice(0, 300)}`);
+        `» ${msg.author.tag} in #${msg.channel.name}\n» ${reasons.join(', ')}\n» ${msg.content.slice(0, 300)}`, 'mod');
       await msg.delete().catch(() => {}); return false;
     }
     return true; // false = stop later modules (message deleted)
