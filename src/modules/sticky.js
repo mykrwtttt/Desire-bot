@@ -95,15 +95,12 @@ export default {
     const payload = this.payloadFor(channel); if (!payload) return;
     this.lastRefreshAt ??= {};
     const db = getDb();
-    let oldId = db.sticky[channel.id];
-    if (!oldId) { // restart with lost data: find own sticky in history
-      const title = payload.embeds[0].data.title;
-      const hist = await channel.messages.fetch({ limit: 30 }).catch(() => null);
-      // Legacy emoji titles included so the old sticky is replaced,
-      // not duplicated, after the title-emoji cleanup.
-      oldId = hist?.find(m => m.author.id === client.user.id &&
-        [title, `🤍 ${title}`, `📸 ${title}`].includes(m.embeds[0]?.title))?.id;
-    }
+    // Server is source of truth: scan history first, saved id fallback.
+    const title = payload.embeds[0].data.title;
+    const hist = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+    let oldId = hist?.find(m => m.author.id === client.user.id &&
+      [title, `🤍 ${title}`, `📸 ${title}`].includes(m.embeds[0]?.title))?.id
+      || db.sticky[channel.id];
     // Edit in place when the sticky is already the bottom message
     // (boot/content refresh); only repost when it must move to bottom.
     if (oldId && channel.lastMessageId === oldId) {
