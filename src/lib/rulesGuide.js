@@ -32,16 +32,33 @@ export function serverMapText(mention, SEP) {
   return `${SEP}\n\n${lines}\n\n${SEP}`;
 }
 
+// Guide = features/commands + what posting in each channel earns.
+// Same visual style as the server map: bold heading, blank-line spacing,
+// divider between sections. (The map already explains the channels.)
 export function guideText(mention, SEP) {
   return `${SEP}\n\n` +
-    `👋 **Start here** — read ${mention('rules')}, then give your intro in ${mention('intro')}: your name, your goal, and what you are struggling with.\n\n` +
-    `🎯 **Daily goals** — every morning set one small goal in ${mention('daily')}, and come back at night to say how it went. Simple, but it keeps you honest.\n\n` +
-    `🎧 **Silent focus** — sit in ${mention('focus')} and work quietly with others. No talking there, on purpose. Want to talk instead? ${mention('lounge')} is for that.\n\n` +
-    `📸 **Progress** — share your wins and progress pics in ${mention('progress')} and watch your streak grow.\n\n` +
-    `🆘 **Help** — stuck on something? Open a post in ${mention('help')} for help, advice or a second opinion. Helpers will guide you.\n\n` +
-    `📚 **Resources** — free guides, courses and useful links shared by members in ${mention('resources')}.\n\n` +
-    `🤝 **Partner** — find an accountability buddy in ${mention('partner')} and grow together every day.\n\n` +
-    `⭐ **Levels and commands** — stay active to earn XP and roles; level ups show in ${mention('lvl')}. Bot commands work in ${mention('cmds')} — try \`/help\`. ` +
-    `Server updates land in ${mention('news')}, everyday talk is in ${mention('chat')}, and ${mention('bump')} is where you help Desire grow.\n\n` +
+    `**features & commands**\n\n` +
+    `🤝 **Buddy** — \`/buddy set @user\` asks someone to be your accountability buddy; they accept by running \`/buddy set\` on you. \`/buddy show\` and \`/buddy remove\` manage the pairing. No buddy yet? Find one in ${mention('partner')}.\n\n` +
+    `🎯 **Daily** — \`/daily\` shows today's quote and one small task. The same post lands in ${mention('daily')} every morning — react, reply in the thread, and do the task.\n\n` +
+    `🔥 **Streak** — \`/streak show\` is your streak, \`/streak leaderboard\` is the top streaks. Only real activity counts: posting in ${mention('progress')}, ${mention('help')}, ${mention('resources')} or ${mention('partner')} on consecutive days. Chat does not count.\n\n` +
+    `⭐ **Levels** — stay active to earn XP. \`/rank\` shows your level, XP and server position; \`/leaderboard\` shows the top members. Level ups land in ${mention('lvl')}.\n\n` +
+    `🎧 **Music** — join ${mention('lounge')} and use \`/play\` with a song name or YouTube link in ${mention('cmds')}. Also \`/skip\`, \`/stop\`, \`/queue\`, \`/pause\`, \`/resume\`, \`/volume\`, \`/nowplaying\`, \`/loop\` and \`/shuffle\`.\n\n` +
+    `🆘 **Report** — \`/report\` opens a private ticket with the staff. Use it for problems, reports or anything private.\n\n` +
+    `💛 **Supporter progress** — \`/supporter\` shows how close you are to the supporter role. Every command is listed by \`/help\` in ${mention('cmds')}.\n\n` +
+    `${SEP}\n\n` +
+    `**what posting earns you**\n\n` +
+    `📸 ${mention('progress')} — post your daily win or progress pic: that day counts for your **streak**, and you earn XP.\n\n` +
+    `🆘 ${mention('help')} — reply and help others: **10 helpful replies** earn the **@help helper** role. Helping also counts for your streak and XP, and 50 help replies go toward supporter.\n\n` +
+    `📚 ${mention('resources')} — share free guides, courses and useful links: **10 shares** earn the **@resources helper** role, and 3 posts go toward supporter. Counts for your streak too.\n\n` +
+    `🤝 ${mention('partner')} — post what you are working on and support others: **10 contributions** earn the **@partner helper** role, and it counts for your streak. Pick the **@looking for partner** role in onboarding and the bot mentions you when someone matching is still looking.\n\n` +
+    `🚀 ${mention('bump')} — run \`/bump\` to bump Desire on DISBOARD: **5 successful bumps** earn the **@supporter** role. Voting on Top.gg from the pinned note helps Desire grow too.\n\n` +
+    `💬 ${mention('chat')} and ${mention('intro')} — talking and introducing yourself earn XP toward your levels. ${mention('daily')} is for reacting and replying to the daily task — it does not count for the streak.\n\n` +
+    `${SEP}\n\n` +
+    `**roles & perks**\n\n` +
+    `🌱 **@member** — given automatically when you join.\n\n` +
+    `⭐ **@lvl 5** — reach level 5: external emojis and stickers, attach files, embed links, threads, stream and soundboard.\n\n` +
+    `⭐ **@lvl 10** — reach level 10: everything from lvl 5, plus private threads, change your nickname and priority speaker in voice.\n\n` +
+    `💛 **@supporter** — 5 successful bumps in ${mention('bump')}, or 50 help replies plus 3 resource posts. Check progress with \`/supporter\`.\n\n` +
+    `🛟 **Helper roles** — @help helper, @resources helper and @partner helper for 10 real contributions in that forum. Helpers get mentioned when someone still needs help.\n\n` +
     `${SEP}\n\nGet a little better every day.`;
 }
