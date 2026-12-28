@@ -2,9 +2,9 @@
 // light). Handler for each name lives in src/modules/<feature>.js.
 const sub = (name, description, options) => ({ name, description, type: 1, ...(options ? { options } : {}) });
 const choices = (arr) => arr.map(v => ({ name: v, value: v }));
-const CHANNEL_KEYS = ['cmds','logs','lvl','help','resources','intro','progress','daily','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category'];
+const CHANNEL_KEYS = ['cmds','logs','mod-logs','join-logs','message-logs','voice-logs','bot-logs','report','lvl','help','resources','intro','progress','daily','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category'];
 const ROLE_KEYS = ['member','updates','supporter','lvl5','lvl10','mod','admin','bump'];
-const FEATURE_KEYS = ['welcome','automod','supporter','levels','sticky','social','tickets','music','daily','moderation'];
+const FEATURE_KEYS = ['welcome','logs','rules','streak','automod','supporter','levels','sticky','social','tickets','music','daily','moderation'];
 const VALUE_KEYS = ['automod-delete','invite','owner-id','music-max-queue','music-idle-leave-sec','supporter-help','supporter-learn','daily-xp','xp-cooldown-sec','sticky-intro','sticky-progress','sticky-bump'];
 const userOpt = (required = true) => ({ name: 'user', description: 'User', type: 6, required });
 const reasonOpt = { name: 'reason', description: 'Reason', type: 3, required: false };
@@ -44,12 +44,18 @@ export const COMMANDS = [
   { name: 'volume', description: 'Music volume (0-150)', options: [
     { name: 'percent', description: 'Volume percent', type: 4, required: true, min_value: 0, max_value: 150 }] },
   { name: 'level', description: 'Show your level and XP', options: [{ name: 'user', description: 'Whose level to show', type: 6, required: false }] },
+  { name: 'rank', description: 'Show rank card (level, XP, server position)', options: [{ name: 'user', description: 'Whose rank to show', type: 6, required: false }] },
+  { name: 'leaderboard', description: 'Top members by XP' },
   { name: 'daily', description: 'Claim your daily check-in and grow your streak' },
   { name: 'buddy', description: 'Accountability buddy', options: [
     sub('set', 'Ask someone to be your buddy (they accept by setting you back)', [{ name: 'user', description: 'Your buddy', type: 6, required: true }]),
     sub('show', 'Show your current buddy'),
     sub('remove', 'Remove your buddy pairing')] },
   { name: 'report', description: 'Open a private ticket / report', options: [{ name: 'reason', description: 'What is it about?', type: 3, required: false }] },
+  { name: 'ticket', description: 'Open a private ticket', options: [{ name: 'reason', description: 'What is it about?', type: 3, required: false }] },
+  { name: 'streak', description: 'Progress streak (#progress daily posts)', options: [
+    sub('show', 'Your streak', [{ name: 'user', description: 'Whose streak', type: 6, required: false }]),
+    sub('leaderboard', 'Top streaks')] },
   { name: 'supporter', description: 'Show your supporter progress (help 50 + resources 3)' },
   { name: 'setup', description: 'Owner only: set channels, roles, values, features', options: [
     sub('show', 'Show current setup'),

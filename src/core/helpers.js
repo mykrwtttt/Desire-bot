@@ -1,18 +1,23 @@
 import { EmbedBuilder, PermissionFlagsBits } from 'discord.js';
-import { SEP, EMBED_COLOR, FOOTER } from '../lib/ui.js';
+import { SEP, EMBED_COLOR, FOOTER, AUTHOR } from '../lib/ui.js';
 
 export { SEP };
+// Every Desire embed: author 'Desire' + bot logo, dark colour, timestamp,
+// NO footer unless explicitly asked (da: footer me bot naam ni chahiye).
 export const embed = (title, description, opts = {}) => {
-  const e = new EmbedBuilder().setColor(EMBED_COLOR).setDescription(description);
-  if (opts.footer !== false) e.setFooter({ text: FOOTER });
-  if (opts.author) e.setAuthor({ name: opts.author, iconURL: opts.authorIcon || undefined });
+  const e = new EmbedBuilder().setColor(opts.color ?? EMBED_COLOR).setTimestamp();
+  if (description) e.setDescription(description);
+  if (opts.author !== false)
+    e.setAuthor({ name: opts.author || AUTHOR, iconURL: opts.authorIcon || undefined });
+  if (opts.footer) e.setFooter({ text: opts.footer === true ? FOOTER : opts.footer });
   if (title) e.setTitle(title);
+  if (opts.thumbnail) e.setThumbnail(opts.thumbnail);
+  if (opts.image) e.setImage(opts.image);
+  if (opts.fields?.length) e.addFields(opts.fields);
   return e;
 };
 // ctx = { client, config, db helpers, embed, SEP, roleOf, channelOf,
-//         channelId, log, isStaff, isOwner, isEnabled, saveSettings }
-// Every feature module receives ctx; modules never import each other.
-// Channels/roles resolve by /setup-picked ID first, then by name fallback.
+//         channelId, log, logTo, isStaff, isOwner, isEnabled, saveSettings }
 export function makeContext(client, config, store, extra = {}) {
   const roleOf = (guild, key) => {
     const r = config.roles[key];
@@ -27,11 +32,19 @@ export function makeContext(client, config, store, extra = {}) {
       (c.name && guild.channels.cache.find(x => x.name.toLowerCase() === c.name)) || null;
   };
   const channelId = (guild, key) => channelOf(guild, key)?.id || config.channels[key]?.id || '';
-  async function log(guild, title, desc) {
-    const ch = channelOf(guild, 'logs');
-    if (ch?.isTextBased()) await ch.send({ embeds: [embed(title, desc)] }).catch(() => {});
+  // ctx.embed carries the bot logo automatically.
+  const ctxEmbed = (title, description, opts = {}) =>
+    embed(title, description, { authorIcon: client.user?.displayAvatarURL?.(), ...opts });
+  // Log routing: kind = logs | mod | join | message | voice.
+  // Falls back to #logs if the split channel is missing.
+  const LOG_KEYS = { logs: 'logs', general: 'logs', mod: 'mod-logs', join: 'join-logs',
+    message: 'message-logs', voice: 'voice-logs', bot: 'bot-logs' };
+  async function logTo(guild, kind, title, desc, opts = {}) {
+    const ch = channelOf(guild, LOG_KEYS[kind] || 'logs') || channelOf(guild, 'logs');
+    if (ch?.isTextBased())
+      await ch.send({ embeds: [ctxEmbed(title, desc, opts)] }).catch(() => {});
   }
-  // Owner = da: OWNER_ID / /setup owner-id if set, else/alongside guild owner.
+  const log = (guild, title, desc, kind = 'logs') => logTo(guild, kind, title, desc);
   const isOwner = (member) => !!member && (
     (!!config.ownerId && member.id === config.ownerId) ||
     member.id === member.guild?.ownerId);
@@ -39,5 +52,5 @@ export function makeContext(client, config, store, extra = {}) {
     member.permissions.has(PermissionFlagsBits.Administrator) ||
     ['mod', 'admin'].some(k => { const r = roleOf(member.guild, k); return r && member.roles.cache.has(r.id); }));
   const isEnabled = (name) => !config.disabledFeatures.includes(name);
-  return { client, config, ...store, ...extra, embed, SEP, roleOf, channelOf, channelId, log, isStaff, isOwner, isEnabled };
+  return { client, config, ...store, ...extra, embed: ctxEmbed, SEP, roleOf, channelOf, channelId, log, logTo, isStaff, isOwner, isEnabled };
 }

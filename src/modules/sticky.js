@@ -1,12 +1,16 @@
 import { Events } from 'discord.js';
 import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js';
 
-// Sticky embeds in #intro, #progress and #bump, reposted (debounced) as
-// the channel moves so they always sit at the bottom. #bump sticky has
-// heart emojis, spacing, blue masked links and NO footer.
-// LOOP GUARD (solitary incident): ignore own messages, webhooks and ALL
-// other bots except DISBOARD's bump reply, plus a per-channel cooldown —
-// two sticky bots can never bounce each other forever.
+// Sticky embeds in #intro, #progress and #bump. Posted on boot (all three,
+// after setup-on-boot has had time to create/fix channels) and reposted at
+// the bottom as the channel moves. Old sticky is deleted, never duplicated:
+// tracked id in data + history scan for own sticky title on boot.
+// LOOP GUARD (solitary incident): ignore own/webhook/other-bot messages
+// except DISBOARD bump reply, plus per-channel cooldown.
+const TITLES = {
+  intro: '🤍 introduce yourself',
+  progress: '📸 your daily progress',
+};
 export default {
   name: 'sticky',
   register(ctx) {
@@ -14,52 +18,80 @@ export default {
     this.timers = {};
     this.lastRefreshAt = {};
     ctx.client.on(Events.MessageCreate, (msg) => {
-      if (!msg.guild) return;
-      if (!ctx.isEnabled('sticky')) return;
+      if (!msg.guild || !ctx.isEnabled('sticky')) return;
+      if (!this.keyFor(msg.channel)) return;
       if (!stickyShouldRepost(
         { authorId: msg.author.id, authorBot: msg.author.bot, webhookId: msg.webhookId },
         ctx.client.user?.id, this.lastRefreshAt[msg.channel.id] || 0)) return;
-      if (!this.payloadFor(msg.channel)) return;
       this.schedule(msg.channel);
     });
     ctx.client.once(Events.ClientReady, async (c) => {
-      const guild = c.guilds.cache.get(ctx.config.guildId);
-      if (!guild) return;
-      const ch = ctx.channelOf(guild, 'bump');
-      if (ch?.isTextBased()) this.schedule(ch, 2_000);
+      // Wait for bootsetup, then post every sticky (retry once if a channel
+      // was only just created and cache is cold).
+      for (const delay of [8_000, 30_000]) {
+        setTimeout(async () => {
+          const guild = c.guilds.cache.get(ctx.config.guildId) || c.guilds.cache.first();
+          if (!guild) return;
+          await guild.channels.fetch().catch(() => {});
+          for (const key of ['intro', 'progress', 'bump']) {
+            const ch = ctx.channelOf(guild, key);
+            if (ch?.isTextBased()) this.schedule(ch, 1_000);
+          }
+        }, delay);
+      }
     });
   },
+  keyFor(channel) {
+    const { channelId } = this.ctx;
+    for (const key of ['intro', 'progress', 'bump'])
+      if (channel.id === channelId(channel.guild, key)) return key;
+    return null;
+  },
   payloadFor(channel) {
-    const { config, SEP, channelId, embed } = this.ctx;
-    if (channel.id === channelId(channel.guild, 'bump'))
-      return { embeds: [embed(config.stickyBumpTitle, config.stickyBumpText, { footer: false })] };
-    if (channel.id === channelId(channel.guild, 'intro'))
-      return { embeds: [embed(null, config.stickyIntroText ||
-        `${SEP}\n**Intro** · name · goal · current problem\n` +
-        `Intros only here. hi/hello & discussion → #chat.\nNo ban for small mistakes, repeated rule-breaking will get action.\n${SEP}`)] };
-    if (channel.id === channelId(channel.guild, 'progress'))
-      return { embeds: [embed(null, config.stickyProgressText ||
-        `${SEP}\n**Progress** · today's win · progress · setup · food\n` +
-        `Post it. Support others — small wins count too.\n${SEP}`)] };
+    const { config, SEP, embed } = this.ctx;
+    const key = this.keyFor(channel);
+    if (key === 'bump')
+      return { embeds: [embed(config.stickyBumpTitle, config.stickyBumpText)] };
+    if (key === 'intro')
+      return { embeds: [embed(TITLES.intro, config.stickyIntroText ||
+        `New here? Say hello properly. 🤍\n\n${SEP}\n\n` +
+        `👋 **Your name** — what should we call you?\n\n` +
+        `🎯 **Your goal** — study, fitness, habits, anything\n\n` +
+        `🧩 **Current problem** — where are you stuck right now?\n\n${SEP}\n\n` +
+        `Intros only here. hi/hello and discussion → #chat.\n` +
+        `Small mistakes are fine. Repeated rule-breaking will get action.`)] };
+    if (key === 'progress')
+      return { embeds: [embed(TITLES.progress, config.stickyProgressText ||
+        `Post your win here, however small. 🤍\n\n${SEP}\n\n` +
+        `📸 **Progress pics** — setup, food, workout, study desk\n\n` +
+        `✅ **Daily wins** — goal done, streak kept, task finished\n\n` +
+        `🤝 **Support others** — react and reply, small wins count too\n\n${SEP}\n\n` +
+        `Casual photos go to #chat. This channel is your proof of growth.`)] };
     return null;
   },
   schedule(channel, delay = 3_000) {
-    // Cooldown: never repost more than once per STICKY_MIN_INTERVAL_MS.
     const wait = Math.max(delay,
       STICKY_MIN_INTERVAL_MS - (Date.now() - (this.lastRefreshAt?.[channel.id] || 0)));
     clearTimeout(this.timers[channel.id]);
     this.timers[channel.id] = setTimeout(() => this.refresh(channel), wait);
   },
   async refresh(channel) {
-    const { getDb, save } = this.ctx;
+    const { getDb, save, client } = this.ctx;
     const payload = this.payloadFor(channel); if (!payload) return;
     this.lastRefreshAt ??= {};
     this.lastRefreshAt[channel.id] = Date.now();
-    const db = getDb(), oldId = db.sticky[channel.id];
+    const db = getDb();
+    let oldId = db.sticky[channel.id];
+    if (!oldId) { // restart with lost data: find own sticky in history
+      const title = payload.embeds[0].data.title;
+      const hist = await channel.messages.fetch({ limit: 30 }).catch(() => null);
+      oldId = hist?.find(m => m.author.id === client.user.id &&
+        m.embeds[0]?.title === title)?.id;
+    }
     const msg = await channel.send(payload).catch(() => null);
     if (!msg) return;
     db.sticky[channel.id] = msg.id; save();
     if (oldId && oldId !== msg.id) await channel.messages.delete(oldId).catch(() => {});
   },
-  async onMessage() { return true; }, // real work in register() hook above
+  async onMessage() { return true; },
 };

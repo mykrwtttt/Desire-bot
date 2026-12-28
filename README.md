@@ -120,3 +120,7 @@ GitHub Actions temporary hosting: `.github/workflows/desire-bot.yml`
 Bot invite permissions chahiye: Manage Channels, Manage Roles, Manage Messages,
 Send Messages, Embed Links, Attach Files, Read Message History, Connect, Speak.
 Developer Portal intents: Server Members + Message Content ON.
+
+## Music / YouTube bot-check
+
+Datacenter IPs (GitHub Actions) often get YouTube's "Sign in to confirm you're not a bot". The bot rotates yt-dlp player clients (`android_vr`, `tv_downgraded`, `web_embedded`), uses `--js-runtimes node`, optionally uses a bgutil PO-token provider if `POT_PROVIDER_URL` is set, and finally falls back to the same title on SoundCloud so music still plays. No cookies are used. A hard-flagged IP may still block YouTube itself; SoundCloud fallback is the guarantee.

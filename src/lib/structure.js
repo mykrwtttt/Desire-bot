@@ -38,7 +38,12 @@ export const STRUCTURE = [
     { name: 'focus', type: 'voice', perms: { view: true, connect: true, speak: false, soundboard: false, stream: false } },
   ]},
   { category: 'staff', channels: [
-    { name: 'logs', type: 'text', topic: 'Bot and server logs.', perms: staff, staffOnly: true },
+    { name: 'logs', type: 'text', topic: 'General bot setup and server logs.', perms: staff, staffOnly: true },
+    { name: 'mod-logs', type: 'text', topic: 'Ban, kick, timeout, warn, purge and automod logs.', perms: staff, staffOnly: true },
+    { name: 'join-logs', type: 'text', topic: 'Member join and leave logs.', perms: staff, staffOnly: true },
+    { name: 'message-logs', type: 'text', topic: 'Deleted and edited message logs.', perms: staff, staffOnly: true },
+    { name: 'voice-logs', type: 'text', topic: 'Voice join, leave and move logs.', perms: staff, staffOnly: true },
+    { name: 'bot-logs', type: 'text', topic: 'Bot startup, setup, errors and music failures.', perms: staff, staffOnly: true },
     { name: 'report', type: 'text', topic: 'Staff reports.', perms: staff, staffOnly: true },
     { name: 'storage', type: 'text', topic: 'Staff storage.', perms: staff, staffOnly: true },
   ]},

@@ -3,7 +3,7 @@ import {dirname} from 'node:path';
 // Tiny JSON store. Fine for one small server; back up data/db.json.
 // If HostMyBot disk is not persistent, move this to an external DB later.
 const FILE=process.env.DATA_FILE||'data/db.json';
-const empty=()=>({users:{},buddy:{pairs:{},pending:{}},sticky:{},tickets:{},warnings:{}});
+const empty=()=>({users:{},buddy:{pairs:{},pending:{}},sticky:{},rules:{},tickets:{},warnings:{}});
 let db=empty(),timer=null;
 try{ if(existsSync(FILE)) db={...empty(),...JSON.parse(readFileSync(FILE,'utf8'))}; }
 catch(e){ console.error('db load failed, starting empty:',e.message); }

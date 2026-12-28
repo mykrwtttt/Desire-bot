@@ -2,7 +2,7 @@ import { PermissionFlagsBits } from 'discord.js';
 import { loadavg, totalmem, freemem } from 'node:os';
 import {
   PREFIX, parseDuration, MAX_TIMEOUT_MS, formatUptime,
-  purgeBatches, PURGE_MAX, PURGE_OLD_INDIVIDUAL_CAP, helpText,
+  purgeBatches, PURGE_MAX, PURGE_OLD_INDIVIDUAL_CAP, helpText, helpFields,
 } from '../lib/moderation.js';
 
 // Moderation + utility, slash AND prefix (!). Hardcoded Desire behaviour:
@@ -76,13 +76,15 @@ export default {
   // Shared core: slash and prefix both build `a` (args) + `reply`.
   async run(cmd, a, env, ctx) {
     const { guild, member, channel, reply } = env;
-    const log = (title, desc) => ctx.log(guild, title, desc);
+    const log = (title, desc) => ctx.log(guild, title, desc, 'mod');
+    const ok = (title, desc, opts) => reply({ embeds: [ctx.embed(title, desc)] }, opts);
+    const err = (desc) => reply({ embeds: [ctx.embed('🤍 Desire', desc)] });
     if (cmd === 'help' || cmd === 'commands')
-      return reply({ embeds: [ctx.embed('Desire commands', helpText(ctx.SEP))] });
+      return reply({ embeds: [ctx.embed('🤍 Desire commands', null, { fields: helpFields() })] });
     if (cmd === 'stats' || cmd === 'load') {
       const mem = process.memoryUsage();
       const mb = (n) => `${(n / 1048576).toFixed(0)} MB`;
-      return reply({ embeds: [ctx.embed('Desire stats',
+      return reply({ embeds: [ctx.embed('📊 Desire stats',
         `${ctx.SEP}\n» ping: ${ctx.client.ws.ping}ms\n» uptime: ${formatUptime(process.uptime())}\n` +
         `» memory: ${mb(mem.rss)} (heap ${mb(mem.heapUsed)})\n` +
         `» CPU load (1/5/15m): ${loadavg().map(n => n.toFixed(2)).join(' / ')}\n` +
@@ -90,7 +92,7 @@ export default {
         `» server: ${guild.name} · ${guild.memberCount} members · ${guild.channels.cache.size} channels`)] });
     }
     if (!allowed(ctx, member, cmd))
-      return reply('ye command sirf mod/admin ke liye hai');
+      return err('Ye command sirf mod/admin ke liye hai.');
 
     if (cmd === 'purge') {
       const amount = Math.min(PURGE_MAX, Math.max(1, a.amount || 0));
@@ -99,16 +101,16 @@ export default {
       await log('purge', `${member.user.tag} ne #${channel.name} me ${r.deleted} messages saaf kiye` +
         (filter?.bots ? ' (bots only)' : filter?.userId ? ` (<@${filter.userId}> only)` : '') +
         (r.oldDeleted ? ` · ${r.oldDeleted} purane (14d+) individually` : ''));
-      return reply(`🧹 ${r.deleted} messages saaf ho gaye` +
+      return ok('🧹 purge done', `**${r.deleted} messages** saaf ho gaye in <#${channel.id}>` +
         (r.oldDeleted >= PURGE_OLD_INDIVIDUAL_CAP
-          ? ` · 14 din se purane ek-ek karke max ${PURGE_OLD_INDIVIDUAL_CAP} tak hi delete hote hai, phir se chalao` : ''),
+          ? `\n\n14 din se purane ek-ek karke max ${PURGE_OLD_INDIVIDUAL_CAP} tak hi delete hote hai, phir se chalao.` : ''),
         { autoDeleteSec: 5 });
     }
     if (cmd === 'slowmode') {
       const sec = Math.max(0, Math.min(21600, a.seconds ?? 0));
       await channel.setRateLimitPerUser(sec, `slowmode by ${member.user.tag}`);
       await log('slowmode', `${member.user.tag} · #${channel.name} · ${sec}s`);
-      return reply(sec ? `slowmode ${sec}s lag gaya` : 'slowmode band');
+      return ok('🐌 slowmode', sec ? `<#${channel.id}> me **${sec}s** slowmode lag gaya.` : `<#${channel.id}> ka slowmode band ho gaya.`);
     }
     if (cmd === 'lock' || cmd === 'unlock') {
       const everyone = guild.roles.everyone;
@@ -116,38 +118,38 @@ export default {
         { SendMessages: cmd === 'lock' ? false : null },
         { reason: `${cmd} by ${member.user.tag}` });
       await log(cmd, `${member.user.tag} · #${channel.name}`);
-      return reply(cmd === 'lock' ? '🔒 channel lock ho gaya' : '🔓 channel unlock ho gaya');
+      return ok(cmd === 'lock' ? '🔒 channel locked' : '🔓 channel unlocked', `<#${channel.id}> ${cmd === 'lock' ? 'lock' : 'unlock'} ho gaya.`);
     }
     // user-target actions
     const target = a.targetMember;
     const problem = targetProblem(ctx, member, target, cmd);
-    if (problem) return reply(problem);
+    if (problem) return err(problem);
     const reason = a.reason || 'no reason given';
     if (cmd === 'ban') {
-      if (!target.bannable && !ctx.isOwner(member)) return reply('mai isko ban ni kar sakta (role/permission)');
+      if (!target.bannable && !ctx.isOwner(member)) return err('Mai isko ban ni kar sakta (role/permission).');
       await target.ban({ reason: `${reason} — by ${member.user.tag}`,
         deleteMessageSeconds: Math.min(7, a.deleteDays || 0) * 86400 });
       await log('ban', `${target.user.tag} (${target.id}) · by ${member.user.tag} · ${reason}`);
-      return reply(`🔨 ${target.user.tag} ban ho gaya · ${reason}`);
+      return ok('🔨 banned', `**${target.user.tag}** ban ho gaya.\n\n» Reason: ${reason}`);
     }
     if (cmd === 'kick') {
-      if (!target.kickable && !ctx.isOwner(member)) return reply('mai isko kick ni kar sakta (role/permission)');
+      if (!target.kickable && !ctx.isOwner(member)) return err('Mai isko kick ni kar sakta (role/permission).');
       await target.kick(`${reason} — by ${member.user.tag}`);
       await log('kick', `${target.user.tag} (${target.id}) · by ${member.user.tag} · ${reason}`);
-      return reply(`👢 ${target.user.tag} kick ho gaya · ${reason}`);
+      return ok('👢 kicked', `**${target.user.tag}** kick ho gaya.\n\n» Reason: ${reason}`);
     }
     if (cmd === 'timeout') {
       const ms = parseDuration(a.duration);
-      if (!ms) return reply('duration aise do: 10m, 1h, 7d');
-      if (ms > MAX_TIMEOUT_MS) return reply('timeout max 28 din ka hota hai');
+      if (!ms) return err('Duration aise do: `10m`, `1h`, `7d`.');
+      if (ms > MAX_TIMEOUT_MS) return err('Timeout max 28 din ka hota hai.');
       await target.timeout(ms, `${reason} — by ${member.user.tag}`);
       await log('timeout', `${target.user.tag} · ${a.duration} · by ${member.user.tag} · ${reason}`);
-      return reply(`⏳ ${target.user.tag} ko ${a.duration} timeout · ${reason}`);
+      return ok('⏳ timeout', `**${target.user.tag}** ko **${a.duration}** timeout mila.\n\n» Reason: ${reason}`);
     }
     if (cmd === 'untimeout') {
       await target.timeout(null, `untimeout by ${member.user.tag}`);
       await log('untimeout', `${target.user.tag} · by ${member.user.tag}`);
-      return reply(`✅ ${target.user.tag} ka timeout hat gaya`);
+      return ok('✅ timeout removed', `**${target.user.tag}** ka timeout hat gaya.`);
     }
     if (cmd === 'warn') {
       const db = ctx.getDb();
@@ -155,9 +157,9 @@ export default {
       (db.warnings[target.id] ??= []).push({ by: member.id, reason, at: Date.now() });
       ctx.save();
       const count = db.warnings[target.id].length;
-      await target.send(`⚠️ **Desire warning** · ${reason} · total warnings: ${count}`).catch(() => {});
+      await target.send({ embeds: [ctx.embed('⚠️ Desire warning', `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nRules follow karo, hum sab yaha better banne aaye hai. 🤍`)] }).catch(() => {});
       await log('warn', `${target.user.tag} · warning #${count} · by ${member.user.tag} · ${reason}`);
-      return reply(`⚠️ ${target.user.tag} ko warning mili · total ${count} · ${reason}`);
+      return ok('⚠️ warning', `**${target.user.tag}** ko warning mili · total **${count}**\n\n» Reason: ${reason}`);
     }
   },
 
@@ -190,7 +192,7 @@ export default {
     if (!msg.content.startsWith(PREFIX)) return true;
     const parts = msg.content.slice(PREFIX.length).trim().split(/\s+/);
     const cmd = (parts.shift() || '').toLowerCase();
-    if (cmd === 'ping') { await msg.reply(`pong · ${ctx.client.ws.ping}ms`).catch(() => {}); return false; }
+    if (cmd === 'ping') { await msg.reply({ embeds: [ctx.embed('🏓 pong', `» Latency: **${ctx.client.ws.ping}ms**`)] }).catch(() => {}); return false; }
     if (!this.commands.includes(cmd)) return true; // music/other prefix handlers
     const mentioned = msg.mentions.members?.first() || null;
     const nums = parts.filter(p => /^\d+$/.test(p)).map(Number);

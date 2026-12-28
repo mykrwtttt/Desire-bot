@@ -52,10 +52,12 @@ export function purgeBatches(amount) {
 export const HELP_GROUPS = [
   ['🤍 Desire', [
     '/daily — daily check-in, streak + XP',
-    '/level [user] — level & XP',
+    '/level [user] · /rank [user] — level, XP, rank card',
+    '/leaderboard — top members by XP',
     '/buddy set|show|remove — accountability buddy',
     '/supporter — supporter progress',
-    '/report [reason] — private ticket',
+    '/report [reason] · /ticket [reason] — private ticket',
+    '/streak — progress streak · /streak leaderboard',
   ]],
   ['🎧 Music (lounge me, focus silent hai)', [
     '/play <song ya YouTube link> — play / queue',
@@ -83,3 +85,8 @@ export const HELP_GROUPS = [
 export const helpText = (sep) =>
   HELP_GROUPS.map(([title, lines]) => `**${title}**\n${lines.join('\n')}`).join(`\n${sep}\n`) +
   `\n${sep}\nPrefix hai \`${PREFIX}\` · slash commands #cmds me, moderation commands kisi bhi channel me.`;
+
+export const helpFields = () => [
+  ...HELP_GROUPS.map(([name, lines]) => ({ name, value: lines.join('\n') })),
+  { name: '🤍 Note', value: `Prefix hai \`${PREFIX}\` · slash commands #cmds me, moderation commands kisi bhi channel me.` },
+];

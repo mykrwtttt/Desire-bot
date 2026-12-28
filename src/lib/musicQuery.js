@@ -35,6 +35,7 @@ export function trackFromEntry(entry, requestedBy) {
     url,
     duration: entry.duration || 0,
     source: /soundcloud/i.test(url) ? 'soundcloud' : 'youtube',
+    thumbnail: entry.thumbnail || entry.thumbnails?.at(-1)?.url || null,
     requestedBy,
   };
 }
