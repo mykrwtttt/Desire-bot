@@ -7,10 +7,11 @@
 // Everything here is non-fatal: if the provider or update fails, music
 // still runs on the client ladder alone. Failures are reported through
 // the onLog callback (music module routes them to #bot-logs).
-import { spawn, execFile } from 'node:child_process';
-import { existsSync, accessSync, constants } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { resolve, dirname, delimiter } from 'node:path';
 import { POT_URL, PLUGIN_DIR } from './ytdlp.js';
+import { ytdlpCommand } from './ytdlpBin.js';
 
 export const STANDALONE = 'bin/yt-dlp-standalone';
 export const POT_BIN = 'bin/bgutil-pot';
@@ -51,9 +52,9 @@ export const potEnv = (env = process.env) => {
 };
 export const pluginDir = () =>
   existsSync(`${PLUGIN_DIR}/bgutil-ytdlp-pot-provider/yt_dlp_plugins`) || existsSync(`${PLUGIN_DIR}/yt_dlp_plugins`) ? PLUGIN_DIR : null;
-// Standalone yt-dlp bundles curl_cffi, so chrome impersonation works;
-// the youtube-dl-exec zipapp does not bundle it and would error.
-export const canImpersonate = () => existsSync(STANDALONE);
+// Impersonation needs curl_cffi: standalone + pip[default] bundle it,
+// the youtube-dl-exec zipapp does not. Ask the verified resolver.
+export const canImpersonate = () => ytdlpCommand().impersonate;
 
 async function pingPot(base = POT_URL) {
   try {
@@ -124,24 +125,15 @@ function spawnPot() {
   });
 }
 
-function updateYtdlp() {
-  if (!existsSync(STANDALONE)) return;
-  try { accessSync(STANDALONE, constants.W_OK); }
-  catch { return; } // not writable: skip quietly, postinstall already latest
-  execFile(STANDALONE, ['--update-to', 'nightly'],
-    { timeout: 90_000 }, (e, stdout, stderr) => {
-      const line = String(stdout || stderr || '').trim().split('\n').pop() || '';
-      if (e) onLog('yt-dlp update failed', `» ${line || e.message}`);
-      else console.log('yt-dlp update check:', line);
-    });
-}
 
 // Call once at bot startup. log(title, desc) -> #bot-logs.
 export function startPotProvider(log) {
   if (started) return readyPromise;
   started = true;
   if (typeof log === 'function') onLog = log;
-  updateYtdlp();
+  // No self-update: --update-to nightly replaced the binary while
+  // the self-test spawned it (zlib header corruption). postinstall
+  // fetches latest, verified, on every deploy instead.
   if (process.env.POT_PROVIDER_URL) {
     const base = process.env.POT_PROVIDER_URL.replace(/\/$/, '');
     readyPromise = waitReady(15_000, base).then(res => {
