@@ -36,6 +36,7 @@ export const COMMANDS = [
   { name: 'volume', description: 'Music volume (0-150)', options: [
     { name: 'percent', description: 'Volume percent', type: 4, required: true, min_value: 0, max_value: 150 }] },
   { name: 'rank', description: 'Show rank card (level, XP, server position)', options: [{ name: 'user', description: 'Whose rank to show', type: 6, required: false }] },
+  { name: 'profile', description: 'Show a member profile (level, streak, supporter, roles)', options: [{ name: 'user', description: 'Whose profile to show', type: 6, required: false }] },
   { name: 'leaderboard', description: 'Top members by XP' },
   { name: 'xp', description: 'Admin only: add, remove or set XP', options: [
     sub('add', 'Add XP to a user', [userOpt(), { name: 'amount', description: 'XP amount', type: 4, required: true, min_value: 1, max_value: 1000000 }]),
@@ -71,7 +72,15 @@ export const COMMANDS = [
     { name: 'thread', description: '#help post to force (default: this post)', type: 7, required: false, channel_types: [11] },
     { name: 'mode', description: 'force = post it now, test = preview only', type: 3, required: false,
       choices: [{ name: 'force', value: 'force' }, { name: 'test', value: 'test' }] }] },
+  { name: 'warnings', description: 'Staff only: show or clear a user warning history', options: [
+    sub('show', 'Show warning history', [userOpt()]),
+    sub('clear', 'Clear all warnings for a user', [userOpt()])] },
+  { name: 'announce', description: 'Staff only: post an announcement embed', options: [
+    { name: 'message', description: 'Announcement text (markdown links work)', type: 3, required: true, max_length: 2000 },
+    { name: 'channel', description: 'Channel to post in (default: #news)', type: 7, required: false, channel_types: [0, 5] },
+    { name: 'ping', description: 'Who to ping (default: none)', type: 3, required: false,
+      choices: [{ name: 'none', value: 'none' }, { name: 'updates', value: 'updates' }] }] },
 ];
 
-const PERMS = { purge:'8192', ban:'4', kick:'2', timeout:'1099511627776', untimeout:'1099511627776', warn:'1099511627776', slowmode:'16', lock:'16', unlock:'16', xp:'8', setlevel:'8', '247':'16', 'welcome-test':'8', 'leave-test':'8', 'partner-test':'8192', 'support-test':'8192' };
+const PERMS = { purge:'8192', ban:'4', kick:'2', timeout:'1099511627776', untimeout:'1099511627776', warn:'1099511627776', slowmode:'16', lock:'16', unlock:'16', xp:'8', setlevel:'8', '247':'16', 'welcome-test':'8', 'leave-test':'8', 'partner-test':'8192', 'support-test':'8192', warnings:'8192', announce:'8192' };
 for (const c of COMMANDS) if (PERMS[c.name]) c.default_member_permissions = PERMS[c.name];
