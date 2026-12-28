@@ -3,26 +3,31 @@ import { Events } from 'discord.js';
 // Rules embed: the bot itself posts + pins it in #rules on boot if missing.
 // Idempotent: tracked message id in data, else history/pin scan for own
 // rules embed. Existing embed is edited to current text, never duplicated.
-export const RULES_TITLE = 'Read this first';
-const LEGACY_TITLES = [RULES_TITLE, 'Desire — read this first', '🤍 Desire — read this first'];
+export const RULES_TITLE = 'Rules';
+const LEGACY_TITLES = [RULES_TITLE, 'Read this first', 'Desire — read this first', '🤍 Desire — read this first'];
 export const rulesText = (SEP) =>
-  `Desire: a really clean and well-managed server, made so you can just focus on yourself and not worry about anything else.\n\n${SEP}\n\n` +
-  `**What we offer**\n\n` +
-  `🔔 Daily goals — set one small goal in the morning, tell us at night how it went.\n\n` +
-  `🎧 Silent focus — voice channel where everyone works quietly together.\n\n` +
-  `🆘 Help whenever you need it — dedicated channels for help, advice and second opinions.\n\n` +
-  `📚 Free resources — guides, lessons and useful things shared by members.\n\n` +
-  `🤝 Find your buddy — grow together with someone on the same path.\n\n` +
-  `📸 Daily progress — share wins and progress pics.\n\n${SEP}\n\n` +
-  `**Rules**\n\n` +
-  `1. Be kind. No abuse, hate or drama.\n\n` +
-  `2. No spam, no ads, no invite links.\n\n` +
-  `3. Commands only in #cmds (bump only in #bump).\n\n` +
-  `4. Keep channels on topic — intros in #intro, progress in #progress.\n\n` +
-  `5. No NSFW. Keep it clean for everyone.\n\n` +
-  `6. Need help or want to report? Use \`/report\` in #cmds.\n\n${SEP}\n\n` +
-  `Small mistakes are fine. Repeated rule-breaking will get action.\n` +
-  `Get a little better every day.`;
+  `${SEP}\n\n` +
+  `**Chat:**\n\n` +
+  `Respect everyone. No hate, no mocking someone who is trying.\n` +
+  `No spam, no self-promo, no NSFW.\n` +
+  `Keep it clean. No drama, no fighting in chat.\n` +
+  `Be honest. Fake progress helps no one.\n` +
+  `Help when you can. Everyone here is fixing something.\n` +
+  `Use the right channel. Problems go to #help, lessons go to #resources, server updates are in #news.\n` +
+  `We don't force you to speak English, but it is advised to use English at least around people who only speak English.\n` +
+  `No leaking anyone's personal info or screenshots.\n` +
+  `Listen to staff. Their word is final.\n\n` +
+  `${SEP}\n\n` +
+  `**Voice:**\n\n` +
+  `No screaming, no ear-rape.\n` +
+  `Keep lounge chill. Focus is for silent work — speaking and soundboard are off there on purpose, so nobody disturbs anyone.\n` +
+  `Camera is your choice. Keep it clean — nothing abusive, inappropriate or NSFW on camera or screen share. No recording, screenshots or sharing anyone's video without their permission.\n\n` +
+  `${SEP}\n\n` +
+  `**Note:**\n\n` +
+  `Use common sense. If it is wrong, it is wrong, even if it is not written here.\n` +
+  `Admins can change these rules anytime. Staying here means you accept the current rules.\n\n` +
+  `${SEP}\n\n` +
+  `» Break a rule and you are out. Simple.`;
 
 async function ensureRules(guild, ctx) {
   const ch = ctx.channelOf(guild, 'rules');
