@@ -1,6 +1,7 @@
 import { Events } from 'discord.js';
 import { bumpSupporter, supporterProgress } from '../lib/supporter.js';
 import { progressBar } from '../lib/ui.js';
+import { mergeSupporterCounts } from '../lib/stateless.js';
 
 // Supporter auto-role: 50 help contributions + 3 resources posts (targets
 // changeable via /setup). Checked on activity AND on boot for everyone.
@@ -39,6 +40,30 @@ export default {
         const guild = c.guilds.cache.get(ctx.config.guildId) || c.guilds.cache.first();
         if (!guild || !ctx.isEnabled('supporter')) return;
         await guild.members.fetch().catch(() => {});
+        // Stateless rebuild: scan help/resources forums and rebuild
+        // counts from the server itself (fresh host = nothing lost).
+        try {
+          const counts = {};
+          const bump = (id, k) => { if (id) (counts[id] ??= { help: 0, learn: 0 })[k]++; };
+          for (const [key, kind] of [['help', 'help'], ['resources', 'learn']]) {
+            const forum = ctx.channelOf(guild, key);
+            if (!forum?.threads) continue;
+            const active = await forum.threads.fetchActive().catch(() => null);
+            const archived = await forum.threads.fetchArchived({ limit: 50 }).catch(() => null);
+            const threads = [...(active?.threads.values() ?? []), ...(archived?.threads.values() ?? [])];
+            for (const th of threads) {
+              if (kind === 'learn') bump(th.ownerId, 'learn');
+              if (kind === 'help') {
+                const msgs = await th.messages.fetch({ limit: 100 }).catch(() => null);
+                for (const m of msgs?.values() ?? [])
+                  if (!m.author.bot && m.author.id !== th.ownerId) bump(m.author.id, 'help');
+              }
+            }
+          }
+          for (const [id, c] of Object.entries(counts)) mergeSupporterCounts(ctx.user(id), c);
+          ctx.save();
+          console.log(`supporter: forum scan rebuilt counts for ${Object.keys(counts).length} member(s)`);
+        } catch (e) { console.error('supporter forum scan:', e.message); }
         for (const member of guild.members.cache.values()) {
           if (member.user.bot) continue;
           const rec = ctx.user(member.id);
