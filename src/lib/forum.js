@@ -27,13 +27,14 @@ export function isBumpSuccess(text) {
 // help:    resolved --yes--> close; --no--> need; need --yes--> helpers
 //          (then back to resolved wait); need --no--> wait.
 // partner: partner --yes--> partners (mention matches, then ask again in 7d);
-//          partner --no--> wait.
+//          partner --no--> partner-done (found / no longer looking: role
+//          removed + post closed). Auto-close on 7d silence keeps the role.
 // new --2d--> first ask (never immediate); wait --7d--> ask again;
 // resolved/partner --7d no reply--> close.
 export function nextStage(stage, answer) {
   if (stage === 'resolved') return answer === 'yes' ? 'close' : 'need';
   if (stage === 'need') return answer === 'yes' ? 'helpers' : 'wait';
-  if (stage === 'partner') return answer === 'yes' ? 'partners' : 'wait';
+  if (stage === 'partner') return answer === 'yes' ? 'partners' : 'partner-done';
   return stage;
 }
 export function dueAction(state, now) {

@@ -2,6 +2,7 @@ import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js
 import { FORUMS, LIFECYCLE_FORUMS, HELPER_ROLE, countContribution, countBump, isBumpSuccess, nextStage, dueAction, rankMatches } from '../lib/forum.js';
 import { isMeaningful } from '../lib/anticheat.js';
 import { forumPromptState } from '../lib/catchup.js';
+import { lookingRole, addLooking, partnerDone } from '../lib/partner.js';
 
 const forumOf = (ctx, guild, parentId) => FORUMS.find(f => ctx.channelId(guild, f) === parentId) || null;
 const buttons = (kind) => [new ActionRowBuilder().addComponents(
@@ -27,7 +28,7 @@ async function ask(thread, ctx, forum) {
   ctx.save();
   await thread.send({ content: `<@${thread.ownerId}>`,
     embeds: [partner
-      ? ctx.embed('are you still looking for a partner?', '» **Yes** — we will bring people who match you\n\n» **No** — we will check again in 7 days')
+      ? ctx.embed('are you still looking for a partner?', '» **Yes** — we will bring people who match you\n\n» **No** — you found a partner, or you are no longer looking. We close this post and remove your looking-for-partner role')
       : ctx.embed('is your issue resolved?', '» **Yes** — we close this post\n\n» **No** — tell us, and we will get help to you')],
     components: buttons(partner ? 'partner' : 'resolved') }).catch(() => {});
 }
@@ -69,6 +70,12 @@ async function sweep(ctx) {
         db.forums[thread.id] = { owner: thread.ownerId, parent: thread.parentId, forum: f,
           stage: 'new', askedAt: thread.createdTimestamp || Date.now() };
         ctx.save();
+        // A #partner post means looking: role on, even if the bot was
+        // offline when the post was made.
+        if (f === 'partner' && thread.ownerId) {
+          const owner = await guild.members.fetch(thread.ownerId).catch(() => null);
+          if (owner) await addLooking(owner, ctx, 'Posted in #partner');
+        }
       }
       // Catch-up: db lost but bot already asked -> restore stage from
       // thread history instead of asking the same question again.
@@ -82,6 +89,7 @@ async function sweep(ctx) {
       }
       const st = { forum: f, ...db.forums[thread.id] };
       const act = dueAction(st, Date.now());
+      // Auto-close keeps the looking-for-partner role (silence != found).
       if (act === 'close') await closeThread(thread, ctx, 'No reply for 7 days, closing this post.');
       else if (act === 'ask-resolved' || act === 'ask-partner') await ask(thread, ctx, f);
     }
@@ -121,6 +129,12 @@ export default {
       db.forums[thread.id] = { owner: thread.ownerId, parent: thread.parentId, forum,
         stage: 'new', askedAt: thread.createdTimestamp || Date.now() };
       ctx.save();
+      // Posting in #partner obviously means looking: give the role so
+      // other members' partner mentions can reach them too.
+      if (forum === 'partner') {
+        const owner = await thread.guild.members.fetch(thread.ownerId).catch(() => null);
+        if (owner) await addLooking(owner, ctx, 'Posted in #partner');
+      }
     }
   },
   async onMessage(msg, ctx) {
@@ -145,6 +159,14 @@ export default {
     await interaction.message.edit({ components: [] }).catch(() => {});
     const next = nextStage(kind, answer);
     if (next === 'close') { await closeThread(thread, ctx, 'Issue resolved.'); return true; }
+    if (next === 'partner-done') {
+      // Found / no longer looking: role off + every open partner post
+      // closed, so mentions and prompts stop for good.
+      await partnerDone(thread.guild, ctx, st.owner,
+        'Partner found, or no longer looking.', thread.id);
+      await closeThread(thread, ctx, 'Partner found, or no longer looking. Role removed, post closed.');
+      return true;
+    }
     if (next === 'need') {
       db.forums[thread.id] = { ...st, forum: forumOf(ctx, thread.guild, thread.parentId) || st.forum || 'help', stage: 'need', askedAt: Date.now() }; ctx.save();
       await thread.send({ content: `<@${st.owner}>`,
@@ -157,9 +179,12 @@ export default {
       db.forums[thread.id] = { ...st, forum, stage: next, askedAt: Date.now() }; ctx.save();
       if (next === 'partners') {
         // Onboarding opt-in role, whatever its exact name is in the server.
-        const role = thread.guild.roles.cache.find(r => /looking for (a )?partner/i.test(r.name))
-          || ctx.roleOf(thread.guild, 'looking-partner');
-        await mentionMatches(thread, ctx, st, role, 'partner match',
+        const role = lookingRole(thread.guild, ctx);
+        // Never mention someone who already has a buddy, even if an old
+        // looking-for-partner role is still on them.
+        const paired = ctx.getDb().buddy?.pairs || {};
+        const liveRole = role && { members: new Map([...role.members].filter(([id]) => !paired[id])) };
+        await mentionMatches(thread, ctx, st, liveRole, 'partner match',
           'You match well with this member. Say hello and grow together.');
       } else {
         const role = ctx.roleOf(thread.guild, HELPER_ROLE[forum]);

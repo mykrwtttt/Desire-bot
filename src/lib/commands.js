@@ -48,6 +48,9 @@ export const COMMANDS = [
     sub('set', 'Ask someone to be your buddy (they accept by setting you back)', [{ name: 'user', description: 'Your buddy', type: 6, required: true }]),
     sub('show', 'Show your current buddy'),
     sub('remove', 'Remove your buddy pairing')] },
+  { name: 'partner', description: 'Looking for a partner role on/off', options: [
+    sub('looking', 'Get the looking-for-partner role'),
+    sub('found', 'Partner found / no longer looking: role off, partner posts closed')] },
   { name: 'report', description: 'Open a private ticket / report', options: [{ name: 'reason', description: 'What is it about?', type: 3, required: false, max_length: 500 }] },
   { name: 'streak', description: 'Activity streak (#progress, #help, #resources, #partner)', options: [
     sub('show', 'Your streak', [{ name: 'user', description: 'Whose streak', type: 6, required: false }]),
