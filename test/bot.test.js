@@ -170,7 +170,7 @@ test('structure hardcoded Desire',()=>{
   for(const n of ['rules','news','intro','lvl','bump','chat','cmds','daily','progress','help','resources','partner','lounge','focus','logs','mod-logs','join-logs','message-logs','voice-logs','bot-logs','report','storage'])
     assert.ok(names.includes(n),n);
   const bump=STRUCTURE[0].channels.find(c=>c.name==='bump');
-  assert.equal(bump.slowmode,5); assert.equal(bump.perms.appCommands,true); assert.equal(bump.perms.send,false);
+  assert.equal(bump.slowmode,5); assert.equal(bump.perms.appCommands,true); assert.equal(bump.perms.send,true); assert.equal(bump.perms.reactions,true);
   const focus=STRUCTURE[3].channels.find(c=>c.name==='focus');
   assert.equal(focus.perms.speak,false);
   assert.ok(ROLES.includes('bump'));
