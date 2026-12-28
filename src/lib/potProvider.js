@@ -10,7 +10,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve, dirname, delimiter } from 'node:path';
-import { POT_URL, PLUGIN_DIR } from './ytdlp.js';
+import { POT_URL, PLUGIN_DIR, jsRuntimeArg } from './ytdlp.js';
 import { ytdlpCommand } from './ytdlpBin.js';
 
 export const STANDALONE = 'bin/yt-dlp-standalone';
@@ -55,6 +55,13 @@ export const pluginDir = () =>
 // Impersonation needs curl_cffi: standalone + pip[default] bundle it,
 // the youtube-dl-exec zipapp does not. Ask the verified resolver.
 export const canImpersonate = () => ytdlpCommand().impersonate;
+// Bundled Deno (bin/deno, fetched by postinstall) is the supported JS
+// runtime; Node 20 on Actions is below yt-dlp's Node >=22 floor.
+export const DENO_BIN = 'bin/deno';
+export const jsRuntime = () => jsRuntimeArg({
+  denoPath: existsSync(DENO_BIN) ? resolve(DENO_BIN) : null,
+  nodePath: process.execPath,
+});
 
 async function pingPot(base = POT_URL) {
   try {

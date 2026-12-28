@@ -1,21 +1,89 @@
 // Auto-translate detection + free translation (no API key).
-// Pure English is ignored; non-English script or known non-English /
-// Hinglish marker words trigger translation to English.
+// Pure English is ignored; non-English script, Hinglish markers, or other
+// non-English marker words trigger translation to English.
+//
+// Detection is deliberately marker-based (not "unknown word" based) so
+// English slang like "lets grind today no excuses" stays untouched, while
+// clipped / stretched Hinglish ("aaj padhai ni hui kal pakka karunga",
+// "hnnn kal kr lunga") is caught. Ambiguous short words that are also
+// English (to / me / par / come / die ...) only count as weak support and
+// can never trigger translation on their own.
 
-const NON_ENGLISH = new Set(('hai hain nahi nahin kya kyun kyu kaise kab kahan mera meri mere tum aap hum ' +
-  'kar karo karta karti raha rahi rahe gaya gayi gaye hoga hogi chahiye matlab samajh bhai yaar ' +
-  'acha accha thik theek bilkul bahut bohot zyada kam abhi phir fir lekin aur bhi toh to se mein me ' +
-  'ka ki ke ko ne par pe wala wali wale raha hu hoon tha thi the hota hoti sakta sakti ' +
-  'hola gracias buenos días dias cómo como estás estas quiero porque pero también tambien ' +
-  'bonjour merci comment pourquoi parce que je tu nous vous les des une est sont ' +
-  'hallo danke warum weil und ist nicht ich du wir sie das der die den ' +
-  'ciao grazie perché perche come stai voglio anche questo quello ' +
-  'olá obrigado obrigada porque você voce não nao sim muito ' +
-  'merhaba teşekkür neden çünkü ben sen biz siz çok').split(/\s+/));
+// Strong Hinglish markers: pronouns, postpositions, verb forms, time words,
+// everyday nouns and clipped chat spellings. None of these are ordinary
+// English words, so a single one means the message is not pure English.
+const HINGLISH = ('hai hain nahi nahin nhi ni mat kya kyun kyu kaise kab kahan kaha kidhar ' +
+  'kitna kitni kitne kaun konsa konsi mera meri mujhe mujhko mai hamara hamari ' +
+  'tum tumhara tumhari aap aapka aapki woh wo yeh iska uska inka unka koi kuch kisi sab sabhi ' +
+  'kar karo karta karti karte karna karni karne karke kiya karunga karungi karenge karega karegi ' +
+  'karoge kr rha rhi rhe raha rahi rahe hua hui hoga hogi honge hona hone hota hoti hote ' +
+  'gaya gayi gaye gya gyi jaana jana jaunga jaungi aaya aayi aaye aana aaunga aaungi ' +
+  'chahiye chahta chahti chahte sakta sakti sakte paya paaya mila mili milega milegi ' +
+  'dunga dungi dega degi lena liya diya dunga lunga lungi lega legi liya ' +
+  'padhai padhna padh padha padhi padhke likhna likha samajh samjha samjhi samajhna seekhna sikhna ' +
+  'matlab bhai behen yaar dost arre arey abey oye oyee suno dekh dekho bata batao bolo bol chal chalo ruk ruko ' +
+  'acha accha thik theek bilkul pakka pakki sach bahut bohot zyada thoda thodi bada badi chota choti ' +
+  'bura sahi galat badhiya pareshan thaka thaki thak bhookh pyaas neend sona soya soyi jagna utha uthi ' +
+  'aaj kal parso parson subah shaam raat dopahar abhi kabhi hamesha roz jaldi der ' +
+  'phir lekin magar aur bhi toh mein wala wali wale liye bina saath baad pehle andar bahar upar neeche paas tak ' +
+  'kyunki isliye isiliye agar sirf bas yani jaise waise aise hn hnn haan haa ppr gnta ghanta ghante ' +
+  'ghar kaam naukri paisa paise khana khaana paani kitab kitaab doston logon banda bandi ' +
+  'uthke uthkar karke padhkar likhkar dekhkar sunkar bolkar aakar jaakar khakar peeke soke').split(/\s+/);
+
+// Other languages (Latin script). English-colliding words are kept out of
+// this list on purpose; they live in WEAK below.
+const OTHER = ('hola gracias amigos buenos días dias cómo estás estas quiero porque pero también tambien mañana manana hoy ayer noche estoy tengo quieres ' +
+  'bonjour merci pourquoi parce je nous vous les des une sont aussi avec dans ' +
+  'hallo danke warum weil und ist nicht ich wir sie das der den auch ' +
+  'ciao grazie perché perche stai voglio anche questo quello buongiorno ' +
+  'olá ola obrigado obrigada porque você voce não nao muito ' +
+  'merhaba teşekkür tesekkur neden çünkü cunku çok cok günaydin ' +
+  'selamat pagi terima kasih saya kamu tidak mau belajar besok kemarin ' +
+  'привет спасибо').split(/\s+/);
+
+// Weak / ambiguous: real words in another language but also ordinary
+// English (or initials). They only support a decision, never make one.
+const WEAK = new Set(('to me par pe se ka ki ke ko ne ho hu hi fir kam come die den est sim tu also ' +
+  'nao ben sen der die das que les des une je tu nous vous ich du wir sie ciao ola').split(/\s+/));
+
 const ENGLISH = new Set(('the a an and or but if then so because is are was were be been am i you he she we they ' +
   'my your his her our their me him us them this that these those it its to of in on at for with from by ' +
   'not no yes do does did can could will would should have has had what when where why how who ' +
-  'hello hi hey thanks thank please good morning night today tomorrow bro guys anyone someone').split(/\s+/));
+  'hello hi hey thanks thank please good morning night today tomorrow bro guys anyone someone everyone ' +
+  'lets let study studying focus done going come see book mega grind excuses').split(/\s+/));
+
+// Stretched spellings: "haiii" -> "hai", "pakkaaa" -> "pakka", "hnnn" -> "hn".
+const collapse = (w, keep) => w.replace(/(.)\1+/g, (m, c) => c.repeat(Math.min(m.length, keep)));
+function variants(w) {
+  return [w, collapse(w, 2), collapse(w, 1)];
+}
+// Collapsed forms that are ordinary English must never become markers:
+// arre -> are, raat -> rat, baad -> bad, shaam -> sham, hallo -> halo ...
+const COLLISIONS = new Set(['are', 'sham', 'han', 'aj', 'rat', 'bad', 'ha', 'ana', 'halo', 'mere', 'god']);
+function markerSet(words) {
+  const set = new Set();
+  for (const w of words) for (const v of variants(w)) {
+    if (!ENGLISH.has(v) && !COLLISIONS.has(v)) set.add(v);
+  }
+  return set;
+}
+const HINGLISH_SET = markerSet(HINGLISH);
+const OTHER_SET = markerSet(OTHER);
+
+const inSet = (set, w) => variants(w).some(v => set.has(v));
+
+// Hindi verb endings that survive even when the root word is unknown:
+// karunga / jaungi / karega / hogi / rha / padhke / karliya ...
+const HINGLISH_SUFFIX = /(unga|ungi|enge|aega|aegi|ega|egi|oge|ogi|aunga|aungi|rha|rhi|rhe|raha|rahi|rahe)$/;
+const HINGLISH_COMPOUND = /^(padh|likh|samajh|seekh|sikh|kar|kr|dekh|sun|bol|uth|kha|so)(ke|kar|liya|li|lo|le|diya|di|do|de|gaya|gayi|gya|gyi)$/;
+const NOT_SUFFIX = new Set(['mega', 'omega', 'vega', 'sega', 'yoga', 'saga', 'logo']);
+
+function isHinglishWord(w) {
+  if (inSet(HINGLISH_SET, w)) return true;
+  const c = collapse(w, 2);
+  if (NOT_SUFFIX.has(c)) return false;
+  return HINGLISH_SUFFIX.test(c) || HINGLISH_COMPOUND.test(c);
+}
 
 export function stripNoise(text = '') {
   return String(text)
@@ -26,6 +94,14 @@ export function stripNoise(text = '') {
     .replace(/<a?:\w+:\d+>/g, ' ');
 }
 
+function wordsOf(text) {
+  return stripNoise(text).toLowerCase().match(/[a-zà-ÿ']+/g)?.map(w => w.replace(/'/g, '')) || [];
+}
+
+export function isHinglish(text = '') {
+  return wordsOf(text).some(isHinglishWord);
+}
+
 export function needsTranslation(text = '') {
   const clean = stripNoise(text).trim();
   if (!clean) return false;
@@ -34,12 +110,18 @@ export function needsTranslation(text = '') {
   // Any substantial non-Latin script (Hindi, Chinese, Arabic, Cyrillic…)
   const nonLatin = letters.filter(c => !/[\u0041-\u005A\u0061-\u007A\u00C0-\u024F]/.test(c)).length;
   if (nonLatin >= 2 && nonLatin / letters.length > 0.15) return true;
-  const words = clean.toLowerCase().match(/[a-zà-ÿ']+/g) || [];
+  const words = wordsOf(clean);
   if (!words.length) return false;
-  const foreign = words.filter(w => NON_ENGLISH.has(w)).length;
+  const hinglish = words.filter(isHinglishWord).length;
+  if (hinglish >= 1) return true;
+  const other = words.filter(w => !WEAK.has(w) && inSet(OTHER_SET, w)).length;
+  const weak = words.filter(w => WEAK.has(w)).length;
   const english = words.filter(w => ENGLISH.has(w)).length;
-  if (foreign >= 2) return true;
-  if (foreign === 1 && english <= 2) return true;
+  if (other >= 2) return true;
+  if (other === 1 && english <= 2) return true;
+  // Several weak markers with almost no English around them, e.g. a short
+  // French/German fragment. Pure English ("come to me") has english >= weak.
+  if (weak >= 3 && english === 0) return true;
   // Accented words that are not English markers
   if (words.some(w => /[à-ÿ]/.test(w) && !ENGLISH.has(w)) && english === 0) return true;
   return false;
@@ -55,19 +137,28 @@ async function fetchJson(url, ms = 6000) {
   } finally { clearTimeout(t); }
 }
 
+const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
 export async function translateToEnglish(text, fetchImpl = fetchJson) {
   const q = encodeURIComponent(String(text).slice(0, 1500));
+  // Roman Hindi is often auto-detected as English and handed back unchanged,
+  // which used to make the whole feature silently skip. Force Hindi first
+  // for Hinglish, then fall back to auto-detect.
+  const sources = isHinglish(text) ? ['hi', 'auto'] : ['auto'];
   // 1) Google translate free endpoint (no key)
-  try {
-    const data = await fetchImpl(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q=${q}`);
-    const out = Array.isArray(data?.[0]) ? data[0].map(s => s?.[0] || '').join('').trim() : '';
-    if (out) return out;
-  } catch {}
+  for (const sl of sources) {
+    try {
+      const data = await fetchImpl(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=en&dt=t&q=${q}`);
+      const out = Array.isArray(data?.[0]) ? data[0].map(s => s?.[0] || '').join('').trim() : '';
+      if (out && !sameText(out, text)) return out;
+    } catch {}
+  }
   // 2) MyMemory free fallback (no key)
   try {
-    const data = await fetchImpl(`https://api.mymemory.translated.net/get?q=${q}&langpair=autodetect|en`);
+    const pair = isHinglish(text) ? 'hi|en' : 'autodetect|en';
+    const data = await fetchImpl(`https://api.mymemory.translated.net/get?q=${q}&langpair=${pair}`);
     const out = data?.responseData?.translatedText?.trim();
-    if (out && !/INVALID|QUERY LENGTH|MYMEMORY WARNING/i.test(out)) return out;
+    if (out && !sameText(out, text) && !/INVALID|QUERY LENGTH|MYMEMORY WARNING/i.test(out)) return out;
   } catch {}
   // 3) LibreTranslate public fallback
   try {
@@ -76,9 +167,9 @@ export async function translateToEnglish(text, fetchImpl = fetchJson) {
     const r = await fetch('https://libretranslate.com/translate', {
       method: 'POST', signal: ctl.signal,
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ q: String(text).slice(0, 1500), source: 'auto', target: 'en', format: 'text' }),
+      body: JSON.stringify({ q: String(text).slice(0, 1500), source: isHinglish(text) ? 'hi' : 'auto', target: 'en', format: 'text' }),
     }).finally(() => clearTimeout(t));
-    if (r.ok) { const d = await r.json(); if (d?.translatedText?.trim()) return d.translatedText.trim(); }
+    if (r.ok) { const d = await r.json(); if (d?.translatedText?.trim() && !sameText(d.translatedText, text)) return d.translatedText.trim(); }
   } catch {}
   return null;
 }

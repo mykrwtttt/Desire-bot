@@ -8,8 +8,8 @@ import {
 } from '@discordjs/voice';
 import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, ytdlpTarget, tracksFromInfo } from '../lib/musicQuery.js';
-import { YT_CLIENTS, YT_FORMATS, SELF_TEST_URL, attemptPlan, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText, verboseTailChunks, potObtainedFrom } from '../lib/ytdlp.js';
-import { startPotProvider, potReadyPromise, potUrl, potEnv, pluginDir, canImpersonate } from '../lib/potProvider.js';
+import { YT_CLIENTS, YT_FORMATS, SELF_TEST_URL, attemptPlan, nextAttemptIndex, ytArgs as buildYtArgs, isBotCheck, isImpersonateError, musicFailText, verboseTailChunks, potObtainedFrom } from '../lib/ytdlp.js';
+import { startPotProvider, potReadyPromise, potUrl, potEnv, pluginDir, canImpersonate, jsRuntime } from '../lib/potProvider.js';
 import { ytdlpCommand, pipEnv } from '../lib/ytdlpBin.js';
 import { progressBar } from '../lib/ui.js';
 
@@ -33,7 +33,7 @@ import { progressBar } from '../lib/ui.js';
 let impersonateOff = false;
 function ytArgs(client, extra = {}) {
   return buildYtArgs(client, {
-    potUrl: potUrl(), pluginDir: pluginDir(),
+    potUrl: potUrl(), pluginDir: pluginDir(), jsRuntime: jsRuntime(),
     impersonate: canImpersonate() && !impersonateOff, ...extra,
   });
 }
@@ -156,8 +156,9 @@ function playCurrent(guildId, ctx) {
         impersonateOff = true;
         return playCurrent(guildId, ctx);
       }
-      if ((s.attemptIdx || 0) < attemptPlan().length - 1) {
-        s.attemptIdx = (s.attemptIdx || 0) + 1;
+      const nextIdx = nextAttemptIndex(attemptPlan(), s.attemptIdx || 0, why);
+      if (nextIdx < attemptPlan().length) {
+        s.attemptIdx = nextIdx;
         const next = attemptPlan()[s.attemptIdx];
         console.error(`music stream failed (${why}), trying ${next.client} / ${next.format}`);
         return playCurrent(guildId, ctx);
@@ -250,6 +251,23 @@ function verboseProbe(ctx) {
     proc.on('close',()=>{clearTimeout(t);resolve(err);});
   });
 }
+function streamCheck(ctx, client) {
+  return new Promise((resolve, reject) => {
+    const proc = ytdlpSpawn(ctx.config,
+      ['--get-url', '-f', 'bestaudio/best', '--no-playlist', '--no-warnings', '--quiet',
+       ...ytArgs(client), SELF_TEST_URL]);
+    let out = '', err = '';
+    const t = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('stream check timeout')); }, 45_000);
+    proc.stdout.on('data', d => { out += d; });
+    proc.stderr.on('data', d => { err += d; });
+    proc.on('error', e => { clearTimeout(t); reject(e); });
+    proc.on('close', code => {
+      clearTimeout(t);
+      if (code === 0 && /^https?:\/\//m.test(out)) return resolve(true);
+      reject(new Error(err.trim().split('\n').pop() || `yt-dlp exit ${code}`));
+    });
+  });
+}
 async function selfTest(ctx, log) {
   const verbose = await verboseProbe(ctx);
   const potObtained = potObtainedFrom(verbose);
@@ -260,17 +278,19 @@ async function selfTest(ctx, log) {
   if (!chunks.length) log('music verbose tail', '» (empty — yt-dlp produced no output)');
   chunks.forEach((c, i) => log(`music verbose tail ${i + 1}/${chunks.length}`,
     '» ' + c.split('\n').join('\n» ')));
+  // Real stream check, not --flat-playlist metadata: extraction must
+  // hand back a playable audio URL (that is where bot-check / missing
+  // JS runtime / missing PO token actually bite).
   for (const client of YT_CLIENTS) {
     try {
-      const tracks = await resolveOnce(ctx.config,
-        { kind: 'url', target: SELF_TEST_URL }, null, client);
+      await streamCheck(ctx, client);
       log('music self-test passed',
-        `» YouTube resolve OK via client ${client} · formats ${YT_FORMATS.join(' → ')} · ${tracks[0]?.title || 'known video'}`);
+        `» YouTube stream OK via client ${client} · js runtime ${jsRuntime()} · formats ${YT_FORMATS.join(' → ')}`);
       return true;
     } catch (e) { console.error(`music self-test ${client}:`, e.message); }
   }
   log('music self-test failed',
-    `» YouTube resolve failed on every client (${YT_CLIENTS.join(', ')}). Music may not work on this host/IP.`);
+    `» YouTube stream failed on every client (${YT_CLIENTS.join(', ')}). Music may not work on this host/IP.`);
   return false;
 }
 // 24/7 mode: sit in lounge even when empty. One bot = one voice channel
