@@ -1456,3 +1456,110 @@ test('strict links: every channel except promotion, photo-only streak',()=>{
   assert.match(stickySrc,/Only photos count/);
   assert.match(stickySrc,/Check \/streak to show your streak and \/leaderboard to see the leaderboard\./);
 });
+
+import {DeleteScheduler,AutomodLogBatcher,formatAutomodLogGroup,retryAfterMs} from '../src/lib/automodQueue.js';
+import automodModule,{__automodTest} from '../src/modules/automod.js';
+
+test('automod delete scheduler: 100 burst, bounded parallel, dedupe, retry 429',async()=>{
+  const sleeps=[];
+  const q=new DeleteScheduler({concurrency:10,perChannel:3,maxAttempts:4,
+    sleep:async ms=>{sleeps.push(ms);},random:()=>0});
+  let active=0,maxActive=0,attempted=0,first=true;
+  const jobs=[];
+  for(let i=0;i<100;i++){
+    jobs.push(q.enqueue({id:`m${i}`,channelId:`c${i%7}`,delete:async()=>{
+      attempted++; active++; maxActive=Math.max(maxActive,active);
+      await new Promise(r=>setTimeout(r,1));
+      active--;
+      if(i===0&&first){first=false;const e=new Error('rate limited');e.status=429;e.retryAfter=0.25;throw e;}
+    }}));
+  }
+  const dup=q.enqueue({id:'m1',channelId:'c1',delete:async()=>{attempted+=100;}});
+  const results=await Promise.all(jobs); await dup;
+  assert.equal(results.filter(r=>r.ok).length,100);
+  assert.equal(attempted,101);
+  assert.ok(maxActive<=10&&maxActive>1,`maxActive ${maxActive}`);
+  assert.deepEqual(sleeps,[250]);
+  assert.equal(retryAfterMs({rawError:{retry_after:1.5}}),1500);
+  const st=q.stats();
+  assert.equal(st.deleted,100); assert.equal(st.deduped,1); assert.equal(st.retries,1);
+  assert.equal(st.pending,0); assert.equal(st.active,0);
+  q.prune(Date.now()+61_000);
+  assert.equal(q.stats().tracked,0);
+});
+
+test('automod delete scheduler: busy channel does not block others, gone is ok',async()=>{
+  const q=new DeleteScheduler({concurrency:2,perChannel:1,sleep:async()=>{}});
+  let release; const gate=new Promise(r=>{release=r;});
+  const order=[];
+  const a=q.enqueue({id:'a',channelId:'busy',delete:async()=>{await gate;order.push('a');}});
+  const b=q.enqueue({id:'b',channelId:'busy',delete:async()=>{order.push('b');}});
+  const c=q.enqueue({id:'c',channelId:'free',delete:async()=>{
+    order.push('c'); const e=new Error('Unknown Message'); e.code=10008; throw e;}});
+  await c;
+  assert.deepEqual(order,['c']);
+  release(); await Promise.all([a,b]);
+  assert.deepEqual(order,['c','a','b']);
+  assert.equal(q.stats().gone,1);
+});
+
+test('automod log batcher: burst groups, failure never throws',async()=>{
+  const sent=[];
+  const batcher=new AutomodLogBatcher({windowMs:60_000,maxBatch:25,
+    send:async group=>{sent.push(group); if(sent.length===2) throw new Error('log down');}});
+  for(let i=0;i<100;i++) batcher.add({guildId:'g',channelId:`c${i%4}`,
+    memberTag:`u${i%10}`,reasons:['link outside #promotion'],
+    content:`https://example.com/${i}`,edited:false});
+  await new Promise(r=>setTimeout(r,10));
+  await batcher.flush();
+  assert.ok(sent.length<=8,`batched sends ${sent.length}`);
+  assert.equal(sent.flat().length,100);
+  assert.match(formatAutomodLogGroup(sent[0]),/Messages deleted|Member/);
+  assert.equal(batcher.metrics.failed,1);
+  batcher.reset();
+});
+
+test('automod module burst: log/notice never block deletes, staff/promotion safe',async()=>{
+  __automodTest.reset();
+  let deleteCalls=0,dmCalls=0;
+  const guild={id:'g1'};
+  const ctx={
+    config:{invite:'https://discord.gg/ZUUQAH487w'},SEP:'---',
+    embed:(t,d)=>({title:t,description:d}),
+    channelId:(_g,key)=>key==='promotion'?'promo':'',
+    isStaff:m=>!!m?.staff,
+    automodDeletes:{mark(){}},
+    log:async()=>{await new Promise(()=>{});},
+    getDb:()=>({}),save(){},
+  };
+  const makeMsg=(i,{channelId='chat',staff=false,userId=null}={})=>{
+    const member={id:userId||`u${i%10}`,staff,guild,
+      send:async()=>{dmCalls++;}};
+    return {id:`burst${i}`,guild,content:`join https://example.com/${i}`,
+      author:{id:member.id,tag:`user${i%10}`},member,
+      channel:{id:channelId,guild,parentId:'',isTextBased:()=>true,
+        send:async()=>null},
+      createdTimestamp:Date.now(),
+      delete:async()=>{deleteCalls++;}};
+  };
+  const started=performance.now();
+  const handled=[];
+  for(let i=0;i<100;i++)
+    handled.push(await automodModule.onMessage(
+      makeMsg(i,{channelId:`chat${i%5}`}),ctx));
+  const handlerMs=performance.now()-started;
+  assert.ok(handled.every(h=>h===false));
+  assert.ok(handlerMs<1000,`100 handlers took ${handlerMs}ms`);
+  await new Promise(r=>setTimeout(r,50));
+  assert.equal(deleteCalls,100);
+  assert.ok(dmCalls<=10,`notice cooldown: ${dmCalls} DMs for 10 users`);
+  const st=__automodTest.deleteScheduler.stats();
+  assert.equal(st.deleted,100); assert.equal(st.pending,0);
+  assert.ok(st.avgDetectionMs<5,`avg detection ${st.avgDetectionMs}ms`);
+  assert.equal(await automodModule.onMessage(makeMsg(1000,{staff:true,userId:'staff1'}),ctx),true);
+  assert.equal(await automodModule.onMessage(
+    makeMsg(1001,{channelId:'promo',userId:'promo1'}),ctx),true);
+  await new Promise(r=>setTimeout(r,20));
+  assert.equal(deleteCalls,100);
+  __automodTest.reset();
+});

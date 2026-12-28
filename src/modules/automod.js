@@ -1,5 +1,7 @@
 import { Events } from 'discord.js';
 import { checkContent, isFlooding, contentKey } from '../lib/automod.js';
+import { DeleteScheduler, AutomodLogBatcher, formatAutomodLogGroup }
+  from '../lib/automodQueue.js';
 import { logger } from '../lib/logger.js';
 import {
   promotionCheck, recordPromotion, recordPromotionViolation,
@@ -11,19 +13,75 @@ import {
 // spam, flood, repeats, scams. Caps allowed. Staff exempt.
 // #promotion: links allowed, one member post every 24 hours (bot-enforced,
 // persisted; Discord slowmode alone caps at 6 hours).
+//
+// Speed rule: detection is synchronous and delete is scheduled FIRST.
+// Mod-log and member notice happen after, batched/cooldown-limited, so
+// a spam burst can never queue behind log/DM API calls or be ignored
+// because an earlier delete/log is still in flight.
 const recent = new Map(); // userId -> {times:[], lastKey, dup}
-const CHANNEL_KEYS = ['promotion', 'advice', 'resources', 'help', 'partner',
-  'progress', 'chat', 'intro', 'cmds', 'bump', 'rules', 'news', 'lvl'];
-const channelKeyOf = (ctx, channel) => {
-  if (!channel?.guild) return '';
-  for (const key of CHANNEL_KEYS) {
-    const id = ctx.channelId(channel.guild, key);
-    if (id && (channel.id === id || channel.parentId === id)) return key;
+let recentCleanupAt = 0;
+const deleteScheduler = new DeleteScheduler();
+let logBatcher = null;
+let lastDebugSummaryAt = 0;
+
+function batcherFor(ctx) {
+  if (!logBatcher) {
+    logBatcher = new AutomodLogBatcher({
+      send: async (group) => {
+        const first = group[0];
+        await first.ctx.log(first.guild, 'automod flag',
+          formatAutomodLogGroup(group), 'mod');
+      },
+    });
   }
-  return '';
+  return logBatcher;
+}
+
+function debugSummary() {
+  const now = Date.now();
+  if (now - lastDebugSummaryAt < 10_000) return;
+  lastDebugSummaryAt = now;
+  const st = deleteScheduler.stats();
+  logger.debug('automod',
+    `deleted ${st.deleted} gone ${st.gone} failed ${st.failed} ` +
+    `retries ${st.retries} pending ${st.pending} active ${st.active} ` +
+    `avg-detect ${st.avgDetectionMs.toFixed(3)}ms ` +
+    `max-detect ${st.detectionMaxMs.toFixed(3)}ms ` +
+    `avg-schedule ${st.avgScheduleMs.toFixed(3)}ms`);
+}
+
+// Schedule a delete without awaiting it. Returns immediately so the
+// message chain stops (flagged) while deletes run in parallel.
+function queueDelete(ctx, msg, reasons, { edited = false } = {}) {
+  ctx.automodDeletes?.mark(msg.id);
+  const entry = {
+    ctx, guild: msg.guild, guildId: msg.guild?.id || '',
+    channelId: msg.channel.id, memberTag: msg.author.tag,
+    reasons, content: msg.content || '', edited,
+  };
+  void deleteScheduler.enqueue({
+    id: msg.id,
+    channelId: msg.channel.id,
+    delete: () => msg.delete(),
+    onDone: (result) => {
+      batcherFor(ctx).add(entry);
+      if (result.ok && reasons.includes('link outside #promotion'))
+        void linkNotice(ctx, msg.member, msg.channel).catch(() => {});
+      if (!result.ok)
+        logger.warn('automod', `delete failed after ${result.attempts} attempts`,
+          result.error?.message || 'unknown error');
+      debugSummary();
+    },
+  });
+}
+
+// Only #promotion identity matters to automod; one cached id lookup
+// instead of scanning every known channel on every message.
+const isPromotionChannel = (ctx, channel) => {
+  if (!channel?.guild) return false;
+  const id = ctx.channelId(channel.guild, 'promotion');
+  return !!id && (channel.id === id || channel.parentId === id);
 };
-const isPromotionChannel = (ctx, channel) =>
-  channelKeyOf(ctx, channel) === 'promotion';
 
 async function promotionNotice(ctx, member, channel, remainingMs) {
   const text = `One post every 24 hours in #promotion. ` +
@@ -92,21 +150,16 @@ export default {
     });
     // Edit bypass: post clean, edit in an invite — check edits too.
     // Editing the first #promotion post is allowed (no cooldown check).
-    ctx.client.on(Events.MessageUpdate, async (_old, msg) => {
+    ctx.client.on(Events.MessageUpdate, (_old, msg) => {
       try {
-        if (!msg.guild || msg.author?.bot || !ctx.isEnabled('automod')) return;
-        const own = (ctx.config.invite || '').split('/').pop();
-        const reasons = checkContent(msg.content, own,
-          { channelKey: channelKeyOf(ctx, msg.channel) });
-        if (reasons.length && !ctx.isStaff(msg.member)) {
-          ctx.automodDeletes?.mark(msg.id);
-          await ctx.log(msg.guild, 'automod flag',
-            `» **Member:** ${msg.author.tag}\n\n» **Channel:** <#${msg.channel.id}> (edited message)\n\n` +
-            `» **Reason:** ${reasons.join(', ')}\n\n» **Deleted:** ${(msg.content || '').slice(0, 300)}`, 'mod');
-          await msg.delete().catch(() => {});
-          if (reasons.includes('link outside #promotion'))
-            await linkNotice(ctx, msg.member, msg.channel);
-        }
+        if (!msg.guild || msg.author?.bot || msg.webhookId ||
+            !ctx.isEnabled('automod')) return;
+        const started = performance.now();
+        const reasons = checkContent(msg.content, '',
+          { channelKey: isPromotionChannel(ctx, msg.channel) ? 'promotion' : '' });
+        deleteScheduler.recordDetection(performance.now() - started);
+        if (reasons.length && !ctx.isStaff(msg.member))
+          queueDelete(ctx, msg, reasons, { edited: true });
       } catch {}
     });
   },
@@ -118,8 +171,12 @@ export default {
     const db = ctx.getDb();
     const check = promotionCheck(db, owner.id, thread.createdTimestamp || Date.now());
     if (!check.allowed) {
-      await handlePromotionViolation(ctx, owner, thread, check.remainingMs, 'thread');
-      await thread.delete('Promotion: one post every 24 hours').catch(() => {});
+      void deleteScheduler.enqueue({
+        id: thread.id, channelId: thread.id,
+        delete: () => thread.delete('Promotion: one post every 24 hours'),
+      });
+      void handlePromotionViolation(ctx, owner, thread,
+        check.remainingMs, 'thread').catch(() => {});
       return;
     }
     recordPromotion(db, owner.id, thread.createdTimestamp || Date.now(), '',
@@ -127,32 +184,35 @@ export default {
     ctx.save();
   },
   async onMessage(msg, ctx) {
-    const { config, log, isStaff } = ctx;
+    const { isStaff } = ctx;
+    const started = performance.now();
     const now = Date.now();
     const st = recent.get(msg.author.id) ?? { times: [], lastKey: '', dup: 0 };
-    st.times = [...st.times.filter(t => now - t < 10_000), now];
+    st.times.push(now);
+    while (st.times.length && now - st.times[0] >= 10_000) st.times.shift();
+    if (st.times.length > 32) st.times.splice(0, st.times.length - 32);
     const key = contentKey(msg.content);
     st.dup = key && key === st.lastKey ? st.dup + 1 : 0; st.lastKey = key;
     recent.set(msg.author.id, st);
-    if (recent.size > 500) for (const [k,v] of recent) if (now - (v.times.at(-1)||0) > 60_000) recent.delete(k);
-    const channelKey = channelKeyOf(ctx, msg.channel);
-    const reasons = checkContent(msg.content, (config.invite || '').split('/').pop(),
-      { channelKey });
+    // Amortised cleanup: at most once a minute, never per message.
+    if (recent.size > 500 && now - recentCleanupAt > 60_000) {
+      recentCleanupAt = now;
+      for (const [k, v] of recent)
+        if (now - (v.times.at(-1) || 0) > 60_000) recent.delete(k);
+    }
+    const promotion = isPromotionChannel(ctx, msg.channel);
+    const reasons = checkContent(msg.content, '',
+      { channelKey: promotion ? 'promotion' : '' });
     if (isFlooding(st.times, now)) reasons.push('message flood');
     if (st.dup >= 2) reasons.push('repeated same message');
+    deleteScheduler.recordDetection(performance.now() - started);
     if (reasons.length && !isStaff(msg.member)) {
-      ctx.automodDeletes?.mark(msg.id);
-      await log(msg.guild, 'automod flag',
-        `» **Member:** ${msg.author.tag}\n\n» **Channel:** <#${msg.channel.id}>\n\n` +
-        `» **Reason:** ${reasons.join(', ')}\n\n» **Deleted:** ${msg.content.slice(0, 300)}`, 'mod');
-      await msg.delete().catch(() => {});
-      if (reasons.includes('link outside #promotion'))
-        await linkNotice(ctx, msg.member, msg.channel);
+      queueDelete(ctx, msg, reasons);
       return false;
     }
     // #promotion 24-hour cooldown, after automod so a deleted scam post
     // does not burn the member's one post. Reactions are untouched.
-    if (channelKey === 'promotion' && !isStaff(msg.member)) {
+    if (promotion && !isStaff(msg.member)) {
       const db = ctx.getDb();
       if (isPromotionThreadStarter(db, msg.author.id, msg.channel.id)) {
         markPromotionThreadStarter(db, msg.author.id, msg.id); ctx.save();
@@ -161,9 +221,12 @@ export default {
       const check = promotionCheck(db, msg.author.id, msg.createdTimestamp || now);
       if (!check.allowed) {
         ctx.automodDeletes?.mark(msg.id);
-        await msg.delete().catch(() => {});
-        await handlePromotionViolation(ctx, msg.member, msg.channel,
-          check.remainingMs, 'message');
+        void deleteScheduler.enqueue({
+          id: msg.id, channelId: msg.channel.id,
+          delete: () => msg.delete(),
+        });
+        void handlePromotionViolation(ctx, msg.member, msg.channel,
+          check.remainingMs, 'message').catch(() => {});
         return false;
       }
       recordPromotion(db, msg.author.id, msg.createdTimestamp || now, msg.id,
@@ -171,5 +234,20 @@ export default {
       ctx.save();
     }
     return true; // false = stop later modules (message deleted)
+  },
+};
+
+// Test hooks: burst simulations drive the real module/scheduler.
+export const __automodTest = {
+  deleteScheduler,
+  get logBatcher() { return logBatcher; },
+  recent,
+  reset() {
+    deleteScheduler.reset();
+    logBatcher?.reset();
+    recent.clear();
+    linkNoticeAt.clear();
+    recentCleanupAt = 0;
+    lastDebugSummaryAt = 0;
   },
 };
