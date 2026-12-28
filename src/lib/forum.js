@@ -1,5 +1,8 @@
 // Forum lifecycle + helper/supporter logic (pure, testable).
 export const FORUMS = ['help', 'resources', 'partner'];
+// Lifecycle prompts run in #help and #partner only. #resources is a library:
+// no resolved prompt, no helper mentions there.
+export const LIFECYCLE_FORUMS = ['help', 'partner'];
 export const HELPER_ROLE = { help: 'help-helper', resources: 'resources-helper', partner: 'partner-helper' };
 export const HELPER_TARGET = 10;      // consistent contributions in one forum
 export const SUPPORTER_BUMPS = 5;     // DISBOARD bumps -> supporter role
@@ -19,23 +22,46 @@ export function isBumpSuccess(text) {
   return /bump done|check it on disboard|bumped/i.test(String(text || '')) &&
     !/wait|cooldown|try again/i.test(String(text || ''));
 }
-// State machine: resolved --yes--> close; --no--> need; need --yes--> helpers
-// (then back to resolved wait); need --no--> wait; wait --7d--> resolved;
-// resolved --7d no reply--> close.
+// State machine:
+// help:    resolved --yes--> close; --no--> need; need --yes--> helpers
+//          (then back to resolved wait); need --no--> wait.
+// partner: partner --yes--> partners (mention matches, then ask again in 7d);
+//          partner --no--> wait.
+// wait --7d--> ask again; resolved/partner --7d no reply--> close.
 export function nextStage(stage, answer) {
   if (stage === 'resolved') return answer === 'yes' ? 'close' : 'need';
   if (stage === 'need') return answer === 'yes' ? 'helpers' : 'wait';
+  if (stage === 'partner') return answer === 'yes' ? 'partners' : 'wait';
   return stage;
 }
 export function dueAction(state, now) {
   if (!state || state.stage === 'close') return null;
   if (now - (state.askedAt || 0) < WAIT_MS) return null;
-  if (state.stage === 'resolved' || state.stage === 'need') return 'close'; // no reply 7d
-  if (state.stage === 'wait' || state.stage === 'helpers') return 'ask-resolved';
+  if (['resolved', 'need', 'partner'].includes(state.stage)) return 'close'; // no reply 7d
+  if (['wait', 'helpers', 'partners'].includes(state.stage))
+    return state.forum === 'partner' ? 'ask-partner' : 'ask-resolved';
   return null;
 }
-export function pickHelpers(members, ownerId, n = 3, rnd = Math.random) {
-  const pool = members.filter(m => m.id !== ownerId && !m.bot && m.online);
-  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-  return pool.slice(0, Math.min(n, pool.length));
+// Choice roles = onboarding picks (country, interests, goals...). Earned /
+// structural roles never count toward a match.
+const NON_CHOICE = /^(everyone|member|updates|supporter|mod|admin|owner|bump|lvl\s*\d+|level\s*\d+|.*\bhelper\b.*|looking for (a )?partner|partner)$/i;
+export function isChoiceRole(name) {
+  return !!name && !NON_CHOICE.test(String(name).trim());
+}
+export function matchScore(memberRoles, ownerRoles) {
+  const owner = new Set((ownerRoles || []).filter(isChoiceRole).map(r => String(r).toLowerCase()));
+  return (memberRoles || []).filter(r => isChoiceRole(r) && owner.has(String(r).toLowerCase())).length;
+}
+// Rank candidates for a mention: online first (best choice-role match first);
+// only when nobody is online do offline members get mentioned, same ranking.
+export function rankMatches(members, ownerId, ownerRoles = [], n = 3) {
+  const pool = (members || []).filter(m => m.id !== ownerId && !m.bot)
+    .map(m => ({ ...m, score: matchScore(m.roles, ownerRoles) }));
+  const online = pool.filter(m => m.online);
+  const ranked = (online.length ? online : pool)
+    .sort((a, b) => b.score - a.score || String(a.id).localeCompare(String(b.id)));
+  return ranked.slice(0, Math.min(n, ranked.length));
+}
+export function pickHelpers(members, ownerId, ownerRoles = [], n = 3) {
+  return rankMatches(members, ownerId, ownerRoles, n);
 }
