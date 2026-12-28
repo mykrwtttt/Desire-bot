@@ -58,6 +58,7 @@ export const HELP_GROUPS = [
     '/supporter — supporter progress',
     '/report [reason] · /ticket [reason] — private ticket',
     '/streak — progress streak · /streak leaderboard',
+    '/translate <text> — translate to English (only you see it); or right-click a message → Apps → Translate to English',
   ]],
   ['🎧 Music (in lounge, focus stays silent)', [
     '/play <song or YouTube link> — play / queue',
