@@ -44,7 +44,7 @@ test('commands defined',()=>{
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
      'rank','leaderboard','xp','setlevel','daily','partner','report','streak','supporter',
-     'nowplaying','loop','shuffle','translate','Translate to English','welcome-test','leave-test']);
+     'nowplaying','loop','shuffle','translate','Translate to English','welcome-test','leave-test','partner-test','support-test']);
 });
 test('music queue',()=>{
   const q=new GuildQueue(3), t=n=>({title:n,url:'https://youtu.be/'+n});
@@ -308,7 +308,7 @@ test('anticheat: meaningful, hash, caps, automod bypass, command validation',()=
 });
 
 
-import {countContribution,countBump,isBumpSuccess,nextStage,dueAction,pickHelpers,rankMatches,isChoiceRole,LIFECYCLE_FORUMS,WAIT_MS,FIRST_PROMPT_MS} from '../src/lib/forum.js';
+import {countContribution,countBump,isBumpSuccess,nextStage,dueAction,pickHelpers,rankMatches,isChoiceRole,LIFECYCLE_FORUMS,WAIT_MS,FIRST_PROMPT_MS,promptSpec,forceTargetError} from '../src/lib/forum.js';
 test('forum roles + lifecycle', () => {
   const rec={}; let r; for(let i=0;i<10;i++) r=countContribution(rec,'help');
   assert.equal(r.earned,true); assert.equal(rec.forumHelp.help,10);
@@ -650,4 +650,36 @@ test('automod: own invite allowed, others blocked; app commands usable in chat',
   const msgs=[{author:{id:'bot'},createdTimestamp:2,embeds:[{title:'no problem'}]},
     {author:{id:'bot'},createdTimestamp:1,embeds:[{title:'is your issue resolved?'}]}];
   assert.equal(forumPromptState(msgs,'bot').stage,'wait');
+});
+
+test('staff force/test forum prompts',()=>{
+  // Shared spec: sweep, force and preview all read the same prompt.
+  assert.equal(promptSpec('partner').stage,'partner');
+  assert.equal(promptSpec('partner').title,'are you still looking for a partner?');
+  assert.equal(promptSpec('help').stage,'resolved');
+  assert.equal(promptSpec('help').title,'is your issue resolved?');
+  // Wrong forum / not a thread / archived / locked are rejected cleanly.
+  assert.match(forceTargetError('partner',null),/#partner post/);
+  assert.match(forceTargetError('partner',{isThread:true,parentForum:'help'}),/not in #partner/);
+  assert.match(forceTargetError('help',{isThread:true,parentForum:'partner'}),/not in #help/);
+  assert.match(forceTargetError('help',{isThread:true,parentForum:'help',archived:true}),/archived/);
+  assert.match(forceTargetError('help',{isThread:true,parentForum:'help',locked:true}),/locked/);
+  assert.equal(forceTargetError('partner',{isThread:true,parentForum:'partner'}),null);
+  // Forced prompt = prompt fired now: timers run from askedAt.
+  const now=10*WAIT_MS;
+  assert.equal(dueAction({stage:'partner',forum:'partner',askedAt:now},now+WAIT_MS-1),null);
+  assert.equal(dueAction({stage:'partner',forum:'partner',askedAt:now},now+WAIT_MS),'close');
+  assert.equal(dueAction({stage:'resolved',forum:'help',askedAt:now},now+WAIT_MS),'close');
+  // Module wiring: staff gate, test preview posts nothing, duplicate force
+  // disables the old prompt, commands registered staff-visible.
+  const f=readFileSync(new URL('../src/modules/forum.js',import.meta.url),'utf8');
+  assert.match(f,/commands: \['partner-test', 'support-test'\]/);
+  assert.match(f,/isStaff\(interaction\.member\)/);
+  assert.match(f,/mode === 'test'/);
+  assert.match(f,/promptId/);
+  assert.match(f,/edit\(\{ components: \[\] \}\)/);
+  const c=readFileSync(new URL('../src/lib/commands.js',import.meta.url),'utf8');
+  assert.match(c,/'partner-test':'8192', 'support-test':'8192'/);
+  const idx=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
+  assert.match(idx,/'partner-test', 'support-test'/);
 });

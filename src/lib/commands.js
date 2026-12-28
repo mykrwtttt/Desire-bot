@@ -63,7 +63,15 @@ export const COMMANDS = [
   { name: 'Translate to English', type: 3 },
   { name: 'welcome-test', description: 'Admin only: simulate the welcome message', options: [userOpt(false)] },
   { name: 'leave-test', description: 'Admin only: simulate the leave message', options: [userOpt(false)] },
+  { name: 'partner-test', description: 'Staff only: force/preview the still-looking prompt now', options: [
+    { name: 'thread', description: '#partner post to force (default: this post)', type: 7, required: false, channel_types: [11] },
+    { name: 'mode', description: 'force = post it now, test = preview only', type: 3, required: false,
+      choices: [{ name: 'force', value: 'force' }, { name: 'test', value: 'test' }] }] },
+  { name: 'support-test', description: 'Staff only: force/preview the issue-resolved prompt now', options: [
+    { name: 'thread', description: '#help post to force (default: this post)', type: 7, required: false, channel_types: [11] },
+    { name: 'mode', description: 'force = post it now, test = preview only', type: 3, required: false,
+      choices: [{ name: 'force', value: 'force' }, { name: 'test', value: 'test' }] }] },
 ];
 
-const PERMS = { purge:'8192', ban:'4', kick:'2', timeout:'1099511627776', untimeout:'1099511627776', warn:'1099511627776', slowmode:'16', lock:'16', unlock:'16', xp:'8', setlevel:'8', '247':'16', 'welcome-test':'8', 'leave-test':'8' };
+const PERMS = { purge:'8192', ban:'4', kick:'2', timeout:'1099511627776', untimeout:'1099511627776', warn:'1099511627776', slowmode:'16', lock:'16', unlock:'16', xp:'8', setlevel:'8', '247':'16', 'welcome-test':'8', 'leave-test':'8', 'partner-test':'8192', 'support-test':'8192' };
 for (const c of COMMANDS) if (PERMS[c.name]) c.default_member_permissions = PERMS[c.name];

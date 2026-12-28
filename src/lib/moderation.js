@@ -82,6 +82,7 @@ export const HELP_GROUPS = [
     '/xp add|remove|set <user> <amount> — admin only',
     '/setlevel <user> <level> — admin only',
     '/welcome-test [user] · /leave-test [user] — admin only, simulate join/leave message',
+    '/partner-test · /support-test — staff only, force the partner/help prompt now (mode:test previews); timers reset from the forced prompt',
     '/slowmode <seconds> · /lock · /unlock',
     'prefix: !purge 100, !purge bots 100, !ban @user reason, !kick, !timeout @user 1h, !warn, !slowmode 5, !lock, !unlock',
   ]],

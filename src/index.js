@@ -89,7 +89,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
     // Moderation/utility act on the current channel, so they run anywhere.
     const anywhere = ['help', 'stats', 'ping', 'rank', 'leaderboard', 'streak', 'report',
       'translate', 'Translate to English', // on-demand, ephemeral: useful in #chat itself
-      'purge', 'ban', 'kick', 'timeout', 'untimeout', 'warn', 'slowmode', 'lock', 'unlock'];
+      'purge', 'ban', 'kick', 'timeout', 'untimeout', 'warn', 'slowmode', 'lock', 'unlock',
+      'partner-test', 'support-test']; // staff force runs inside the forum post itself
     if (cmdsId && interaction.channel.id !== cmdsId &&
         !anywhere.includes(interaction.commandName) &&
         !interaction.channel.name?.startsWith('ticket-'))
