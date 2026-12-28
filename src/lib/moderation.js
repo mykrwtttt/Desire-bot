@@ -54,7 +54,6 @@ export const HELP_GROUPS = [
     '/daily — today\'s quote + task (streak from real activity)',
     '/level [user] · /rank [user] — level, XP, rank card',
     '/leaderboard — top members by XP',
-    '/buddy set|show|remove — accountability buddy',
     '/partner looking|found — looking-for-partner role on/off (found also closes your partner posts)',
     '/supporter — supporter progress',
     '/report [reason] · /ticket [reason] — private ticket',
