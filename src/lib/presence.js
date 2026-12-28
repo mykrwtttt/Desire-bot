@@ -16,7 +16,7 @@ export function applyPresence(client) {
 // Bot profile bio (application description), set on boot via API.
 export const APP_DESCRIPTION =
   'Serving at Desire | Self Improvement\n' +
-  'Daily goals, silent focus, help and a small real community.\n' +
+  'Daily goals, silent focus and help.\n' +
   'https://discord.gg/ZUUQAH487w';
 
 export async function applyAppDescription(client) {

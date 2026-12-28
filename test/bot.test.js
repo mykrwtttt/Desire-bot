@@ -368,3 +368,16 @@ test('forum roles + lifecycle', () => {
   assert.deepEqual(rankMatches(pool,'owner',ownerRoles).map(p=>p.id),['a','b']); // online first, best match first
   assert.deepEqual(rankMatches(pool.map(p=>({...p,online:false})),'owner',ownerRoles).map(p=>p.id),['a','c','b']); // all offline fallback
 });
+
+import {WELCOME_DELETE_MS,cleanWelcomeText} from '../src/lib/welcomeText.js';
+import {readFileSync} from 'node:fs';
+test('welcome 30min, leave DM only, no tagline, blue rejoin link',()=>{
+  assert.equal(WELCOME_DELETE_MS,30*60_000);
+  assert.equal(cleanWelcomeText('Hi\n\nA small, real community. People here actually know each other.'),'Hi');
+  assert.doesNotMatch(APP_DESCRIPTION,/small.*community|know each other/i);
+  const src=readFileSync(new URL('../src/modules/welcome.js',import.meta.url),'utf8');
+  assert.doesNotMatch(src,/A small, real community\. People here actually know each other/);
+  assert.match(src,/\[Click here to join again\]\(/);
+  const leave=src.slice(src.indexOf('async function sendLeave'),src.indexOf('sendWelcomeFn'));
+  assert.doesNotMatch(leave,/channelOf|ch\.send/); // DM only, never #chat
+});
