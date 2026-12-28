@@ -11,7 +11,9 @@
 //   3. --js-runtimes node for signature/n-challenge solving.
 //   4. --impersonate chrome when the standalone yt-dlp binary (which
 //      bundles curl_cffi) is in use; never with the zipapp build.
-export const YT_CLIENTS = ['mweb', 'web', 'android_vr', 'tv_downgraded', 'web_embedded'];
+export const YT_CLIENTS = ['mweb', 'web_safari', 'web', 'android_vr', 'tv_downgraded', 'web_embedded'];
+// WebPO clients bgutil can mint for (player + GVS contexts).
+export const POT_CLIENTS = ['mweb', 'web_safari', 'web'];
 // Format fallback ladder for streaming: best audio first, then any
 // combined format, then smallest (last resort on odd videos).
 export const YT_FORMATS = ['bestaudio/best', 'best', 'worstaudio/worst'];
@@ -47,7 +49,7 @@ export function ytArgs(client, opts = {}) {
     // web/mweb declare player tokens not-required. formats=
     // missing_pot keeps token-gated formats. pot_trace (probe only)
     // logs token fetching so #bot-logs shows why obtained is NO.
-    const pot = opts.potUrl && ['web', 'mweb'].includes(client)
+    const pot = opts.potUrl && POT_CLIENTS.includes(client)
       ? `;player_skip=webpage,configs;fetch_pot=always;formats=missing_pot${opts.potTrace ? ';pot_trace=true' : ''}` : '';
     args.push('--extractor-args', `youtube:player_client=${client}${pot}`);
   }
@@ -55,11 +57,32 @@ export function ytArgs(client, opts = {}) {
   // provider; passing cli_path too made both providers compete and
   // the CLI one shadowed HTTP in verbose logs. Server mode is the
   // recommended path and the binary already runs as the server.
+  // Strip trailing slash: plugin appends /get_pot itself, and
+  // POT_PROVIDER_URL may arrive with one (double-slash 404s).
   if (opts.potUrl)
-    args.push('--extractor-args', `youtubepot-bgutilhttp:base_url=${opts.potUrl}${opts.disableInnertube ? ';disable_innertube=1' : ''}`);
+    args.push('--extractor-args', `youtubepot-bgutilhttp:base_url=${String(opts.potUrl).replace(/\/+$/, '')}${opts.disableInnertube ? ';disable_innertube=1' : ''}`);
   if (opts.impersonate) args.push('--impersonate', 'chrome');
   return args;
 }
+
+// Redact anything token-shaped from verbose yt-dlp output before it
+// reaches #bot-logs: PO tokens, visitor data, long opaque strings.
+export const redactVerbose = (text) => String(text || '')
+  .replace(/(po_token|visitor_data|pot|token)(["'=:\s]+)[A-Za-z0-9_+\-/=]{16,}/gi, '$1$2<redacted>')
+  .replace(/[A-Za-z0-9_-]{40,}/g, '<redacted>');
+// Split the FULL verbose tail into embed-safe chunks (Discord embed
+// description cap 4096; keep each chunk well under with the » prefix).
+// Last `maxChunks` chunks win: the pot trace / error sits at the end.
+export function verboseTailChunks(text, maxChunks = 3, size = 3200) {
+  const clean = redactVerbose(text).trim();
+  if (!clean) return [];
+  const chunks = [];
+  for (let i = 0; i < clean.length; i += size) chunks.push(clean.slice(i, i + size));
+  return chunks.slice(-maxChunks);
+}
+export const potObtainedFrom = (verbose) =>
+  /generating a (player|gvs|subs) po token|fetching (a )?(player|gvs|subs)? ?po token|po token (obtained|fetched|generated)/i.test(String(verbose || ''))
+  && !/failed to (fetch|generate|obtain).*po token|no po token/i.test(String(verbose || ''));
 
 // Clean, honest user-facing failure text. Raw yt-dlp stderr goes to
 // #bot-logs only, never to members.
