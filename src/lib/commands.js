@@ -2,9 +2,9 @@
 // light). Handler for each name lives in src/modules/<feature>.js.
 const sub = (name, description, options) => ({ name, description, type: 1, ...(options ? { options } : {}) });
 const choices = (arr) => arr.map(v => ({ name: v, value: v }));
-const CHANNEL_KEYS = ['cmds','logs','mod-logs','join-logs','message-logs','voice-logs','lvl','help','resources','intro','progress','daily','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category'];
+const CHANNEL_KEYS = ['cmds','logs','mod-logs','join-logs','message-logs','voice-logs','bot-logs','report','lvl','help','resources','intro','progress','daily','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category'];
 const ROLE_KEYS = ['member','updates','supporter','lvl5','lvl10','mod','admin','bump'];
-const FEATURE_KEYS = ['welcome','logs','rules','automod','supporter','levels','sticky','social','tickets','music','daily','moderation'];
+const FEATURE_KEYS = ['welcome','logs','rules','streak','automod','supporter','levels','sticky','social','tickets','music','daily','moderation'];
 const VALUE_KEYS = ['automod-delete','invite','owner-id','music-max-queue','music-idle-leave-sec','supporter-help','supporter-learn','daily-xp','xp-cooldown-sec','sticky-intro','sticky-progress','sticky-bump'];
 const userOpt = (required = true) => ({ name: 'user', description: 'User', type: 6, required });
 const reasonOpt = { name: 'reason', description: 'Reason', type: 3, required: false };
@@ -52,6 +52,10 @@ export const COMMANDS = [
     sub('show', 'Show your current buddy'),
     sub('remove', 'Remove your buddy pairing')] },
   { name: 'report', description: 'Open a private ticket / report', options: [{ name: 'reason', description: 'What is it about?', type: 3, required: false }] },
+  { name: 'ticket', description: 'Open a private ticket', options: [{ name: 'reason', description: 'What is it about?', type: 3, required: false }] },
+  { name: 'streak', description: 'Progress streak (#progress daily posts)', options: [
+    sub('show', 'Your streak', [{ name: 'user', description: 'Whose streak', type: 6, required: false }]),
+    sub('leaderboard', 'Top streaks')] },
   { name: 'supporter', description: 'Show your supporter progress (help 50 + resources 3)' },
   { name: 'setup', description: 'Owner only: set channels, roles, values, features', options: [
     sub('show', 'Show current setup'),
