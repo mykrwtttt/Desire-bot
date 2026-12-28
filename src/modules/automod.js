@@ -13,6 +13,7 @@ export default {
     const key = contentKey(msg.content);
     st.dup = key && key === st.lastKey ? st.dup + 1 : 0; st.lastKey = key;
     recent.set(msg.author.id, st);
+    if (recent.size > 500) for (const [k,v] of recent) if (now - (v.times.at(-1)||0) > 60_000) recent.delete(k);
     const reasons = checkContent(msg.content);
     if (isFlooding(st.times, now)) reasons.push('message flood');
     if (st.dup >= 2) reasons.push('repeated same message');
