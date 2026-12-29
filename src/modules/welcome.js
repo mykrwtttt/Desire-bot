@@ -20,7 +20,7 @@ let sendWelcomeFn, sendLeaveFn, isAdminFn;
 export const welcomeApi = { send: (member) => sendWelcomeFn?.(member) };
 export default {
   name: 'welcome',
-  commands: ['welcome-test', 'leave-test'],
+  commands: [],
   register(ctx) {
     const { client, config, embed, SEP, roleOf, channelOf, log, isEnabled, isOwner, getDb, save } = ctx;
     const welcomed = new Map(); // memberId -> ts, duplicate-event guard
@@ -110,23 +110,5 @@ export default {
       await log(member.guild, 'member left',
         `» **Member:** ${member.user.tag} (${member.id}) left\n\n» **Members remain:** ${member.guild.memberCount}`, 'join');
     });
-  },
-  async onCommand(interaction, ctx) {
-    const { embed, log } = ctx;
-    if (!(ctx.canUse ? ctx.canUse(interaction.commandName, interaction.member) : isAdminFn?.(interaction.member)))
-      return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
-        embeds: [embed('admin only', 'Admin only.')] });
-    const target = interaction.options.getMember('user') || interaction.member;
-    const isWelcome = interaction.commandName === 'welcome-test';
-    await interaction.deferReply({ ephemeral: true });
-    if (isWelcome) await sendWelcomeFn(target);
-    else await sendLeaveFn(target);
-    await log(interaction.guild, isWelcome ? 'welcome test' : 'leave test',
-      `» simulated for ${target.user.tag} by ${interaction.user.tag}`, 'bot');
-    return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [embed('test sent',
-      `${isWelcome ? 'Welcome' : 'Leave'} test sent for **${target.user.username}**. ` +
-      (isWelcome
-        ? 'The banner welcome message and DM guide were sent.'
-        : 'The leave message goes to DM only.'))] });
   },
 };

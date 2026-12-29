@@ -63,16 +63,6 @@ export const COMMANDS = [
     { name: 'text', description: 'Text to translate', type: 3, required: true, max_length: 1000 }] },
   // Message context menu: right-click / long-press a message -> Apps.
   { name: 'Translate to English', type: 3 },
-  { name: 'welcome-test', description: 'Admin only: simulate the welcome message', options: [userOpt(false)] },
-  { name: 'leave-test', description: 'Admin only: simulate the leave message', options: [userOpt(false)] },
-  { name: 'partner-test', description: 'Staff only: force/preview the still-looking prompt now', options: [
-    { name: 'thread', description: '#partner post to force (default: this post)', type: 7, required: false, channel_types: [11] },
-    { name: 'mode', description: 'force = post it now, test = preview only', type: 3, required: false,
-      choices: [{ name: 'force', value: 'force' }, { name: 'test', value: 'test' }] }] },
-  { name: 'support-test', description: 'Staff only: force/preview the issue-resolved prompt now', options: [
-    { name: 'thread', description: '#help post to force (default: this post)', type: 7, required: false, channel_types: [11] },
-    { name: 'mode', description: 'force = post it now, test = preview only', type: 3, required: false,
-      choices: [{ name: 'force', value: 'force' }, { name: 'test', value: 'test' }] }] },
   { name: 'warnings', description: 'Staff only: show or clear a user warning history', options: [
     sub('show', 'Show warning history', [userOpt()]),
     sub('clear', 'Clear all warnings for a user', [userOpt()])] },
@@ -94,8 +84,6 @@ export const COMMANDS = [
     sub('leave', 'Leave your guild'),
     sub('info', 'Your guild members and XP'),
     sub('invite', 'Invite a friend to your guild', [userOpt()])] },
-  { name: 'test', description: 'Staff only: try the guided system step by step', options: [
-    sub('guided', 'Simulate join to guild, nothing is saved')] },
   { name: 'announce', description: 'Staff only: post an announcement', options: [
     { name: 'message', description: 'Announcement text (markdown links work)', type: 3, required: true, max_length: 2000 },
     { name: 'channel', description: 'Channel to post in (default: #news)', type: 7, required: false, channel_types: [0, 5] },

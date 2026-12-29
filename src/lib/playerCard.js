@@ -1,29 +1,110 @@
-// Solo Leveling system cards, clear words. Welcome card (name changes
-// per player) + hunter card for /profile (photo only, no text beside).
-import { Canvas, encodePng, sanitizeCardName, textWidth, CARD_W, CARD_H, SS } from './streakCard.js';
-const NAVY=[7,12,28], PANEL=[10,18,42], GLOW=[96,200,255], WHITE=[240,248,255], DIM=[150,190,230];
-function base(){ const cv=new Canvas(CARD_W*SS,CARD_H*SS); const S=n=>n*SS;
-  cv.fill(NAVY); cv.roundRect(S(24),S(24),S(CARD_W-48),S(CARD_H-48),S(18),PANEL,GLOW);
-  cv.roundRect(S(40),S(40),S(CARD_W-80),S(CARD_H-80),S(12),PANEL,[40,90,150]); return [cv,S]; }
-function center(cv,S,text,y,scale,color){ const w=textWidth(text,S(scale),S(Math.round(scale*1.2)));
-  cv.text((CARD_W*SS-w)/2,S(y),text,S(scale),color,S(Math.round(scale*1.2))); }
-export function welcomeCardPng(name){
-  const [cv,S]=base(); const n=sanitizeCardName(name);
-  center(cv,S,'NOTIFICATION',90,5,DIM);
-  center(cv,S,`WELCOME, ${n}`,190,9,WHITE);
-  center(cv,S,'YOU ARE NOW A PLAYER.',310,6,GLOW);
-  return encodePng(cv);
+// Solo Leveling system cards, clear words, smooth font (no pixel font).
+// Hunter card: empty aesthetic template (boxes/rank places kept) with
+// profile, name, level, rank, streak, XP overlaid per player.
+// Quest card: same system style, quest + reward overlaid.
+import { createCanvas, Image, GlobalFonts } from '@napi-rs/canvas';
+import { HUNTER_TEMPLATE_B64, FONT_BOLD_B64, FONT_REG_B64 } from './cardAssets.js';
+
+let ready = false, template = null;
+function setup() {
+  if (ready) return;
+  GlobalFonts.register(Buffer.from(FONT_BOLD_B64, 'base64'), 'DesireBold');
+  GlobalFonts.register(Buffer.from(FONT_REG_B64, 'base64'), 'DesireSans');
+  template = new Image();
+  template.src = Buffer.from(HUNTER_TEMPLATE_B64, 'base64');
+  ready = true;
 }
-export function hunterCardPng({username,level=0,rank='E',streak=0,xp=0,coins=0,guild=''}={}){
-  const [cv,S]=base(); const n=sanitizeCardName(username);
-  center(cv,S,'HUNTER CARD',60,5,DIM);
-  // avatar circle with initial (pfp placeholder, no decoder needed)
-  cv.circle(S(150),S(240),S(85),[16,40,80]); cv.circle(S(150),S(240),S(85),[16,40,80]);
-  const ini=n[0]||'P'; cv.text(S(150)-textWidth(ini,S(14))/2,S(240)-S(49),ini,S(14),GLOW);
-  cv.text(S(280),S(140),n,S(9),WHITE);
-  cv.text(S(280),S(230),`LEVEL ${level}   RANK ${rank}`,S(6),GLOW);
-  cv.text(S(280),S(300),`STREAK DAY ${streak}   XP ${xp}`,S(5),WHITE);
-  cv.text(S(280),S(360),`COINS ${coins}${guild?`   GUILD ${sanitizeCardName(guild)}`:''}`,S(5),DIM);
-  center(cv,S,'DESIRE',460,4,DIM);
-  return encodePng(cv);
+const clean = (v, max = 24) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max) || 'member';
+function text(ctx, str, x, y, size, { bold = true, color = '#f5faff', glow = true } = {}) {
+  ctx.font = `${size}px ${bold ? 'DesireBold' : 'DesireSans'}`;
+  if (glow) { ctx.shadowColor = 'rgba(60,160,255,0.9)'; ctx.shadowBlur = 12; }
+  ctx.fillStyle = color;
+  ctx.fillText(str, x, y);
+  ctx.shadowBlur = 0;
+}
+function fit(ctx, str, maxW, size) {
+  let s = size;
+  ctx.font = `${s}px DesireBold`;
+  while (ctx.measureText(str).width > maxW && s > 18) { s -= 2; ctx.font = `${s}px DesireBold`; }
+  return s;
+}
+
+// avatar: optional Buffer of the player's profile picture.
+export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
+  xp = 0, xpNext = 500, coins = 0, guild = '', avatar = null } = {}) {
+  setup();
+  const W = 1160, H = 544, S = W / 2320;
+  const cv = createCanvas(W, H), ctx = cv.getContext('2d');
+  ctx.drawImage(template, 0, 0, W, H);
+  if (avatar) {
+    try {
+      const img = new Image(); img.src = avatar;
+      ctx.save();
+      ctx.beginPath(); ctx.arc(400 * S, 470 * S, 235 * S, 0, Math.PI * 2); ctx.clip();
+      ctx.drawImage(img, 165 * S, 235 * S, 470 * S, 470 * S);
+      ctx.restore();
+    } catch { /* silhouette stays */ }
+  }
+  const name = clean(username, 20);
+  text(ctx, name, 862 * S, 345 * S, fit(ctx, name, 900 * S, 112 * S));
+  text(ctx, String(level), 1012 * S, 532 * S, 58 * S);
+  text(ctx, clean(rank, 4), 1318 * S, 522 * S, 52 * S, { color: '#aae1ff' });
+  text(ctx, clean(rank, 4), 1438 * S, 532 * S, 58 * S);
+  text(ctx, String(streak), 1792 * S, 532 * S, 58 * S);
+  text(ctx, 'days', 1860 * S, 532 * S, 42 * S, { bold: false, color: '#e6f0ff' });
+  const pct = xpNext > 0 ? Math.max(0, Math.min(100, Math.round(xp / xpNext * 100))) : 0;
+  text(ctx, String(xp), 952 * S, 668 * S, 52 * S);
+  text(ctx, `/ ${xpNext}`, 1085 * S, 668 * S, 46 * S, { bold: false, color: '#96b4dc' });
+  text(ctx, `${pct}%`, 1935 * S, 662 * S, 34 * S, { bold: false, color: '#96b4dc', glow: false });
+  if (pct > 0) {
+    const bw = 1080 * S * pct / 100;
+    ctx.fillStyle = 'rgba(30,130,255,0.95)';
+    ctx.beginPath(); ctx.roundRect(868 * S, 700 * S, bw, 48 * S, 10 * S); ctx.fill();
+  }
+  text(ctx, clean(guild || 'Desire', 18), 1115 * S, 912 * S, 48 * S);
+  return cv.toBuffer('image/png');
+}
+
+export function questCardPng({ username, quest = '', xp = 50, coins = 20,
+  rank = 'E', goal = '', done = false } = {}) {
+  setup();
+  const W = 1160, H = 544;
+  const cv = createCanvas(W, H), ctx = cv.getContext('2d');
+  ctx.drawImage(template, 0, 0, W, H);
+  // Dark panel over the stat area so quest text stays clear.
+  ctx.fillStyle = 'rgba(3,8,24,0.97)';
+  ctx.beginPath(); ctx.roundRect(400, 60, 720, 424, 18); ctx.fill();
+  ctx.strokeStyle = 'rgba(96,200,255,0.8)'; ctx.lineWidth = 2; ctx.stroke();
+  text(ctx, 'NOTIFICATION', 440, 120, 24, { color: '#96c8f0' });
+  text(ctx, done ? 'QUEST COMPLETE' : 'DAILY QUEST', 440, 185, 52);
+  text(ctx, clean(username, 20), 440, 235, 30, { bold: false, color: '#cfe6ff' });
+  // Wrap quest text, smooth font.
+  const words = clean(quest, 180).split(' ');
+  const lines = []; let line = '';
+  ctx.font = '34px DesireSans';
+  for (const w of words) {
+    if (ctx.measureText(line + ' ' + w).width > 640 && line) { lines.push(line); line = w; }
+    else line = line ? line + ' ' + w : w;
+  }
+  if (line) lines.push(line);
+  lines.slice(0, 4).forEach((l, i) =>
+    text(ctx, l, 440, 300 + i * 46, 34, { bold: false, glow: false }));
+  text(ctx, done ? 'New quest tomorrow.' : `Reward: +${xp} XP   +${coins} coins`,
+    440, 455, 30, { color: '#8fd0ff' });
+  return cv.toBuffer('image/png');
+}
+
+export function welcomeCardPng(name) {
+  setup();
+  const W = 1160, H = 544;
+  const cv = createCanvas(W, H), ctx = cv.getContext('2d');
+  ctx.drawImage(template, 0, 0, W, H);
+  ctx.fillStyle = 'rgba(3,8,24,0.97)';
+  ctx.beginPath(); ctx.roundRect(400, 90, 720, 364, 18); ctx.fill();
+  ctx.strokeStyle = 'rgba(96,200,255,0.8)'; ctx.lineWidth = 2; ctx.stroke();
+  text(ctx, 'NOTIFICATION', 440, 170, 26, { color: '#96c8f0' });
+  const n = clean(name, 20);
+  text(ctx, `Welcome, ${n}`, 440, 265, fit(ctx, `Welcome, ${n}`, 640, 58));
+  text(ctx, 'You are now a Player.', 440, 340, 36, { color: '#8fd0ff' });
+  return cv.toBuffer('image/png');
 }

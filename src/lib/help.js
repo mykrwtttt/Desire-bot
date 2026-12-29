@@ -21,7 +21,6 @@ export const HELP_PAGES = [
     lines: [
       cmd('/profile [user]', 'hunter card: rank, level, streak, coins, guild'),
       cmd('/quest', 'pick your goal, get a daily quest'),
-      cmd('/quest today', "today's quest"),
       cmd('/coins shop', 'spend coins on card perks'),
       cmd('/guild create', 'make a group with friends'),
       cmd('/leaderboard', 'top members by XP'),
@@ -87,9 +86,7 @@ export const HELP_PAGES = [
       cmd('/warnings show|clear <user>', 'warning history'),
       cmd('/announce <message> [channel] [ping]', 'post an announcement, default #news'),
       cmd('/embed type:welcome|leave|greet', 'edit that message with live preview, then save'),
-      cmd('/test guided', 'try the guided system step by step, nothing is saved'),
       cmd('/slowmode <seconds> · /lock · /unlock', 'channel controls'),
-      cmd('/partner-test · /support-test', 'force the partner/help prompt now; mode:test previews'),
       cmd('/247', 'music 24/7 toggle, while music is paused it replies working-on-it'),
     ],
     note: 'Prefix works too: `!purge 100`, `!ban @user reason`, `!timeout @user 1h`, `!lock`. Every action logs once to #mod-logs.',
@@ -100,8 +97,6 @@ export const HELP_PAGES = [
     lines: [
       cmd('/xp add|remove|set <user> <amount>', 'change a member\'s XP, level roles sync'),
       cmd('/setlevel <user> <level>', 'set a member\'s level directly'),
-      cmd('/welcome-test [user]', 'simulate the welcome message and DM guide'),
-      cmd('/leave-test [user]', 'simulate the leave DM'),
     ],
     note: 'Welcome and leave tests have a 60 second cooldown.',
   },

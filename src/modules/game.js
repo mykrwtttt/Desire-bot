@@ -8,6 +8,7 @@ import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, q
   createGuild, joinGuild, leaveGuild, guildXp, helpProofOk, replyProofOk,
   focusProofOk, GOAL_BUTTONS, tipForDay } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
+import { questCardPng } from '../lib/playerCard.js';
 import { logger } from '../lib/logger.js';
 
 // Guided game: personalized daily quest, slow ranks, coins, guilds,
@@ -172,10 +173,10 @@ export default {
     g.quest = questFor(interaction.user.id, istDateString(), rec);
     ctx.save(); await syncRankRole(interaction.member, ctx);
     await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
-      embeds: [ctx.embed('you are a player now',
-        `Goal saved: **${goal}**\n\n⚔️ **Your quest today:** ${g.quest.text}\n` +
-        `Reward: **+${g.quest.xp} XP · +${g.quest.coins} coins**\n\n` +
-        'Do it with proof and the reward comes automatically.\n' + tipForDay(istDateString()))] });
+      content: `Goal saved: **${goal}**. Do it with proof and the reward comes automatically.\n` + tipForDay(istDateString()),
+      files: [{ attachment: questCardPng({ username: interaction.user.username,
+        quest: g.quest.text, xp: g.quest.xp, coins: g.quest.coins, rank: g.quest.rank, goal }),
+        name: 'quest-card.png' }] });
     return true;
   },
   async onCommand(interaction, ctx) {
@@ -185,16 +186,17 @@ export default {
     const today = istDateString();
     const reply = (title, desc, opts = {}) => interaction.reply({
       allowedMentions: { parse: [] }, embeds: [ctx.embed(title, desc, opts)] });
-    const sub = interaction.options.getSubcommand();
+    const sub = interaction.options.getSubcommand?.(false) || null; // /quest has no subcommand
 
     if (interaction.commandName === 'quest') {
       // No form (da): goal buttons only. Already picked? Show today's quest.
       if (g.goal && !interaction.options?.getSubcommand?.(false)) {
         const q = todaysQuest(rec, interaction.user.id, today); ctx.save();
-        return reply('your quest today',
-          q.done ? '✅ Done for today. New quest tomorrow.\n\n' + tipForDay(today)
-            : `⚔️ ${q.text}\n\nReward: **+${q.xp} XP · +${q.coins} coins** · Rank **${q.rank}**\n` +
-              'Proof is checked automatically — just do the action.\n\n' + tipForDay(today));
+        return interaction.reply({ allowedMentions: { parse: [] },
+          content: (q.done ? 'Done for today.\n' : 'Proof is checked automatically — just do the action.\n') + tipForDay(today),
+          files: [{ attachment: questCardPng({ username: interaction.user.username,
+            quest: q.text, xp: q.xp, coins: q.coins, rank: q.rank, goal: g.goal, done: q.done }),
+            name: 'quest-card.png' }] });
       }
       const rows = [];
       for (let k = 0; k < GOAL_BUTTONS.length; k += 4)

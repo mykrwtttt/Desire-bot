@@ -1,6 +1,6 @@
 import { profileData, HELPER_ROLE_KEYS } from '../lib/profile.js';
 import { progressBar, pct, UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
-import { levelFromXp } from '../lib/xp.js';
+import { levelFromXp, levelProgress } from '../lib/xp.js';
 import { effectiveStreak, effectiveBest } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
 import { rankForLevel, nextRank } from '../lib/game.js';
@@ -31,9 +31,17 @@ async function renderProfile(interaction, ctx, target) {
   const game = ctx.getDb().users[target.id]?.game || {};
   // Photo only (da): hunter card image, no text/embed beside it.
   // Name, level, rank, streak, XP change inside the photo per player.
+  let avatar = null;
+  try {
+    const url = target.displayAvatarURL({ extension: 'png', size: 256 });
+    const res = await fetch(url);
+    if (res.ok) avatar = Buffer.from(await res.arrayBuffer());
+  } catch { /* silhouette stays */ }
+  const prog = levelProgress(d.xp);
   const card = hunterCardPng({ username: target.username, level: d.level,
-    rank: rankForLevel(d.level), streak: d.streak, xp: d.xp,
-    coins: game.coins || 0,
+    rank: rankForLevel(d.level), streak: d.streak, xp: prog.intoLevel,
+    xpNext: prog.intoLevel + prog.neededForNext,
+    coins: game.coins || 0, avatar,
     guild: game.guild ? ctx.getDb().guilds?.[game.guild]?.name || '' : '' });
   return { files: [{ attachment: card, name: 'hunter-card.png' }] };
 }

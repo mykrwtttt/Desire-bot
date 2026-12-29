@@ -25,15 +25,6 @@ test('navigation clamps, restart and stop work', () => {
   assert.equal(clampStep(99), 9);
 });
 
-test('/test guided is staff-only in command + access tables', () => {
-  const cmd = COMMANDS.find(c => c.name === 'test');
-  assert.ok(cmd);
-  assert.equal(cmd.options[0].name, 'guided');
-  assert.equal(COMMAND_ACCESS.test.tier, 'staff');
-  assert.ok(cmd.default_member_permissions);
-  const member = { permissions: { has: () => false } };
-  assert.equal(canUseCommand('test', member,
-    { isOwner: () => false, isStaff: () => false, hasAdminRole: () => false }), false);
-  assert.equal(canUseCommand('test', member,
-    { isOwner: () => true, isStaff: () => false, hasAdminRole: () => false }), true);
+test('/test guided command removed, real workflow only',()=>{
+  assert.equal(COMMANDS.find(c=>c.name==='test'),undefined);
 });

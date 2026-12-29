@@ -107,46 +107,7 @@ async function sweep(ctx) {
 }
 export default {
   name: 'forum',
-  commands: ['partner-test', 'support-test'],
-  // Staff force/test: /partner-test and /support-test run the lifecycle
-  // prompt right now instead of waiting 2 days. Force resets all timers
-  // from the forced prompt; test only previews, nothing is posted/changed.
-  async onCommand(interaction, ctx) {
-    const forum = interaction.commandName === 'partner-test' ? 'partner' : 'help';
-    const spec = promptSpec(forum);
-    const reply = (desc, extra = {}) => interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
-      embeds: [ctx.embed(spec.title, desc)], ...extra });
-    if (!(ctx.canUse ? ctx.canUse(interaction.commandName, interaction.member) : ctx.isStaff(interaction.member)))
-      return reply(denialText(interaction.commandName));
-    const picked = interaction.options.getChannel('thread');
-    const thread = picked || (interaction.channel?.isThread?.() ? interaction.channel : null);
-    const mode = interaction.options.getString('mode') || (thread ? 'force' : 'test');
-    if (mode === 'test') {
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('forumtest:yes').setLabel('Yes').setStyle(ButtonStyle.Success).setDisabled(true),
-        new ButtonBuilder().setCustomId('forumtest:no').setLabel('No').setStyle(ButtonStyle.Secondary).setDisabled(true));
-      return reply(`${ctx.SEP}\n\n${spec.lines}\n\n${ctx.SEP}\n\n**Test preview — nothing was posted and no timers changed.**\n\n${spec.flow}\n\nForce it with \`/${interaction.commandName} mode:force\` inside a #${forum} post, or pick the post with the thread option. Timers then run from the forced prompt: no reply closes the post in 7 days.`,
-        { components: [row] });
-    }
-    const err = forceTargetError(forum, thread && {
-      isThread: thread.isThread?.(), parentForum: forumOf(ctx, interaction.guild, thread.parentId),
-      archived: thread.archived, locked: thread.locked });
-    if (err) return reply(err);
-    await interaction.deferReply({ ephemeral: true });
-    // Refresh cleanly: disable the previous prompt's buttons so only one
-    // active prompt exists, then post a fresh one with timers from now.
-    const db = ctx.getDb(); db.forums ??= {};
-    const oldId = db.forums[thread.id]?.promptId;
-    if (oldId) await thread.messages.fetch(oldId)
-      .then(m => m.edit({ components: [] })).catch(() => {});
-    const sent = await ask(thread, ctx, forum);
-    if (!sent) return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed(spec.title,
-      'Could not post the prompt in that post. Nothing was changed.')] });
-    await ctx.log(interaction.guild, 'forum prompt forced',
-      `» **Forum:** #${forum}\n\n» **Post:** <#${thread.id}>\n\n» **By:** ${interaction.user.tag}\n\n» Timers reset from now`, 'bot');
-    return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed(spec.title,
-      `${ctx.SEP}\n\n» Prompt posted in <#${thread.id}> and timers reset from now.\n\n${spec.flow}\n\n${ctx.SEP}`)] });
-  },
+  commands: [],
   register(ctx) {
     ctx.client.once(Events.ClientReady, () => {
       setTimeout(() => sweep(ctx).catch(e => logger.error('forum-sweep', 'forum sweep', e.message)), 25_000);

@@ -144,7 +144,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       'translate', 'Translate to English', // on-demand, ephemeral: useful in #chat itself
       'purge', 'ban', 'kick', 'timeout', 'untimeout', 'warn', 'slowmode', 'lock', 'unlock',
       'warnings', 'announce', 'embed', // staff tools, ephemeral replies
-      'partner-test', 'support-test', 'quest', 'coins', 'guild']; // staff force runs inside the forum post itself
+      'quest', 'coins', 'guild']; // staff force runs inside the forum post itself
     if (cmdsId && interaction.channel.id !== cmdsId &&
         !anywhere.includes(command) && !ctx.isOwner(interaction.member) &&
         !interaction.channel.name?.startsWith('ticket-'))

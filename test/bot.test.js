@@ -44,7 +44,7 @@ test('commands defined',()=>{
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
      'profile','leaderboard','xp','setlevel','partner','report','streak','supporter',
-     'nowplaying','loop','shuffle','translate','Translate to English','welcome-test','leave-test','partner-test','support-test','warnings','embed','quest','coins','guild','test','announce']);
+     'nowplaying','loop','shuffle','translate','Translate to English','warnings','embed','quest','coins','guild','announce']);
 });
 test('music queue',()=>{
   const q=new GuildQueue(3), t=n=>({title:n,url:'https://youtu.be/'+n});
@@ -265,12 +265,8 @@ test('admin xp commands + settings',()=>{
   assert.equal(xp.default_member_permissions,'8');
   assert.equal(sl.default_member_permissions,'8');
   assert.equal(COMMANDS.find(c=>c.name==='setup'),undefined); // removed, hardcoded defaults
-  for (const n of ['welcome-test','leave-test']) {
-    const c=COMMANDS.find(x=>x.name===n);
-    assert.ok(c, n); assert.equal(c.default_member_permissions,'8'); // admin only
-    assert.deepEqual(c.options.map(o=>o.name),['user']);
-    assert.equal(c.options[0].required,false);
-  }
+  for (const n of ['welcome-test','leave-test','partner-test','support-test','test'])
+    assert.equal(COMMANDS.find(x=>x.name===n),undefined,n+' removed');
 });
 test('247 command + music-247 setting',()=>{
   const c=COMMANDS.find(x=>x.name==='247');
@@ -669,15 +665,13 @@ test('staff force/test forum prompts',()=>{
   // Module wiring: staff gate, test preview posts nothing, duplicate force
   // disables the old prompt, commands registered staff-visible.
   const f=readFileSync(new URL('../src/modules/forum.js',import.meta.url),'utf8');
-  assert.match(f,/commands: \['partner-test', 'support-test'\]/);
-  assert.match(f,/isStaff\(interaction\.member\)/);
-  assert.match(f,/mode === 'test'/);
+  assert.match(f,/commands: \[\]/);
   assert.match(f,/promptId/);
   assert.match(f,/edit\(\{ components: \[\] \}\)/);
   const c=readFileSync(new URL('../src/lib/commands.js',import.meta.url),'utf8');
   assert.match(c,/COMMAND_ACCESS\[c\.name\]\?\.permission/);
   const idx=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
-  assert.match(idx,/'partner-test', 'support-test'/);
+  assert.doesNotMatch(idx,/partner-test|support-test/);
 });
 
 import {profileData} from '../src/lib/profile.js';
@@ -696,7 +690,7 @@ test('profile, warnings, announce commands',async()=>{
   assert.deepEqual(announce.options.find(o=>o.name==='ping').choices.map(c=>c.value),['none','updates']);
   assert.deepEqual(ANNOUNCE_PINGS,['none','updates']);
   assert.ok(COMMANDS.find(c=>c.name==='profile'));
-  assert.ok(COMMANDS.find(c=>c.name==='partner-test')&&COMMANDS.find(c=>c.name==='support-test'));
+  assert.equal(COMMANDS.find(c=>c.name==='partner-test'),undefined);
 
   // Profile aggregation: rank/streak/supporter/helpers/looking/bumps.
   const db={users:{
@@ -841,7 +835,7 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   }
   // Mod role carries ManageMessages/Moderate/Kick, not Ban/ManageChannels:
   // handler gate must match the real permission, prefix included.
-  for(const name of ['purge','kick','timeout','untimeout','warn','warnings','announce','partner-test','support-test'])
+  for(const name of ['purge','kick','timeout','untimeout','warn','warnings','announce'])
     assert.equal(canUseCommand(name,mod,gates),true,`mod ${name}`);
   for(const name of ['ban','slowmode','lock','unlock','247'])
     assert.equal(canUseCommand(name,mod,gates),false,`mod lacks perm ${name}`);
@@ -865,7 +859,6 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
     cooldownKey('ban',{userId:'m1',targetId:'b'})); // urgent other target
   assert.equal(COMMAND_ACCESS.partner.cooldown,300);
   assert.equal(COMMAND_ACCESS.report.cooldown,60);
-  assert.ok(COMMAND_ACCESS['partner-test'].cooldown>=30);
   assert.ok(COMMAND_ACCESS.announce.cooldown>=30);
   // Bounded cleanup.
   const bounded=new Cooldowns({maxEntries:2});
@@ -945,9 +938,7 @@ test('ticket category last/private, polished embed rules, claim/close gates',asy
   assert.match(tsrc,/ticket_claim/); assert.match(tsrc,/ticket_close/);
   assert.match(tsrc,/content: `\$\{interaction\.user\}`/); // single outside mention
   const bsrc=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.match(bsrc,/move open tickets/);
-  assert.match(bsrc,/isTicketChannel\(ch\)/);
-  assert.match(bsrc,/group\.private/);
+  assert.doesNotMatch(bsrc,/channels\.create|setParent|\.delete\(/);
   // Claim gate: member denied, staff claims and embed updates in place.
   const db={tickets:{c1:{userId:'owner1',open:true,reason:'help me',claimedBy:null}}};
   const base={getDb:()=>db,save:()=>{},SEP:'---',config:{ownerId:''},
@@ -1038,7 +1029,7 @@ test('logs routing matrix: one event, one correct channel',()=>{
   assert.doesNotMatch(tickets,/channelOf\(guild, 'report'\)/);
   assert.match(tickets,/saveTranscript/);
   const boot=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.match(boot,/isObsoleteStaffChannel/);
+  assert.doesNotMatch(boot,/channels\.create|\.delete\(/);
 });
 test('transcripts: header, short embed chunks, long file, sanitised',()=>{
   const msgs=[{author:'da',content:'help <@123> @everyone',attachments:['https://cdn.test/a.png'],embeds:1},
@@ -1367,8 +1358,7 @@ test('advice forum + promotion replace daily, link rules, 24h cooldown',()=>{
   for(const s of ['promotionCheck','recordPromotion','rebuildPromotionFromHistory','onThreadCreate','isStaff(msg.member)','One post every 24 hours','promotion cooldown abuse'])
     assert.ok(auto.includes(s),s);
   const boot=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.match(boot,/isRemovedDailyChannel/);
-  assert.match(boot,/#daily deleted \(removed\)/);
+  assert.doesNotMatch(boot,/channels\.create|\.delete\(/); // boot never creates/deletes channels
 });
 
 import {formatLog,formatBanner,redactSecrets,createLogger} from '../src/lib/logger.js';

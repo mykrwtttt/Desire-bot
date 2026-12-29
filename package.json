@@ -1,12 +1,13 @@
 {
   "dependencies": {
     "@discordjs/voice": "^0.19.2",
+    "@napi-rs/canvas": "^1.2.1",
     "discord.js": "^14.16.3",
     "ffmpeg-static": "^5.3.0",
     "opusscript": "^0.0.8",
     "youtubei.js": "^18.3.0"
   },
-  "description": "Desire Discord bot (Node.js + discord.js) for HostMyBot \u2014 welcome/levels/automod/tickets/sticky/supporter/partner/streak/music",
+  "description": "Desire Discord bot (Node.js + discord.js) for HostMyBot — welcome/levels/automod/tickets/sticky/supporter/partner/streak/music",
   "engines": {
     "node": ">=18"
   },

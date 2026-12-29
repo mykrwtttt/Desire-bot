@@ -85,16 +85,11 @@ export const COMMAND_ACCESS = {
   unlock: S(PERM.ManageChannels, 5, 'none', { channel: true }),
   247: S(PERM.ManageChannels, 30),
   announce: S(PERM.ManageMessages, 30, '@updates role only when ping:updates is chosen'),
-  'partner-test': S(PERM.ManageMessages, 60, 'partner post owner; helpers/looking only after owner answers Yes'),
-  'support-test': S(PERM.ManageMessages, 60, 'help post owner; helpers only after owner answers Yes'),
 
   // Admin / owner commands.
   xp: A(5, 'none', { target: true }),
   setlevel: A(5, 'none', { target: true }),
-  'welcome-test': A(60, 'tested member once in channel welcome message; DM guide has no mention'),
-  'leave-test': A(60, 'tested member by DM only'),
   embed: S(PERM.ManageGuild, 10, 'none'), // Mimu-style builder, staff + Manage Server
-  test: S(PERM.ManageGuild, 10, 'none', { subcommand: true }), // /test guided simulation, staff only
 };
 
 export const accessFor = (command) => COMMAND_ACCESS[command] || null;
