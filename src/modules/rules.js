@@ -5,7 +5,9 @@ import { normalizeName } from '../lib/structure.js';
 import { logger } from '../lib/logger.js';
 
 // Entrance card (da, 2026-12-29): ONE editable message, first in
-// ﹒entrance — text embed, banner embed below it, then Ticket /
+// ﹒entrance — one embed starting directly with the welcome text
+// (no author/logo line), banner image below the text inside the
+// same embed so it is exactly the embed's width, then Ticket /
 // Server map / Guide buttons. The bot finds its own existing card
 // (the old rules card included) by tracked id, pin or history scan
 // and edits it in place on every boot. It is never deleted and
@@ -73,10 +75,12 @@ export async function ensureEntrance(guild, ctx) {
   const db = ctx.getDb(); db.rules ??= {};
   const payload = { allowedMentions: { parse: [] },
     embeds: [
-      // Author "Desire" + bot logo on the text embed.
-      ctx.embed('', ENTRANCE_TEXT),
-      // Banner below the text, its own embed in the same message.
-      ctx.embed('', '', { author: false, image: 'attachment://entrance-banner.jpg' }),
+      // No author/logo line — starts directly with "# Welcome".
+      // Banner is the embed image, below the text and exactly as
+      // wide as the embed above it (a separate image embed renders
+      // narrower than the text embed in Discord).
+      ctx.embed('', ENTRANCE_TEXT,
+        { author: false, image: 'attachment://entrance-banner.jpg' }),
     ],
     components: [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(RULES_BUTTONS.ticket).setLabel('Ticket').setStyle(ButtonStyle.Secondary),
@@ -107,8 +111,8 @@ export async function ensureEntrance(guild, ctx) {
       const keep = [...(msg.attachments?.values?.() || [])]
         .map(a => ({ id: a.id }));
       await msg.edit({ allowedMentions: { parse: [] },
-        embeds: [payload.embeds[0],
-          ctx.embed('', '', { author: false,
+        embeds: [ctx.embed('', ENTRANCE_TEXT,
+          { author: false,
             image: msg.attachments?.first?.()?.url || undefined })],
         components: payload.components,
         ...(keep.length ? { attachments: keep } : {}),

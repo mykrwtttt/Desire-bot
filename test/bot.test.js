@@ -409,7 +409,9 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   assert.match(src,/### ━━━ BEFORE YOU START/);
   assert.match(src,/\*\*Break a rule, face the consequences\. Simple\.\*\*/);
   assert.ok(src.indexOf('ENTRANCE_TEXT') < src.indexOf('entrance-banner.jpg'),
-    'banner below the text embed');
+    'banner below the text');
+  // One embed, no author/logo line, banner as its image = same width.
+  assert.match(src,/ctx\.embed\('', ENTRANCE_TEXT,\s*\{ author: false, image: 'attachment:\/\/entrance-banner\.jpg' \}\)/);
   const btnOrder=[...src.matchAll(/setLabel\('(Ticket|Server map|Guide)'\)/g)].map(m=>m[1]);
   assert.deepEqual(btnOrder,['Ticket','Server map','Guide']);
   assert.match(src,/msg\.edit\(payload\)/); // editable, no delete + repost
