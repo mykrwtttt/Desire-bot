@@ -1,4 +1,4 @@
-import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { findOwnEmbed } from '../lib/stateless.js';
 import { RULES_BANNER_B64 } from '../lib/rulesBanner.js';
 import { RULES_BUTTONS, serverMapText, guideText } from '../lib/rulesGuide.js';
@@ -49,7 +49,8 @@ async function ensureRules(guild, ctx) {
       { author: false, image: 'attachment://rules-banner.jpg' })],
     components: [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(RULES_BUTTONS.map).setLabel('server map').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(RULES_BUTTONS.guide).setLabel('guide').setStyle(ButtonStyle.Secondary))],
+      new ButtonBuilder().setCustomId(RULES_BUTTONS.guide).setLabel('guide').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(RULES_BUTTONS.ticket).setLabel('open ticket').setStyle(ButtonStyle.Secondary))],
     files: [{ attachment: Buffer.from(RULES_BANNER_B64, 'base64'), name: 'rules-banner.jpg' }],
   };
   // Server is source of truth (stateless boot): scan pins + history
@@ -98,6 +99,17 @@ export default {
       setTimeout(() => ensureRules(g, ctx).catch(() => {}), 12_000));
   },
   async onButton(interaction, ctx) {
+    if (interaction.customId === RULES_BUTTONS.ticket) {
+      const modal = new ModalBuilder().setCustomId('ticket:create')
+        .setTitle('Open a ticket')
+        .addComponents(new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('reason')
+            .setLabel('What do you need help with?')
+            .setStyle(TextInputStyle.Paragraph).setRequired(false)
+            .setMaxLength(500).setPlaceholder('Tell staff what happened…')));
+      await interaction.showModal(modal);
+      return true;
+    }
     if (interaction.customId !== RULES_BUTTONS.map &&
         interaction.customId !== RULES_BUTTONS.guide) return false;
     const guild = interaction.guild;

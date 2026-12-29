@@ -349,13 +349,15 @@ test('forum roles + lifecycle', () => {
 
 import {WELCOME_DELETE_MS,cleanWelcomeText} from '../src/lib/welcomeText.js';
 import {readFileSync} from 'node:fs';
-test('welcome 30min, leave DM only, no tagline, blue rejoin link',()=>{
+test('welcome 30min, leave DM only, no tagline, join button only',()=>{
   assert.equal(WELCOME_DELETE_MS,30*60_000);
   assert.equal(cleanWelcomeText('Hi\n\nA small, real community. People here actually know each other.'),'Hi');
   assert.doesNotMatch(APP_DESCRIPTION,/small.*community|know each other/i);
   const src=readFileSync(new URL('../src/modules/welcome.js',import.meta.url),'utf8');
   assert.doesNotMatch(src,/A small, real community\. People here actually know each other/);
-  assert.match(src,/\[Click here to join again\]\(/);
+  assert.doesNotMatch(src,/Click here to join again/);
+  assert.match(src,/label: 'Join again'/);
+  assert.match(src,/footer: 'Desire'/);
   const leave=src.slice(src.indexOf('async function sendLeave'),src.indexOf('sendWelcomeFn'));
   assert.doesNotMatch(leave,/channelOf|ch\.send/); // DM only, never #chat
   assert.doesNotMatch(src,/Save this link/);
@@ -367,11 +369,13 @@ test('welcome 30min, leave DM only, no tagline, blue rejoin link',()=>{
   assert.doesNotMatch(welcome,/Welcome \$\{member\}/);
   assert.match(welcome,/content: `\$\{member\}`/);
   assert.match(welcome,/Welcome to Desire/);
-  for(const f of ['Advice','Silent focus','Progress','Help','Resources','Partner','Promotion','Levels'])
+  for(const f of ['Advice','progress','Resources','partner','Promotion','Ranks and roles','Proof, not promises','Help finds you'])
     assert.ok(welcome.includes(f),f);
   assert.match(welcome,/member\.send\(\{ allowedMentions: \{ parse: \[\] \}/);
-  assert.match(src,/Welcome to the server/);
-  assert.match(src,/Give us your intro/);
+  assert.match(src,/Start with your intro/);
+  assert.doesNotMatch(welcome,/Silent focus/);
+  assert.match(welcome,/Introduce yourself/); // variant A, preview selection pending
+  assert.match(welcome,/Hey, welcome to the server/);
 });
 
 import {RULES_BUTTONS,serverMapText,guideText} from '../src/lib/rulesGuide.js';
@@ -401,6 +405,15 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   assert.doesNotMatch(src,/ButtonStyle\.Link/); // old broken link buttons gone
   assert.match(src,/ephemeral: true/);
   assert.equal(RULES_BUTTONS.map,'rules:map'); assert.equal(RULES_BUTTONS.guide,'rules:guide');
+  assert.equal(RULES_BUTTONS.ticket,'rules:ticket');
+  assert.match(src,/setCustomId\(RULES_BUTTONS\.ticket\)/);
+  assert.match(src,/showModal/);
+  const tsrc=readFileSync(new URL('../src/modules/tickets.js',import.meta.url),'utf8');
+  assert.match(tsrc,/onModal/); assert.match(tsrc,/ticket:create/);
+  assert.match(tsrc,/checkCooldown\?\.\('report'/);
+  const bsrc=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
+  assert.doesNotMatch(bsrc,/setPositions/); // da channel order preserved
+  assert.doesNotMatch(bsrc,/ch\.setParent\(cat\.id/);
 });
 
 import {LEVEL_REWARDS,earnedRewardKeys,rewardSync} from '../src/lib/xp.js';

@@ -2,7 +2,7 @@
 // structure so channel names never drift. Pure helpers for tests.
 import { STRUCTURE } from './structure.js';
 
-export const RULES_BUTTONS = { map: 'rules:map', guide: 'rules:guide' };
+export const RULES_BUTTONS = { map: 'rules:map', guide: 'rules:guide', ticket: 'rules:ticket' };
 
 // mention(key) -> '<#id>' or '#name' fallback (voice channels too).
 const PURPOSE = {

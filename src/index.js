@@ -113,6 +113,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
       }
       return;
     }
+    if (interaction.isModalSubmit()) {
+      for (const m of modules)
+        if (ctx.isEnabled(m.name) && await m.onModal?.(interaction, ctx)) return;
+      return deny('ticket', 'That form is no longer available.');
+    }
     if (interaction.isAutocomplete()) {
       const mod = byCommand.get(interaction.commandName);
       // Typing fires autocomplete repeatedly; 2s per user stops search spam.
