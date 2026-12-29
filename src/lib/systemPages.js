@@ -6,27 +6,121 @@ import { headerCardPng, pageCardPng } from './playerCard.js';
 import { actionButton } from './ui.js';
 import { SHOP, guildXp, rankForLevel } from './game.js';
 import { levelFromXp } from './xp.js';
+import { logger } from './logger.js';
 
 export const PAGE_SIZE = 3;
 export const pageCount = (n) => Math.max(1, Math.ceil(n / PAGE_SIZE));
 export const clampPage = (page, n) =>
   Math.max(0, Math.min(pageCount(n) - 1, Number(page) || 0));
 
-// Header reuse on page change (da, 2026-12-29): the fixed top image
-// must not reload. On an edit, keep the existing header attachment by
-// id (embed still attachment://header.png, same file); only page.png is new
-// attachment, so only the part below the header changes. First render
-// (no reuseHeader) uploads header + page as before.
-export function reuseHeader(message) {
+// Header must not reload on a page change (da, 2026-12-29). Keeping
+// the header attachment by id still flickered: Discord re-signs the
+// attachment URL on every edit, so the web client saw a new image
+// source and reloaded it (dark blank, then the header again).
+// Fix: the header is an embed image with ONE stable hosted URL from
+// the first render on. The header PNG is posted once to the private
+// storage channel and its CDN URL is reused verbatim on every edit,
+// so the header embed is byte-identical across pages and the client
+// keeps the already-loaded image; only page.png below it changes.
+// Headers are therefore static text (coins / guild numbers live in
+// the page footer). If storage is unreachable, fall back to the old
+// attachment header so the command never breaks.
+const headerUrlCache = new Map(); // "title|sub" -> hosted CDN url
+const headerUrlPending = new Map();
+// Signed CDN urls carry an `ex` expiry (hex seconds). Treat a url
+// with under 30 minutes left as dead so a long-open message refreshes
+// its header once instead of showing a broken image.
+export function headerUrlExpired(url, now = Date.now()) {
+  const ex = /[?&]ex=([0-9a-f]+)/i.exec(String(url || ''))?.[1];
+  return ex ? parseInt(ex, 16) * 1000 < now + 30 * 60 * 1000 : false;
+}
+const attachmentUrl = (message) => {
   const atts = message?.attachments;
   const list = typeof atts?.values === 'function' ? [...atts.values()]
     : Array.isArray(atts) ? atts : [];
-  const header = list.find(a => a?.name === 'header.png' && a?.id && a?.url);
-  return header ? { id: header.id, url: header.url } : null;
+  return list.find(a => a?.name === 'header.png' && a?.url)?.url
+    || list.find(a => a?.url)?.url || null;
+};
+async function hostedHeaderUrl(ctx, title, sub) {
+  const key = `${title}|${sub}`;
+  const cached = headerUrlCache.get(key);
+  if (cached && !headerUrlExpired(cached)) return cached;
+  if (headerUrlPending.has(key)) return headerUrlPending.get(key);
+  const job = (async () => {
+    try {
+      const guild = ctx?.client?.guilds?.cache?.get(ctx?.config?.guildId)
+        || ctx?.client?.guilds?.cache?.first?.() || null;
+      const channel = guild ? ctx.channelOf?.(guild, 'storage') : null;
+      if (!channel?.isTextBased?.()) return null;
+      const db = ctx.getDb?.();
+      if (db) db.headerAssets ??= {};
+      const saved = db?.headerAssets?.[key];
+      if (saved?.messageId) {
+        const msg = await channel.messages.fetch(saved.messageId).catch(() => null);
+        const url = attachmentUrl(msg);
+        if (url && !headerUrlExpired(url)) {
+          headerUrlCache.set(key, url);
+          return url;
+        }
+      }
+      const msg = await channel.send({
+        allowedMentions: { parse: [] },
+        content: `Desire header asset — ${title}`,
+        files: [{ attachment: headerCardPng(title, sub), name: 'header.png' }],
+      });
+      const url = attachmentUrl(msg);
+      if (!url) return null;
+      if (db) {
+        db.headerAssets[key] = { channelId: channel.id, messageId: msg.id };
+        ctx.save?.();
+      }
+      headerUrlCache.set(key, url);
+      return url;
+    } catch (e) {
+      logger.error('header-asset', title, e.message);
+      return null;
+    }
+  })();
+  headerUrlPending.set(key, job);
+  // Clean up after registering: a job that finishes synchronously
+  // (no storage channel) must not leave a resolved null cached.
+  job.finally(() => {
+    if (headerUrlPending.get(key) === job) headerUrlPending.delete(key);
+  });
+  return job;
 }
-function payload(ctx, { title, sub, rows, footer, buttons, reuse = null }) {
+// What to keep from the message being paged: the exact header embed
+// image url (hosted mode), or for pre-fix / fallback messages the
+// header attachment id (old behaviour). An expired hosted url is
+// dropped so the payload resolves a fresh one.
+export function reuseHeader(message) {
+  const url = message?.embeds?.[0]?.image?.url
+    || message?.embeds?.[0]?.data?.image?.url;
+  if (typeof url === 'string' && url.startsWith('https://')
+      && !headerUrlExpired(url)) return { url };
+  const atts = message?.attachments;
+  const list = typeof atts?.values === 'function' ? [...atts.values()]
+    : Array.isArray(atts) ? atts : [];
+  const header = list.find(a => a?.name === 'header.png' && a?.id);
+  return header ? { id: header.id } : null;
+}
+async function payload(ctx, { title, sub, rows, footer, buttons, reuse = null }) {
   const page = { attachment: pageCardPng({ rows, footer }), name: 'page.png' };
-  if (reuse?.id && reuse?.url) return {
+  const headerUrl = reuse?.url
+    || (!reuse?.id ? await hostedHeaderUrl(ctx, title, sub) : null);
+  if (headerUrl) return {
+    allowedMentions: { parse: [] },
+    embeds: [
+      ctx.embed('', '', { author: false, image: headerUrl }),
+      ctx.embed('', '', { author: false, image: 'attachment://page.png' }),
+    ],
+    // On an edit, drop the old page attachment; the header is not an
+    // attachment at all, so nothing about it can reload.
+    ...(reuse?.url ? { attachments: [] } : {}),
+    files: [page],
+    components: ctx.buttons(...buttons),
+  };
+  if (reuse?.id) return {
     allowedMentions: { parse: [] },
     embeds: [
       ctx.embed('', '', { author: false, image: 'attachment://header.png' }),
@@ -75,13 +169,14 @@ export async function leaderboardPayload(ctx, db, userId, page = 0, { reuseHeade
     buttons: [arrows('lb', p, pageCount(sorted.length))] });
 }
 
-export function shopPayload(ctx, coins, page = 0, { reuseHeader: reuse = null } = {}) {
+export async function shopPayload(ctx, coins, page = 0, { reuseHeader: reuse = null } = {}) {
   const p = clampPage(page, SHOP.length);
   const items = SHOP.slice(p * PAGE_SIZE, p * PAGE_SIZE + PAGE_SIZE);
   const rows = items.map(item => ({ icon: item.icon, title: item.name,
     sub: item.use, value: `${item.price} coins` }));
-  return payload(ctx, { title: 'Shop', sub: `Your coins: ${coins}`,
-    rows, footer: 'Press purchase, then write your value.', reuse,
+  // Static header (hosted once); the coin balance rides the footer.
+  return payload(ctx, { title: 'Shop', sub: 'Spend coins on card perks',
+    rows, footer: `Your coins: ${coins} · Press purchase, then write your value.`, reuse,
     buttons: [
       items.map(item => actionButton(`shop:buy:${item.id}`, `Purchase ${item.name}`, 'Primary')),
       arrows('shop', p, pageCount(SHOP.length)),
@@ -101,8 +196,8 @@ export async function guildPayload(ctx, db, guild, page = 0, { reuseHeader: reus
       sub: `${id === guild.leader ? 'Leader · ' : ''}Level ${level} · Rank ${rankForLevel(level)}`,
       value: `${xp.toLocaleString('en-US')} XP` };
   }));
-  return payload(ctx, { title: guild?.name || 'Guild',
-    sub: `${members.length} member${members.length === 1 ? '' : 's'} · Guild XP ${guildXp(db, guild)}`,
-    rows, footer: 'Level up together.', reuse,
+  // Static sub (hosted once per guild name); live numbers in footer.
+  return payload(ctx, { title: guild?.name || 'Guild', sub: 'Level up together.',
+    rows, footer: `${members.length} member${members.length === 1 ? '' : 's'} · Guild XP ${guildXp(db, guild)}`, reuse,
     buttons: [arrows('guild', p, pageCount(members.length))] });
 }
