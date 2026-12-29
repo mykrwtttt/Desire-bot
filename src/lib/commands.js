@@ -100,6 +100,8 @@ export const COMMANDS = [
     sub('leave', 'Leave your guild'),
     sub('info', 'Your guild members and XP'),
     sub('invite', 'Invite a friend to your guild', [userOpt()])] },
+  { name: 'test', description: 'Staff only: try the guided system step by step', options: [
+    sub('guided', 'Simulate join to guild, nothing is saved')] },
   { name: 'announce', description: 'Staff only: post an announcement', options: [
     { name: 'message', description: 'Announcement text (markdown links work)', type: 3, required: true, max_length: 2000 },
     { name: 'channel', description: 'Channel to post in (default: #news)', type: 7, required: false, channel_types: [0, 5] },

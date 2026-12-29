@@ -94,6 +94,7 @@ export const COMMAND_ACCESS = {
   'welcome-test': A(60, 'tested member once in channel welcome message; DM guide has no mention'),
   'leave-test': A(60, 'tested member by DM only'),
   embed: S(PERM.ManageGuild, 10, 'none'), // Mimu-style builder, staff + Manage Server
+  test: S(PERM.ManageGuild, 10, 'none', { subcommand: true }), // /test guided simulation, staff only
 };
 
 export const accessFor = (command) => COMMAND_ACCESS[command] || null;

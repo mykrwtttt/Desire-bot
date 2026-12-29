@@ -87,6 +87,7 @@ export const HELP_PAGES = [
       cmd('/warnings show|clear <user>', 'warning history'),
       cmd('/announce <message> [channel] [ping]', 'post an announcement, default #news'),
       cmd('/embed type:welcome|leave|greet', 'edit that message with live preview, then save'),
+      cmd('/test guided', 'try the guided system step by step, nothing is saved'),
       cmd('/slowmode <seconds> · /lock · /unlock', 'channel controls'),
       cmd('/partner-test · /support-test', 'force the partner/help prompt now; mode:test previews'),
       cmd('/247', 'music 24/7 toggle, while music is paused it replies working-on-it'),
