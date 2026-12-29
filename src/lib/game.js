@@ -19,13 +19,15 @@ export const rankRoleName = (rank) => `rank ${rank}`;
 export const nextRank = (level) => RANKS.find(([l]) => l > level) || null;
 
 export const GOALS = ['body', 'study', 'chess', 'habits', 'coding', 'reading',
-  'fitness', 'discipline', 'music', 'language', 'business', 'art'];
+  'fitness', 'discipline', 'music', 'language', 'business', 'art',
+  'exam', 'writing', 'money', 'mindfulness'];
 export const GOAL_BUTTONS = GOALS.map(id => ({ id,
   label: id[0].toUpperCase() + id.slice(1) }));
 const GOAL_WORD = { body: 'body training', study: 'study', chess: 'chess',
   habits: 'habit', coding: 'coding', reading: 'reading', fitness: 'workout',
   discipline: 'discipline', music: 'music practice', language: 'language practice',
-  business: 'business work', art: 'art practice' };
+  business: 'business work', art: 'art practice', exam: 'exam preparation',
+  writing: 'writing', money: 'money skills', mindfulness: 'mindfulness' };
 // Pre-made quest database: goal x rank. Higher rank = harder quest.
 // 3 per cell, rotated by day so the daily quest keeps changing.
 const RANK_TASK = {
@@ -70,8 +72,8 @@ export const TIPS = [
   'Tip: /profile shows your hunter card.',
   'Tip: /quest shows today\'s quest again.',
   'Tip: post progress photo daily, streak grows.',
-  'Tip: coins se /coins shop me card perk milega.',
-  'Tip: /guild create se doston ka group banao.',
+  'Tip: spend coins on card perks in /coins shop.',
+  'Tip: create a group with friends using /guild create.',
 ];
 export const tipForDay = (dateStr) =>
   TIPS[[...String(dateStr)].reduce((a, c) => a + c.charCodeAt(0), 0) % TIPS.length];

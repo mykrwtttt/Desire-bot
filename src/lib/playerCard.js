@@ -108,3 +108,30 @@ export function welcomeCardPng(name) {
   text(ctx, 'You are now a Player.', 440, 340, 36, { color: '#8fd0ff' });
   return cv.toBuffer('image/png');
 }
+
+// Shop / guild cards: same high-quality system template as hunter card.
+function systemCard({ kicker, title, lines = [], footer = '' }) {
+  setup();
+  const W = 1160, H = 544;
+  const cv = createCanvas(W, H), ctx = cv.getContext('2d');
+  ctx.drawImage(template, 0, 0, W, H);
+  ctx.fillStyle = 'rgba(3,8,24,0.97)';
+  ctx.beginPath(); ctx.roundRect(300, 50, 820, 444, 18); ctx.fill();
+  ctx.strokeStyle = 'rgba(96,200,255,0.8)'; ctx.lineWidth = 2; ctx.stroke();
+  text(ctx, kicker, 345, 112, 24, { color: '#96c8f0' });
+  text(ctx, clean(title, 30), 345, 172, fit(ctx, clean(title, 30), 730, 52));
+  lines.slice(0, 6).forEach((l, i) =>
+    text(ctx, clean(l, 64), 345, 235 + i * 42, 30, { bold: false, glow: false }));
+  if (footer) text(ctx, clean(footer, 64), 345, 478, 28, { color: '#8fd0ff' });
+  return cv.toBuffer('image/png');
+}
+export const shopCardPng = ({ coins = 0, items = [] } = {}) => systemCard({
+  kicker: 'NOTIFICATION', title: 'COIN SHOP',
+  lines: items.map(p => `${p.name}  —  ${p.price} coins`),
+  footer: `Your coins: ${coins}`,
+});
+export const guildCardPng = ({ name = 'Guild', members = 0, xp = 0, leader = '' } = {}) => systemCard({
+  kicker: 'NOTIFICATION', title: clean(name, 30),
+  lines: [`Members: ${members}`, `Guild XP: ${xp}`, leader ? `Leader: ${clean(leader, 24)}` : 'Level up together.'],
+  footer: 'Desire',
+});

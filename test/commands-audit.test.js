@@ -50,7 +50,7 @@ test('/quest works with no subcommand (real workflow)', async () => {
   let btnReply = null;
   await game.onButton({ customId: 'quest:goal:study',
     user: { id: 'u1', username: 'da' }, member: null,
-    reply: async (p) => { btnReply = p; } }, ctx);
+    deferReply: async () => {}, editReply: async (p) => { btnReply = p; } }, ctx);
   assert.ok(btnReply.files?.[0]?.attachment?.length > 1000, 'quest card image');
   reply = null;
   await game.onCommand(interaction, ctx);

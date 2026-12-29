@@ -8,7 +8,7 @@ import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, q
   createGuild, joinGuild, leaveGuild, guildXp, helpProofOk, replyProofOk,
   focusProofOk, GOAL_BUTTONS, tipForDay } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
-import { questCardPng } from '../lib/playerCard.js';
+import { questCardPng, shopCardPng, guildCardPng } from '../lib/playerCard.js';
 import { logger } from '../lib/logger.js';
 
 // Guided game: personalized daily quest, slow ranks, coins, guilds,
@@ -167,16 +167,21 @@ export default {
     const id = interaction.customId || '';
     if (!id.startsWith('quest:goal:')) return false;
     const goal = id.split(':')[2];
+    if (!GOALS.includes(goal)) return false;
+    // Acknowledge first: rank sync + card render can pass Discord's
+    // 3-second button window, which made clicks look dead.
+    await interaction.deferReply({ ephemeral: true });
     const rec = ctx.user(interaction.user.id);
     const g = ensureGame(rec);
     g.goal = goal;
     g.quest = questFor(interaction.user.id, istDateString(), rec);
-    ctx.save(); await syncRankRole(interaction.member, ctx);
-    await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
+    ctx.save();
+    await interaction.editReply({ allowedMentions: { parse: [] },
       content: `Goal saved: **${goal}**. Do it with proof and the reward comes automatically.\n` + tipForDay(istDateString()),
       files: [{ attachment: questCardPng({ username: interaction.user.username,
         quest: g.quest.text, xp: g.quest.xp, coins: g.quest.coins, rank: g.quest.rank, goal }),
         name: 'quest-card.png' }] });
+    syncRankRole(interaction.member, ctx).catch(() => {});
     return true;
   },
   async onCommand(interaction, ctx) {
@@ -209,9 +214,10 @@ export default {
     }
 
     if (interaction.commandName === 'coins') {
-      if (sub === 'shop') return reply('coin shop',
-        SHOP.map(p => `**${p.name}** — ${p.price} coins\n${p.use}`).join('\n\n') +
-        `\n\nYour coins: **${g.coins}**\nBuy: \`/coins buy perk:<name> value:<your text>\``);
+      if (sub === 'shop') return interaction.reply({ allowedMentions: { parse: [] },
+        content: SHOP.map(p => `**${p.name}** — ${p.price} coins: ${p.use}`).join('\n') +
+          `\nBuy: \`/coins buy perk:<name> value:<your text>\``,
+        files: [{ attachment: shopCardPng({ coins: g.coins, items: SHOP }), name: 'shop-card.png' }] });
       if (sub === 'buy') {
         const r = buyPerk(rec, interaction.options.getString('perk', true),
           interaction.options.getString('value', true));
@@ -263,7 +269,9 @@ export default {
       const u = ctx.client.users.cache.get(id) || await ctx.client.users.fetch(id).catch(() => null);
       return `${id === guild.leader ? '👑 ' : ''}${u ? u.username : 'member'}`;
     }));
-    return reply(`guild · ${guild.name}`,
-      `🛡️ **${guild.members.length} member(s)** · Guild XP: **${guildXp(db, guild)}**\n\n${names.join('\n')}`);
+    return interaction.reply({ allowedMentions: { parse: [] },
+      content: names.join('\n'),
+      files: [{ attachment: guildCardPng({ name: guild.name,
+        members: guild.members.length, xp: guildXp(db, guild) }), name: 'guild-card.png' }] });
   },
 };

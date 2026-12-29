@@ -61,12 +61,29 @@ test('nickname bracket rank clear', () => {
   assert.equal(nicknameWithRank('mykrwt [E Rank]', 'S'), 'mykrwt [S Rank]');
 });
 import { GOALS, QUEST_DB, tipForDay } from '../src/lib/game.js';
-import { welcomeCardPng, hunterCardPng } from '../src/lib/playerCard.js';
+import { welcomeCardPng, hunterCardPng, shopCardPng, guildCardPng } from '../src/lib/playerCard.js';
 test('quest buttons 12 goals, quest db every goal x rank, cards render', () => {
-  assert.equal(GOALS.length, 12);
+  assert.equal(GOALS.length, 16);
   for (const g of GOALS) for (const r of ['E','D','C','B','A','S','SS'])
     assert.equal(QUEST_DB[g][r].length, 3);
   assert.ok(tipForDay('2026-12-30').startsWith('Tip:'));
   assert.equal(welcomeCardPng('mykrwt').subarray(1,4).toString(), 'PNG');
   assert.equal(hunterCardPng({username:'mykrwt',level:5,rank:'D'}).subarray(1,4).toString(), 'PNG');
+});
+
+test('quest button acknowledges before slow work, shop/guild cards render', async () => {
+  const game = (await import('../src/modules/game.js')).default;
+  const order = [];
+  const rec = {};
+  const ctx = { user: () => rec, save: () => order.push('save'),
+    getDb: () => ({ users: {} }) };
+  const ix = { customId: 'quest:goal:exam', user: { id: 'u9', username: 'mykrwt' },
+    member: null,
+    deferReply: async () => order.push('defer'),
+    editReply: async (p) => { order.push('edit'); assert.ok(p.files[0].attachment.length > 1000); } };
+  assert.equal(await game.onButton(ix, ctx), true);
+  assert.deepEqual(order.slice(0, 2), ['defer', 'save']);
+  assert.equal(rec.game.goal, 'exam');
+  assert.equal(shopCardPng({ coins: 50, items: [{ name: 'Card bio', price: 100 }] }).subarray(1,4).toString(), 'PNG');
+  assert.equal(guildCardPng({ name: 'Night Owls', members: 3, xp: 900 }).subarray(1,4).toString(), 'PNG');
 });
