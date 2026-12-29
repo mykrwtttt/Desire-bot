@@ -39,9 +39,37 @@ export function startControlApi(client, config) {
   //    message ko reply kare -> turant signal, bina limit.
   // /latest sirf seq+time+reason deta hai, content ni.
   const signal = { seq: 0, at: null, reason: null, userId: null };
+  // Typing animation (da, 2026-12-29): signal trigger hote hi bot #chat
+  // me typing dikhaye jab tak Brew reply na bheje, taaki 1-2 min ka wait
+  // khaali na lage. Discord typing indicator 10 sec rehta hai; human
+  // jaisa pattern random hai — kabhi continuous (7-9 sec me refresh),
+  // kabhi ruk-ruk ke (12-16 sec, beech me 2-6 sec gayab, soch raha hai
+  // jaisa). Reply /send ya /reply se jate hi band; max 2 min auto-band
+  // (Brew reply na kare to typing latka na rahe). Token zero — sirf
+  // Discord API call hai.
+  let typingTimer = null;
+  let typingUntil = 0;
+  const stopTyping = () => { clearTimeout(typingTimer); typingTimer = null; typingUntil = 0; };
+  const startTyping = () => {
+    const ch = [...(guild()?.channels.cache.values() ?? [])]
+      .find((c) => c.name === 'chat' && c.isTextBased());
+    if (!ch?.sendTyping) return;
+    typingUntil = Date.now() + 120000;
+    if (typingTimer) return; // already chal raha hai, sirf time badha diya
+    const rukRukKe = Math.random() < 0.5;
+    const tick = () => {
+      if (Date.now() > typingUntil) return stopTyping();
+      ch.sendTyping().catch(() => {});
+      const gap = rukRukKe ? 12000 + Math.random() * 4000 : 7000 + Math.random() * 2000;
+      typingTimer = setTimeout(tick, gap);
+      typingTimer.unref?.();
+    };
+    tick();
+  };
   const fire = (reason, userId = null) => {
     signal.seq += 1; signal.at = new Date().toISOString(); signal.reason = reason;
     signal.userId = userId; // Brew sirf isi bande ki user file padhe
+    startTyping();
   };
   const GREET = /^(hi+|hello+|hey+|yo+|hii+|namaste|good (morning|evening|night)|gm|gn)\b/i;
   const TRIGGER = /\b(brew+|desire)\b/i;
@@ -150,6 +178,7 @@ export function startControlApi(client, config) {
           const target = await ch.messages.fetch(body.messageId);
           sent = await target.reply(payload);
         } else sent = await ch.send(payload);
+        if (ch.name === 'chat') stopTyping(); // reply gaya, typing band
         return json(res, 200, msgView(sent));
       }
       if (req.method === 'POST' && url.pathname === '/dm') {
