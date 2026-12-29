@@ -188,6 +188,17 @@ export function startControlApi(client, config) {
         fire('mention', m.author.id, m);
         return;
       }
+      // Bot ke message ko reply (da, 2026-12-29): @mention jaisa hi,
+      // turant signal, koi wait ni, session khul jata hai.
+      if (client.user && m.reference?.messageId) {
+        const ref = await m.channel.messages.fetch(m.reference.messageId).catch(() => null);
+        if (ref && ref.author.id === client.user.id) {
+          if (m.channel?.name === 'chat') lastChatAt = Date.now();
+          testSessions.set(m.author.id, Date.now() + 2 * 3600000);
+          fire('reply-to-bot', m.author.id, m);
+          return;
+        }
+      }
       if (m.channel?.name !== 'chat') return;
       lastChatAt = Date.now();
       // Sirf naya member (ya welcome-test wala banda) — har message
