@@ -7,6 +7,7 @@ import { forumPromptState } from '../lib/catchup.js';
 import { lookingRole, addLooking, partnerDone } from '../lib/partner.js';
 import { NO_MENTIONS, userMentions, denialText } from '../lib/access.js';
 import { logger } from '../lib/logger.js';
+import { cardPayload } from '../lib/cardReply.js';
 
 const forumOf = (ctx, guild, parentId) => FORUMS.find(f => ctx.channelId(guild, f) === parentId) || null;
 const buttons = (kind) => [new ActionRowBuilder().addComponents(
@@ -18,9 +19,10 @@ async function grantRole(member, key, ctx, why) {
   if (!r || member.roles.cache.has(r.id)) return false;
   if (!await member.roles.add(r, why).then(() => true).catch(() => false)) return false;
   const lvl = ctx.channelOf(member.guild, 'lvl');
-  if (lvl?.isTextBased()) await lvl.send({ content: `${member}`, allowedMentions: userMentions([member.id]),
-    embeds: [ctx.embed('role earned', `${ctx.SEP}\n\n**${member.user.username}** earned the **${r.name}** role\n\n${ctx.SEP}\n\n» ${why}\n\nThank you for helping Desire grow.\n\n${ctx.SEP}`,
-      { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {});
+  if (lvl?.isTextBased()) await lvl.send(cardPayload(ctx, {
+    content: `${member}`, allowedMentions: userMentions([member.id]),
+    title: 'role earned',
+    desc: `${ctx.SEP}\n\n**${member.user.username}** earned the **${r.name}** role\n\n${ctx.SEP}\n\n» ${why}\n\nThank you for helping Desire grow.\n\n${ctx.SEP}` })).catch(() => {});
   await ctx.log(member.guild, 'role earned', `» **Member:** ${member.user.tag}\n\n» **Role:** ${r.name}\n\n» ${why}`, 'mod');
   return true;
 }
@@ -29,9 +31,10 @@ async function grantRole(member, key, ctx, why) {
 async function ask(thread, ctx, forum) {
   const db = ctx.getDb(); db.forums ??= {};
   const spec = promptSpec(forum);
-  const sent = await thread.send({ content: `<@${thread.ownerId}>`, allowedMentions: userMentions([thread.ownerId]),
-    embeds: [ctx.embed(spec.title, `${ctx.SEP}\n\n${spec.lines}\n\n${ctx.SEP}`)],
-    components: buttons(spec.kind) }).catch(() => null);
+  const sent = await thread.send(cardPayload(ctx, {
+    content: `<@${thread.ownerId}>`, allowedMentions: userMentions([thread.ownerId]),
+    title: spec.title, desc: `${ctx.SEP}\n\n${spec.lines}\n\n${ctx.SEP}`,
+    components: buttons(spec.kind) })).catch(() => null);
   if (!sent) return null; // failed prompt must not auto-close unasked
   db.forums[thread.id] = { owner: thread.ownerId, parent: thread.parentId, forum,
     stage: spec.stage, askedAt: Date.now(), promptId: sent.id };
@@ -47,9 +50,10 @@ async function mentionMatches(thread, ctx, st, role, title, line) {
   const members = role ? [...role.members.values()].map(memberInfo) : [];
   const picked = rankMatches(members, st.owner, owner ? memberInfo(owner).roles : []);
   const mentions = picked.map(p => `<@${p.id}>`).join(' ');
-  await thread.send({ content: mentions || undefined, allowedMentions: userMentions(picked.map(p => p.id)),
-    embeds: [ctx.embed(title, `${ctx.SEP}\n\n${picked.length ? `» ${line}`
-      : '» Nobody matching is around right now. We will check again soon.'}\n\n${ctx.SEP}`)] }).catch(() => {});
+  await thread.send(cardPayload(ctx, {
+    content: mentions || undefined, allowedMentions: userMentions(picked.map(p => p.id)),
+    title, desc: `${ctx.SEP}\n\n${picked.length ? `» ${line}`
+      : '» Nobody matching is around right now. We will check again soon.'}\n\n${ctx.SEP}` })).catch(() => {});
   return picked;
 }
 async function closeThread(thread, ctx, why) {
@@ -57,7 +61,8 @@ async function closeThread(thread, ctx, why) {
   // Tombstone until archive succeeds, so sweep never re-prompts a closed post.
   db.forums[thread.id] = { ...(db.forums[thread.id] || {}), stage: 'close', askedAt: Date.now() };
   ctx.save();
-  await thread.send({ allowedMentions: NO_MENTIONS, embeds: [ctx.embed('post closed', `${ctx.SEP}\n\n» ${why}\n\nThank you for being here.\n\n${ctx.SEP}`)] }).catch(() => {});
+  await thread.send(cardPayload(ctx, { title: 'post closed',
+    desc: `${ctx.SEP}\n\n» ${why}\n\nThank you for being here.\n\n${ctx.SEP}` })).catch(() => {});
   await thread.setLocked(true, why).catch(() => {});
   const archived = await thread.setArchived(true, why).then(() => true).catch(() => false);
   if (archived) { delete db.forums[thread.id]; ctx.save(); }
@@ -175,9 +180,9 @@ export default {
     const db = ctx.getDb(); db.forums ??= {};
     const st = db.forums[thread.id] || { owner: thread.ownerId, parent: thread.parentId, stage: kind, askedAt: Date.now() };
     if (db.forums[thread.id] && st.stage !== kind)
-      return interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('forum', 'This question was already answered.')] }), true;
+      return interaction.reply(cardPayload(ctx, { flags: 64, title: 'forum', desc: 'This question was already answered.' })), true;
     if (interaction.user.id !== st.owner)
-      return interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('forum', 'Only the post owner can answer this.')] }), true;
+      return interaction.reply(cardPayload(ctx, { flags: 64, title: 'forum', desc: 'Only the post owner can answer this.' })), true;
     await interaction.deferUpdate().catch(() => {});
     await interaction.message.edit({ components: [] }).catch(() => {});
     const next = nextStage(kind, answer);
@@ -196,9 +201,11 @@ export default {
     }
     if (next === 'need') {
       db.forums[thread.id] = { ...st, forum: forumOf(ctx, thread.guild, thread.parentId) || st.forum || 'help', stage: 'need', askedAt: Date.now() }; ctx.save();
-      await thread.send({ content: `<@${st.owner}>`, allowedMentions: userMentions([st.owner]),
-        embeds: [ctx.embed('do you still need help?', `${ctx.SEP}\n\n» **Yes** — we will bring helpers here\n\n» **No** — we will check again in 7 days\n\n${ctx.SEP}`)],
-        components: buttons('need') }).catch(() => {});
+      await thread.send(cardPayload(ctx, {
+        content: `<@${st.owner}>`, allowedMentions: userMentions([st.owner]),
+        title: 'do you still need help?',
+        desc: `${ctx.SEP}\n\n» **Yes** — we will bring helpers here\n\n» **No** — we will check again in 7 days\n\n${ctx.SEP}`,
+        components: buttons('need') })).catch(() => {});
       return true;
     }
     if (next === 'helpers' || next === 'partners') {
@@ -218,7 +225,8 @@ export default {
     }
     // wait: check again in 7 days
     db.forums[thread.id] = { ...st, forum: forumOf(ctx, thread.guild, thread.parentId) || st.forum || 'help', stage: 'wait', askedAt: Date.now() }; ctx.save();
-    await thread.send({ allowedMentions: NO_MENTIONS, embeds: [ctx.embed('no problem', `${ctx.SEP}\n\n» We will ask again in 7 days.\n\n${ctx.SEP}`)] }).catch(() => {});
+    await thread.send(cardPayload(ctx, { title: 'no problem',
+      desc: `${ctx.SEP}\n\n» We will ask again in 7 days.\n\n${ctx.SEP}` })).catch(() => {});
     return true;
   },
 };

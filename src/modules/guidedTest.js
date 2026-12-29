@@ -5,6 +5,8 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { GUIDED_STEPS, clampStep, nextStep, stepText } from '../lib/guidedTest.js';
 import { welcomeBannerFile, WELCOME_BANNER_URL } from '../lib/welcomeBanner.js';
+import { cardPayload } from '../lib/cardReply.js';
+import { infoCardPng, cardTextLines } from '../lib/playerCard.js';
 
 const NO_PING = { parse: [] };
 const sessions = new Map(); // userId -> step index
@@ -30,9 +32,15 @@ function stepPayload(ctx, step) {
     files.push(welcomeBannerFile());
     opts.image = WELCOME_BANNER_URL;
   }
+  if (!opts.image) {
+    files.push({ attachment: infoCardPng({ title: t.title,
+      lines: cardTextLines(t.description) }), name: 'test-step.png' });
+    opts.image = 'attachment://test-step.png';
+  }
   const embed = ctx.embed(t.title, t.description, opts);
   embed.setFooter({ text: t.footer });
-  return { embeds: [embed], files, components: [controlRow(i)], allowedMentions: NO_PING };
+  return { embeds: [embed], files, attachments: [],
+    components: [controlRow(i)], allowedMentions: NO_PING };
 }
 
 export default {
@@ -41,16 +49,16 @@ export default {
   register() {},
   async onCommand(interaction, ctx) {
     if (interaction.options.getSubcommand?.() !== 'guided')
-      return interaction.reply({ flags: 64, allowedMentions: NO_PING,
-        embeds: [ctx.embed('test', 'Use /test guided.')] });
+      return interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'test', desc: 'Use /test guided.' }));
     sessions.set(interaction.user.id, 0);
     return interaction.reply({ flags: 64, ...stepPayload(ctx, 0) });
   },
   async onButton(interaction, ctx) {
     if (!interaction.customId.startsWith('test:')) return false;
     if (!ctx.canUse('test', interaction.member)) {
-      await interaction.reply({ flags: 64, allowedMentions: NO_PING,
-        embeds: [ctx.embed('staff only', 'Staff only.')] }).catch(() => {});
+      await interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'staff only', desc: 'Staff only.' })).catch(() => {});
       return true;
     }
     const action = interaction.customId.slice('test:'.length);

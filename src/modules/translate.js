@@ -1,4 +1,6 @@
 import { translateToEnglish, buildTranslateEmbed } from '../lib/translate.js';
+import { cardPayload } from '../lib/cardReply.js';
+import { infoCardPng, cardTextLines } from '../lib/playerCard.js';
 
 // On-demand translation only (da decision 2026-12-28): no auto-translate,
 // no deleting/reposting members' messages through a webhook — that broke
@@ -21,13 +23,11 @@ export default {
       target ? (target.content || '') : (interaction.options?.getString?.('text') || ''),
     ).trim();
     if (!text) {
-      return interaction.reply({ allowedMentions: { parse: [] },
-        flags: 64,
-        embeds: [ctx.embed('translation',
-          target
-            ? 'That message has no text to translate (attachment or embed only).'
-            : 'Give me some text to translate.')],
-      });
+      return interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'translation',
+        desc: target
+          ? 'That message has no text to translate (attachment or embed only).'
+          : 'Give me some text to translate.' }));
     }
     await interaction.deferReply({ flags: 64 });
     const translation = await translator(text).catch(() => null);
@@ -37,8 +37,12 @@ export default {
     });
     // ctx.embed carries the Desire author + logo; fields/footer from lib.
     return interaction.editReply({
+      files: [{ attachment: infoCardPng({ title: embed.title,
+        lines: cardTextLines(embed.description) }),
+        name: 'translation.png' }],
       embeds: [ctx.embed(embed.title, embed.description, {
         fields: embed.fields, footer: embed.footer.text,
+        image: 'attachment://translation.png',
       })],
       components: ctx.buttons && target?.url
         ? ctx.buttons([{ kind: 'link', label: 'Jump to message', url: target.url }]) : [],

@@ -72,6 +72,102 @@ export const SERVER_ITEMS = [
 ];
 const seedOf = (userId, dateStr) =>
   [...`${userId}:${dateStr}`].reduce((a, c) => a + c.charCodeAt(0), 0);
+
+// Multi-goal selection (da, 2026-12-30): a member picks as many
+// goals as they like, one tap at a time. State on rec.game:
+//   goals        — the active set today's quest is made from
+//   goal         — legacy mirror of goals[0] (old records/cards)
+//   draftGoals   — first-time picks, before Start quest is tapped
+//   nextGoals    — picks made in /quest-list; they apply from
+//   nextGoalsFrom  that date (tomorrow), never to today's quest
+// Toggling only edits draft/next — today's stored list is never
+// rebuilt, so switching goals cannot reroll or farm the reward.
+export const cleanGoals = (list) => GOALS.filter(g =>
+  Array.isArray(list) && list.includes(g));
+export const activeGoals = (rec) => {
+  const goals = cleanGoals(rec?.game?.goals);
+  if (goals.length) return goals;
+  return GOALS.includes(rec?.game?.goal) ? [rec.game.goal] : [];
+};
+// The set a quest for dateStr is made from (pure read: previews
+// never write). A pending set counts only once its date arrives.
+export function goalsForDate(rec, dateStr) {
+  const next = cleanGoals(rec?.game?.nextGoals);
+  if (next.length && rec.game.nextGoalsFrom &&
+      rec.game.nextGoalsFrom <= dateStr) return next;
+  const active = activeGoals(rec);
+  return active.length ? active : ['habits'];
+}
+// What the options card shows lit: first-time draft, else the
+// pending set if one is waiting, else the active set.
+export function selectedGoals(rec) {
+  if (!activeGoals(rec).length) return cleanGoals(rec?.game?.draftGoals);
+  const next = cleanGoals(rec?.game?.nextGoals);
+  return next.length ? next : activeGoals(rec);
+}
+export const nextDayStr = (dateStr) => {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
+const syncGoalMirror = (g) => {
+  g.goals = activeGoals({ game: g });
+  g.goal = g.goals[0] || null;
+};
+// A pending set whose date has arrived becomes the active set.
+// Today's already-stored list is untouched either way.
+export function promoteNextGoals(rec, dateStr) {
+  const g = ensureGame(rec);
+  syncGoalMirror(g);
+  const next = cleanGoals(g.nextGoals);
+  if (next.length && g.nextGoalsFrom && g.nextGoalsFrom <= dateStr) {
+    g.goals = next; g.goal = next[0];
+    g.nextGoals = null; g.nextGoalsFrom = null;
+    return true;
+  }
+  return false;
+}
+// One tap on a goal button: toggle it in the draft (first time)
+// or in the pending set for tomorrow. An active member always
+// keeps at least one goal. Returns the new lit set.
+export function toggleGoal(rec, goal, todayStr) {
+  const g = ensureGame(rec);
+  promoteNextGoals(rec, todayStr);
+  if (!GOALS.includes(goal))
+    return { ok: false, selected: selectedGoals(rec) };
+  if (!g.goals.length) {
+    const draft = cleanGoals(g.draftGoals);
+    g.draftGoals = draft.includes(goal)
+      ? draft.filter(x => x !== goal) : cleanGoals([...draft, goal]);
+    return { ok: true, firstTime: true, selected: g.draftGoals };
+  }
+  const base = cleanGoals(g.nextGoals).length
+    ? cleanGoals(g.nextGoals) : [...g.goals];
+  if (base.includes(goal) && base.length === 1)
+    return { ok: false, reason: 'keep-one', selected: base };
+  const picked = base.includes(goal)
+    ? base.filter(x => x !== goal) : cleanGoals([...base, goal]);
+  if (picked.join() === g.goals.join()) {
+    g.nextGoals = null; g.nextGoalsFrom = null; // back to active
+  } else {
+    g.nextGoals = picked;
+    g.nextGoalsFrom = nextDayStr(todayStr);
+  }
+  return { ok: true, firstTime: false, selected: picked,
+    pending: !!g.nextGoals, from: g.nextGoalsFrom };
+}
+// First-time Start quest: the draft becomes the active set and
+// today's quest is made from it right away.
+export function startGoals(rec) {
+  const g = ensureGame(rec);
+  syncGoalMirror(g);
+  if (g.goals.length) return g.goals;
+  const draft = cleanGoals(g.draftGoals);
+  if (!draft.length) return null;
+  g.goals = draft; g.goal = draft[0];
+  g.draftGoals = []; g.nextGoals = null; g.nextGoalsFrom = null;
+  return g.goals;
+}
 // Deterministic per user+day so the list never changes mid-day.
 // Bank tasks avoid recently given ones (rec.game.recentTasks,
 // recorded by ensureQuests when a list is actually created) —
@@ -80,26 +176,38 @@ const seedOf = (userId, dateStr) =>
 // never writes it, so previews stay read-only.
 export function questFor(userId, dateStr, rec = {}) {
   const seed = seedOf(userId, dateStr);
-  const goal = GOALS.includes(rec.game?.goal) ? rec.game.goal : 'habits';
+  const goals = goalsForDate(rec, dateStr);
+  const goal = goals[0];
   const rank = rankForLevel(levelFromXp(rec.xp || 0));
   const recent = rec.game?.recentTasks;
   const pick = (g, off) => pickBankTask(
     QUEST_BANK[g][rank] || QUEST_BANK[g].E, recent, seed + off);
-  // Mixed areas: body always on the list; the other bank item is
-  // the member's goal (study when the goal already is body).
-  const bodyGoal = goal === 'fitness' ? 'fitness' : 'body';
-  const otherGoal = ['body', 'fitness'].includes(goal) ? 'study' : goal;
+  // Mixed areas: body always on the list (fitness when that is
+  // picked without body). The other two bank slots come from the
+  // member's selected set: with 2+ goals left after the body
+  // slot, a pair of them rotates by day so every picked goal
+  // gets its turn; with one, it takes the goal slot and the 4th
+  // task stays the rotating habits/discipline area; with none
+  // (only body/fitness picked) the goal slot is study, as before.
+  const bodyGoal = goals.includes('fitness') &&
+    !goals.includes('body') ? 'fitness' : 'body';
+  const pool = goals.filter(g => g !== bodyGoal);
+  const extraHash = [...`${userId}:${dateStr}:extra`]
+    .reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  let otherGoal, extraGoal;
+  if (pool.length >= 2) {
+    const at = extraHash % pool.length;
+    otherGoal = pool[at];
+    extraGoal = pool[(at + 1) % pool.length];
+  } else {
+    otherGoal = pool[0] || 'study';
+    const extraAreas = EXTRA_GOALS.filter(g =>
+      g !== bodyGoal && g !== otherGoal);
+    extraGoal = extraAreas[extraHash % extraAreas.length];
+  }
   const bodyTask = pick(bodyGoal, 0);
   const otherTask = pick(otherGoal, 7);
   const server = SERVER_ITEMS[seed % SERVER_ITEMS.length];
-  // 4th task: another area than the first two, rotating by day
-  // (hashed, so it does not move in lockstep with the server
-  // item). Its bank pick avoids recently given tasks like the
-  // others, so it never repeats itself day after day either.
-  const extraAreas = EXTRA_GOALS.filter(g => g !== bodyGoal && g !== otherGoal);
-  const extraHash = [...`${userId}:${dateStr}:extra`]
-    .reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-  const extraGoal = extraAreas[extraHash % extraAreas.length];
   const extraTask = pick(extraGoal, 14);
   const items = [
     { kind: bodyGoal, proof: 'progress-photo', taskId: bodyTask.id,
@@ -112,7 +220,7 @@ export function questFor(userId, dateStr, rec = {}) {
   ];
   const lines = items.map(i => i.text);
   return { date: dateStr, slot: 0, type: 'daily', xp: QUEST_XP,
-    coins: QUEST_COINS, goal, rank, items, lines,
+    coins: QUEST_COINS, goal, goals, rank, items, lines,
     proofNote: QUEST_PROOF_NOTE, done: false,
     text: [...lines, QUEST_PROOF_NOTE].map(l => `${l}.`).join(' ') };
 }
@@ -128,8 +236,9 @@ export const TIPS = [
 export const tipForDay = (dateStr) =>
   TIPS[[...String(dateStr)].reduce((a, c) => a + c.charCodeAt(0), 0) % TIPS.length];
 export const ensureGame = (rec) => (rec.game ??= { coins: 0, questsDone: 0,
-  goal: null, task: '', quests: [], recentTasks: [], guild: null, card: {},
-  lastCoinAt: {} });
+  goal: null, goals: [], draftGoals: [], nextGoals: null,
+  nextGoalsFrom: null, task: '', quests: [], recentTasks: [],
+  guild: null, card: {}, lastCoinAt: {} });
 
 // Stored quests, migrating the old single g.quest record.
 export function storedQuests(rec) {
@@ -143,13 +252,15 @@ export function storedQuests(rec) {
 }
 const itemsDone = (q) => Array.isArray(q?.items)
   ? q.items.filter(i => i.done).length : q?.done ? 1 : 0;
-// Today's one quest list. A goal change regenerates it only while
-// nothing is done yet, so the reward can never be farmed by
-// switching goals. Old-format stored quests (the 4-card system)
+// Today's one quest list. Goal picks never rebuild it (they
+// apply from tomorrow); a pending set whose date arrived is
+// promoted first, so a fresh list that day uses the new set.
+// Old-format stored quests (the 4-card system)
 // convert: items already done under it stay done, and a fully
 // done old day stays done with no second reward.
 export function ensureQuests(rec, userId, dateStr, { regenerate = false } = {}) {
   const g = ensureGame(rec);
+  promoteNextGoals(rec, dateStr);
   if (!Array.isArray(g.recentTasks)) g.recentTasks = [];
   const today = storedQuests(rec).filter(q => q.date === dateStr);
   const current = today.find(q => Array.isArray(q.items));

@@ -88,7 +88,10 @@ test('quest button acknowledges before slow work, shop/guild cards render', asyn
     editReply: async (p) => { order.push('edit'); assert.ok(p.files[0].attachment.length > 1000); } };
   assert.equal(await game.onButton(ix, ctx), true);
   assert.deepEqual(order.slice(0, 2), ['defer', 'save']);
-  assert.equal(rec.game.goal, 'exam');
+  // Owner-less legacy button now toggles the first-time draft;
+  // the options card stays open until Start quest.
+  assert.deepEqual(rec.game.draftGoals, ['exam']);
+  assert.equal(rec.game.goal, null);
   assert.equal(shopCardPng({ coins: 50, items: [{ name: 'Card bio', price: 100 }] }).subarray(1,4).toString(), 'PNG');
   assert.equal(guildCardPng({ name: 'Night Owls', members: 3, xp: 900 }).subarray(1,4).toString(), 'PNG');
 });
@@ -357,6 +360,26 @@ test('daily list: 4 real tasks, proof as small note only', () => {
   }
   assert.deepEqual([...seen].sort(), ['guild', 'help-reply', 'progress-reply']);
   assert.ok(extraSeen.size >= 2, [...extraSeen].join(',')); // 4th area rotates
+  // Multi-goal set: bank slots rotate through every picked goal;
+  // a pending set changes nothing until its date arrives.
+  const multi = { xp: 0, game: { goals: ['study', 'chess', 'coding'],
+    goal: 'study' } };
+  const kindsSeen = new Set();
+  for (let d = 0; d < 14; d++) {
+    const date = new Date(Date.UTC(2027, 0, 1 + d)).toISOString().slice(0, 10);
+    const day = questFor('u1', date, multi);
+    assert.equal(day.items.length, 4);
+    assert.equal(new Set(day.items.map(i => i.kind)).size, 4);
+    day.items.forEach(i => kindsSeen.add(i.kind));
+  }
+  for (const g of ['study', 'chess', 'coding'])
+    assert.ok(kindsSeen.has(g), `${g} gets its turn`);
+  const pending = { xp: 0, game: { goals: ['study'], goal: 'study',
+    nextGoals: ['chess', 'coding'], nextGoalsFrom: '2027-01-02' } };
+  assert.deepEqual(questFor('u1', '2027-01-01', pending).goals, ['study'],
+    'today keeps the active set');
+  assert.deepEqual(questFor('u1', '2027-01-02', pending).goals,
+    ['chess', 'coding'], 'tomorrow uses the picked set');
   // Old-format stored quests convert: done items stay done, a
   // fully done old day pays nothing again.
   const old = { xp: 0, game: { goal: 'body', coins: 0, questsDone: 0, quests: [
@@ -459,8 +482,9 @@ test('quest bank coverage, scaling, rotation without repeats', () => {
 import stickyModule from '../src/modules/sticky.js';
 import { questOptionsCardPng, progressStickyCardPng } from '../src/lib/playerCard.js';
 import { GOAL_BUTTONS } from '../src/lib/game.js';
-test('quest options buttons: owner lock, no reroll, no reward farm; progress sticky banner', async () => {
-  assert.equal(questOptionsCardPng({ username: 'mykrwt', goal: 'study',
+test('quest options buttons: multi-toggle stays open, tomorrow-only, owner lock, no farm; sticky photo only', async () => {
+  assert.equal(questOptionsCardPng({ username: 'mykrwt',
+    selected: ['study', 'chess', 'coding'],
     goals: GOAL_BUTTONS }).subarray(1, 4).toString(), 'PNG');
   assert.equal(progressStickyCardPng().subarray(1, 4).toString(), 'PNG');
   const game = (await import('../src/modules/game.js')).default;
@@ -478,40 +502,89 @@ test('quest options buttons: owner lock, no reroll, no reward farm; progress sti
       editReply: async (p) => { out = p; } }, ctx);
     return { ok, out };
   };
-  // First goal click builds today's list; same goal again must not
-  // reroll it, and another member cannot touch the card at all.
-  await click('quest:goal:study:u1');
+  // Today's list exists; tapping goals only edits the set saved
+  // for tomorrow — the card stays open and today never rerolls.
+  ensureQuests(rec, 'u1', today);
   const first = rec.game.quests[0].items.map(i => i.text);
-  await click('quest:goal:study:u1');
-  assert.deepEqual(rec.game.quests[0].items.map(i => i.text), first,
-    'same goal does not reroll');
+  let r = await click('quest:goal:study:u1'); // last goal: kept
+  assert.equal(r.out.files[0].name, 'quest-options.png', 'stays open');
+  assert.deepEqual(rec.game.goals, ['study']);
+  assert.equal(rec.game.nextGoals ?? null, null);
   const stranger = await click('quest:goal:body:u1', 'u2');
   assert.equal(rec.game.goal, 'study', 'owner lock holds');
   assert.match(JSON.stringify(stranger.out), /belongs to/);
-  // One task done, then change goal: list stays, reward pays once.
+  // One task done, then add goals one by one: today stays,
+  // picks wait for tomorrow, reward still pays once.
   completeQuest(rec, today, 'progress-photo');
-  await click('quest:goal:body:u1');
-  assert.equal(rec.game.goal, 'body');
+  r = await click('quest:goal:body:u1');
+  assert.equal(r.out.files[0].name, 'quest-options.png', 'stays open');
+  r = await click('quest:goal:chess:u1');
+  assert.equal(r.out.files[0].name, 'quest-options.png', 'still open');
+  assert.deepEqual(rec.game.goals, ['study'], 'active set is today\'s');
+  assert.deepEqual(rec.game.nextGoals, ['body', 'study', 'chess']);
+  assert.ok(rec.game.nextGoalsFrom > today, 'applies from tomorrow');
   assert.deepEqual(rec.game.quests[0].items.map(i => i.text), first,
-    'part-done list survives goal change');
+    'part-done list survives goal picks');
+  // Tomorrow's quest is made from the picked set and promotes it.
+  const tomorrow = new Date(`${today}T00:00:00Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const tmr = ensureQuests(rec, 'u1',
+    tomorrow.toISOString().slice(0, 10))[0];
+  assert.deepEqual(rec.game.goals, ['body', 'study', 'chess']);
+  assert.equal(rec.game.nextGoals, null);
+  assert.deepEqual(new Set(tmr.items.map(i => i.kind)),
+    new Set(['body', 'study', 'server', 'chess']),
+    'tomorrow uses the selected set');
+  // Back to today for the reward check below.
+  rec.game.quests = [{ date: today, slot: 0, done: false, xp: 50,
+    coins: 20, items: first.map((text, i) => ({ text,
+      proof: i === 2 ? 'guild' : 'progress-photo', done: i === 0 })) }];
   completeQuest(rec, today, 'progress-photo');
   completeQuest(rec, today, 'progress-photo');
   const last = completeQuest(rec, today);
   assert.equal(last.complete, true); assert.equal(last.xp, 50);
   assert.equal(completeQuest(rec, today).ok, false, 'no second reward');
-  // Progress sticky: banner embed + clear fake-proof text, one file.
-  stickyModule.ctx = { config: { stickyProgressText: '' }, SEP: '---',
+  // Progress sticky: photo embed ONLY, no text embed (da). The
+  // fake-proof punishment lives on the card image itself.
+  stickyModule.ctx = { config: {}, SEP: '---',
     embed: (t, d, o = {}) => ({ data: { title: t }, title: t,
       description: d, ...o }),
     channelId: (g, k) => k === 'progress' ? 'p1' : '' };
   const payload = stickyModule.payloadFor({ id: 'p1', guild: {} });
-  assert.equal(payload.embeds.length, 2);
+  assert.equal(payload.embeds.length, 1, 'single photo embed');
   assert.equal(payload.embeds[0].image, 'attachment://progress-sticky.png');
+  assert.equal(payload.embeds[0].title, '');
+  assert.equal(payload.embeds[0].description, '');
+  assert.equal(payload.files.length, 1);
   assert.equal(payload.files[0].name, 'progress-sticky.png');
-  assert.match(payload.embeds[1].description, /Fake proof = punishment/);
-  assert.match(payload.embeds[1].description, /rank will go down/);
-  assert.ok(payload.embeds[1].description.endsWith(
-    'Check /streak to show your streak and /leaderboard to see the leaderboard.'));
+  assert.ok(payload.files[0].attachment.length > 1000);
+});
+
+// Purple-frame conversion (da, 2026-12-30): old text-only command
+// outputs keep their embed text and gain the card image.
+import { infoCardPng, streakFrameCardPng, cardTextLines }
+  from '../src/lib/playerCard.js';
+import { cardPayload } from '../src/lib/cardReply.js';
+test('info card + card payload + purple streak card render', () => {
+  assert.equal(infoCardPng({ title: 'supporter progress',
+    lines: ['Help 12 / 50', 'Resources 1 / 3'] })
+    .subarray(1, 4).toString(), 'PNG');
+  assert.equal(streakFrameCardPng({ username: 'da', count: 7, best: 12 })
+    .subarray(1, 4).toString(), 'PNG');
+  assert.equal(streakFrameCardPng({ username: 'da', count: 0 })
+    .subarray(1, 4).toString(), 'PNG');
+  assert.deepEqual(cardTextLines('━'.repeat(12) +
+    '\n\n» **Day 3** in #progress\n\n[link](https://x.example)'),
+    ['Day 3 in #progress', 'link']);
+  const ctx = { embed: (t, d, o = {}) => ({ title: t, description: d, ...o }) };
+  const p = cardPayload(ctx, { flags: 64, title: 'pong',
+    desc: '» Latency: **42ms**' });
+  assert.equal(p.flags, 64);
+  assert.equal(p.embeds[0].description, '» Latency: **42ms**',
+    'embed text kept');
+  assert.equal(p.embeds[0].image, 'attachment://card.png');
+  assert.equal(p.files[0].name, 'card.png');
+  assert.ok(p.files[0].attachment.length > 1000);
 });
 
 // da full flow (2026-12-30): welcome/profile-edit/shop purple
@@ -567,8 +640,10 @@ test('shop perks owned once, edit free, profile edit states, purple cards', asyn
   assert.equal(editIx.out.flags, 64);
   assert.match(editIx.out.embeds[0].description,
     /bought nothing you can edit yet/);
+  // Nothing bought (da, 2026-12-30): edit card + shop button
+  // ONLY — no hunter/profile preview image.
   assert.deepEqual(editIx.out.files.map(f => f.name),
-    ['profile-edit.png', 'hunter-card.png']);
+    ['profile-edit.png']);
   assert.equal(editIx.out.components.flat()[0].customId, 'profile:shop:u1');
   db.users.u1.game.card = { bio: 'old bio', ring: 0xf472b6 };
   await profileModule.onCommand(editIx(), ctx);

@@ -6,13 +6,16 @@ import { progressBar, pct } from '../lib/ui.js';
 import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, questFor,
   questsFor, ensureGame, ensureQuests, completeQuest, applyPenalty, QUEST_DAILY_CAP, awardCoins, SHOP, buyPerk,
   createGuild, joinGuild, leaveGuild, guildXp, helpProofOk, replyProofOk,
-  focusProofOk, GOAL_BUTTONS, tipForDay, ownedPerks } from '../lib/game.js';
+  focusProofOk, GOAL_BUTTONS, tipForDay, ownedPerks, activeGoals,
+  selectedGoals, toggleGoal, startGoals, promoteNextGoals } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
 import { questCardPng, questOptionsCardPng, coinsCardPng } from '../lib/playerCard.js';
 import { fetchCardPhoto } from '../lib/profile.js';
 import { announceRankUp } from './ranks.js';
 import { shopPayload, guildPayload, reuseHeader } from '../lib/systemPages.js';
 import { logger } from '../lib/logger.js';
+import { cardPayload } from '../lib/cardReply.js';
+import { infoCardPng } from '../lib/playerCard.js';
 
 // Guided game: personalized daily quest, slow ranks, coins, guilds,
 // hunter card. Rewards only from verified proof — never from a claim.
@@ -85,34 +88,46 @@ async function questPayload(user, q, { done = false, note = '',
 }
 
 
-// Quest options (da flow, 2026-12-30): first /quest (no goal
+// Quest options (da flow, 2026-12-30): first /quest (no goals
 // yet) and /quest-list open this card — every goal choice in the
-// purple frame, selected one ticked, the rest muted — with the
-// goal buttons below. Picking a goal edits the same message
-// straight into today's quest card. Button ids carry the
-// owner's id, so another member tapping them cannot change or
-// replace someone else's card.
+// purple frame, the selected ones ticked and lit, the rest
+// muted — with the goal buttons below. Tapping a goal toggles
+// it and the SAME card stays open, so a member can pick as many
+// as they like, one by one. First time, **Start quest** then
+// gives today's quest right away. After setup, picks are saved
+// for tomorrow — today's quest never changes. Button ids carry
+// the owner's id, so another member tapping them cannot change
+// or replace someone else's card.
 async function optionsPayload(ctx, user, rec, today, { edit = false } = {}) {
   const g = ensureGame(rec);
-  const goal = GOALS.includes(g.goal) ? g.goal : null;
+  promoteNextGoals(rec, today);
+  const firstTime = !activeGoals(rec).length;
+  const selected = selectedGoals(rec);
+  const pending = !firstTime && !!g.nextGoals?.length;
   const avatar = await fetchAvatar(user);
-  const rows = [];
-  if (goal) rows.push([actionButton(`quest:today:${user.id}`,
-    "Today's quest", 'Primary')]);
+  const rows = [firstTime
+    ? [actionButton(`quest:start:${user.id}`, 'Start quest',
+        'Primary', !selected.length)]
+    : [actionButton(`quest:today:${user.id}`,
+        "Today's quest", 'Primary')]];
   for (let k = 0; k < GOAL_BUTTONS.length; k += 4)
-    rows.push(GOAL_BUTTONS.slice(k, k + 4).map(b => b.id === goal
-      ? actionButton(`quest:goal:${b.id}:${user.id}`, `✓ ${b.label}`, 'Primary')
-      : actionButton(`quest:goal:${b.id}:${user.id}`, b.label)));
+    rows.push(GOAL_BUTTONS.slice(k, k + 4).map(b =>
+      selected.includes(b.id)
+        ? actionButton(`quest:goal:${b.id}:${user.id}`,
+            `✓ ${b.label}`, 'Primary')
+        : actionButton(`quest:goal:${b.id}:${user.id}`, b.label)));
+  const names = selected.map(id =>
+    GOAL_BUTTONS.find(b => b.id === id)?.label).filter(Boolean);
   return {
     content: `<@${user.id}>`,
     allowedMentions: { parse: [] },
     ...(edit ? { attachments: [] } : {}),
-    embeds: [ctx.embed('quest options', goal
-      ? `Tap a goal below to change it, or **Today's quest** for today's list.\n\nChanging your goal rebuilds today's list only if no task is done yet.`
-      : 'Tap one goal below. Your daily quest list will be made from it, right away.',
+    embeds: [ctx.embed('quest options', firstTime
+      ? 'Tap the goals you want — pick as many as you like, tap again to remove one. This card stays open while you choose.\n\nThen tap **Start quest** and your quest arrives right away.'
+      : `Tap goals to add or remove them — pick as many as you like, tap again to remove one. This card stays open while you choose.\n\nChanges start from **tomorrow's quest**. Today's quest does not change.${pending ? `\n\nSelected for tomorrow: **${names.join(', ')}**` : ''}`,
       { image: 'attachment://quest-options.png' })],
     files: [{ attachment: questOptionsCardPng({ username: user.username,
-      goal, goals: GOAL_BUTTONS,
+      selected, firstTime, goals: GOAL_BUTTONS,
       rank: rankForLevel(levelFromXp(rec.xp || 0)), avatar }),
       name: 'quest-options.png' }],
     components: ctx.buttons(...rows),
@@ -153,9 +168,9 @@ async function finishQuest(msg, ctx, proof) {
 
 const GUIDE = [
   '**How Desire works**',
-  '1. First time: `/quest` in #cmds — tap a goal button and your quest arrives right away. Later, `/quest` shows today\'s quest list, and `/quest-list` changes your goal.',
+  '1. First time: `/quest` in #cmds — tap as many goals as you like (the card stays open), then **Start quest** and your quest arrives right away. Later, `/quest` shows today\'s quest list, and `/quest-list` changes your goals — new picks start from tomorrow\'s quest, today\'s list never changes.',
   '2. Every morning you get ONE quest card in this channel with your name. `/quest` in #cmds shows it again any time.',
-  '3. The card is a DO THIS list of 4 tasks: a body task, a goal task, one server task (help someone, reply to progress, or build a guild), and one more task from another area. Small note under the list: post a proof photo in #progress for each task — no proof, no XP.',
+  '3. The card is a DO THIS list of 4 tasks: a body task, tasks from your picked goals (they rotate, so every goal gets its turn), and one server task (help someone, reply to progress, or build a guild). Small note under the list: post a proof photo in #progress for each task — no proof, no XP.',
   'Tasks match your rank: E rank is about 1 hour of study, higher ranks ask more, SS up to 6 hours. Tasks rotate, so you will not get the same task day after day.',
   'Finish the whole list: +50 XP and +20 coins, paid once. Doing even one item avoids the missed-day penalty.',
   'Chat gives no XP. A progress photo in #progress earns 15-25 XP, but progress photos can level you up only once a day — after that they give no XP until tomorrow (your streak still counts). Quest XP still pays.',
@@ -184,9 +199,14 @@ export default {
         if (!ch?.isTextBased()) return;
         db.questPostedDate = today; ctx.save();
         await ch.send({ allowedMentions: { parse: [] },
-          embeds: [ctx.embed('daily quest', GUIDE + '\n\n' + tipForDay(today))] }).catch(() => {});
+          files: [{ attachment: infoCardPng({ title: 'daily quest',
+            lines: ['One quest card every day', 'Do the 4 tasks, post proof',
+              'No proof, no XP', tipForDay(today)] }),
+            name: 'daily-quest.png' }],
+          embeds: [ctx.embed('daily quest', GUIDE + '\n\n' + tipForDay(today),
+            { image: 'attachment://daily-quest.png' })] }).catch(() => {});
         for (const [id, rec] of Object.entries(db.users)) {
-          if (!rec.game?.goal) continue; // only set-up players get a quest ping
+          if (!activeGoals(rec).length) continue; // only set-up players get a quest ping
           const quests = todaysQuests(rec, id, today);
           const q = nextQuest(quests);
           if (q.done) continue;
@@ -279,9 +299,9 @@ export default {
       const perk = SHOP.find(p => p.id === shopBuy[1]);
       if (!perk) return false;
       if (shopBuy[2] && shopBuy[2] !== interaction.user.id) {
-        await interaction.reply({ flags: 64, allowedMentions: { parse: [] },
-          embeds: [ctx.embed('coin shop',
-            'This shop belongs to someone else. Run `/coins shop` for your own.')] });
+        await interaction.reply(cardPayload(ctx, { flags: 64,
+          title: 'coin shop',
+          desc: 'This shop belongs to someone else. Run `/coins shop` for your own.' }));
         return true;
       }
       const owned = ownedPerks(ctx.user(interaction.user.id))
@@ -301,18 +321,19 @@ export default {
       return true;
     }
     // Quest options buttons: quest:today:<owner>,
-    // quest:options:<owner>, quest:goal:<goal>[:<owner>] (the
-    // owner-less form is the pre-options picker, still honoured).
-    const questBtn = /^quest:(today|options|goal)(?::([a-z]+))?(?::([^:]+))?$/
+    // quest:start:<owner>, quest:options:<owner>,
+    // quest:goal:<goal>[:<owner>] (the owner-less form is the
+    // pre-options picker, still honoured for the tapper).
+    const questBtn = /^quest:(today|options|goal|start)(?::([a-z]+))?(?::([^:]+))?$/
       .exec(id);
     if (!questBtn || (questBtn[1] === 'goal') !== !!questBtn[2])
       return false;
     const [, action, goal, ownerId] = questBtn;
     if (action === 'goal' && !GOALS.includes(goal)) return false;
     if (ownerId && ownerId !== interaction.user.id) {
-      await interaction.reply({ flags: 64, allowedMentions: { parse: [] },
-        embeds: [ctx.embed('quest options',
-          `This quest card belongs to <@${ownerId}>. Run \`/quest-list\` for your own options.`)] });
+      await interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'quest options',
+        desc: `This quest card belongs to <@${ownerId}>. Run \`/quest-list\` for your own options.` }));
       return true;
     }
     // Acknowledge first: rank sync + card render can pass Discord's
@@ -328,24 +349,37 @@ export default {
       ctx.save();
       return true;
     }
-    if (action === 'today' && !GOALS.includes(g.goal)) {
+    // Goal tap = toggle, card stays open: first time it edits the
+    // draft, after setup it edits the set saved for tomorrow.
+    // Today's quest is never touched here, so no rerolling for an
+    // easier list and no farming the reward by switching.
+    if (action === 'goal') {
+      toggleGoal(rec, goal, today);
+      ctx.save();
+      await interaction.editReply(await optionsPayload(
+        ctx, interaction.user, rec, today, { edit: true }));
+      return true;
+    }
+    if (action === 'start' && !activeGoals(rec).length &&
+        !startGoals(rec)) {
+      // Start with nothing picked: stay on the options card.
       await interaction.editReply(await optionsPayload(
         ctx, interaction.user, rec, today, { edit: true }));
       ctx.save();
       return true;
     }
-    // Goal change: tapping the already-selected goal never
-    // regenerates (no rerolling for an easier list); a real change
-    // rebuilds today's list only while nothing is done yet, so the
-    // +50 XP / +20 coins reward can never be farmed by switching.
-    const changed = action === 'goal' && g.goal !== goal;
-    if (action === 'goal') g.goal = goal;
-    const quests = todaysQuests(rec, interaction.user.id, today,
-      { regenerate: changed });
+    if (!activeGoals(rec).length) {
+      await interaction.editReply(await optionsPayload(
+        ctx, interaction.user, rec, today, { edit: true }));
+      ctx.save();
+      return true;
+    }
+    // Today's quest (or the first quest right after Start).
+    const quests = todaysQuests(rec, interaction.user.id, today);
     ctx.save();
     await interaction.editReply(await questPayload(interaction.user,
       nextQuest(quests), { done: quests[0].done, edit: true }));
-    if (action === 'goal')
+    if (action === 'start')
       syncRankRole(interaction.member, ctx).catch(() => {});
     return true;
   },
@@ -356,23 +390,23 @@ export default {
     const perkId = id.split(':')[2];
     const value = interaction.fields.getTextInputValue('value');
     if (perkId === 'photo' && !(await fetchCardPhoto(value))) {
-      await interaction.reply({ flags: 64, allowedMentions: { parse: [] },
-        embeds: [ctx.embed('coin shop',
-          'That photo link did not load as an image, so nothing was charged. Use a direct https image link.')] });
+      await interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'coin shop',
+        desc: 'That photo link did not load as an image, so nothing was charged. Use a direct https image link.' }));
       return true;
     }
     const r = buyPerk(rec, perkId, value);
     if (!r.ok) {
-      await interaction.reply({ flags: 64, allowedMentions: { parse: [] },
-        embeds: [ctx.embed('coin shop', r.reason === 'not-enough'
+      await interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'coin shop', desc: r.reason === 'not-enough'
           ? `Not enough coins. This costs **${r.price}**, you have **${r.balance}**.\nEarn coins: quest +20, bump +10, vote +15.`
-          : 'That value does not work. Bio/title: short text. Colour/ring: hex like #7c5cff. Photo: https image link.')] });
+          : 'That value does not work. Bio/title: short text. Colour/ring: hex like #7c5cff. Photo: https image link.' }));
       return true;
     }
     ctx.save();
-    await interaction.reply({ flags: 64, allowedMentions: { parse: [] },
-      embeds: [ctx.embed(r.alreadyOwned ? 'perk updated' : 'perk added',
-        `**${r.perk.name}** is on your hunter card now.${r.alreadyOwned ? ' Editing is free — no coins charged.' : ''}\nCoins left: **${r.balance}**\nSee it: \`/profile show\` · Change it any time: \`/profile edit\``)] });
+    await interaction.reply(cardPayload(ctx, { flags: 64,
+      title: r.alreadyOwned ? 'perk updated' : 'perk added',
+      desc: `**${r.perk.name}** is on your hunter card now.${r.alreadyOwned ? ' Editing is free — no coins charged.' : ''}\nCoins left: **${r.balance}**\nSee it: \`/profile show\` · Change it any time: \`/profile edit\`` }));
     return true;
   },
   async onCommand(interaction, ctx) {
@@ -386,9 +420,9 @@ export default {
       const isAdmin = ctx.isAdmin ? ctx.isAdmin(interaction.member)
         : !!ctx.canUse?.('quest-test', interaction.member);
       if (!isAdmin)
-        return interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
-          embeds: [ctx.embed('admin only',
-            'Only admins can preview the quest card.')] });
+        return interaction.reply(cardPayload(ctx, { flags: 64,
+          title: 'admin only',
+          desc: 'Only admins can preview the quest card.' }));
       const today = istDateString();
       const existing = db.users?.[interaction.user.id] || {};
       const stored = (Array.isArray(existing.game?.quests)
@@ -407,8 +441,8 @@ export default {
     const rec = ctx.user(interaction.user.id);
     const g = ensureGame(rec);
     const today = istDateString();
-    const reply = (title, desc, opts = {}) => interaction.reply({
-      allowedMentions: { parse: [] }, embeds: [ctx.embed(title, desc, opts)] });
+    const reply = (title, desc, opts = {}) => interaction.reply(
+      cardPayload(ctx, { title, desc, ...opts }));
     const sub = interaction.options.getSubcommand?.(false) || null; // /quest has no subcommand
 
     if (interaction.commandName === 'quest-list') {
@@ -417,10 +451,11 @@ export default {
       return interaction.reply(payload);
     }
     if (interaction.commandName === 'quest') {
-      // First time (no goal yet): goal options. Picking one edits
-      // the message straight into today's quest card. After setup,
-      // /quest is today's list; changing the goal is /quest-list.
-      if (!GOALS.includes(g.goal)) {
+      // First time (no goals yet): multi-pick options, then Start
+      // quest edits the message into today's quest card. After
+      // setup, /quest is today's list; changing goals is
+      // /quest-list (applies from tomorrow).
+      if (!activeGoals(rec).length) {
         const payload = await optionsPayload(ctx, interaction.user, rec, today);
         ctx.save();
         return interaction.reply(payload);

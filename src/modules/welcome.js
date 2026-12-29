@@ -4,6 +4,7 @@ import { grantAutoRoles } from '../lib/autorole.js';
 import { welcomeCardPng } from '../lib/playerCard.js';
 import { savedTemplate } from '../lib/embedBuilder.js';
 import { templatePayload } from './embedBuilder.js';
+import { cardPayload } from '../lib/cardReply.js';
 
 // Welcome (da, 2026-12-29 gamified): ONE channel message — mention +
 // banner embed + quest buttons together, no repeated welcome text
@@ -70,14 +71,13 @@ export default {
         return;
       }
       // DM only — nothing is posted in #chat when someone leaves.
-      await member.send({ allowedMentions: { parse: [] }, embeds: [embed('See you again',
-        `${SEP}\n\nSad to see you go. The door stays open.\n\n` +
+      await member.send(cardPayload(ctx, { title: 'See you again',
+        desc: `${SEP}\n\nSad to see you go. The door stays open.\n\n` +
         `🌱 Whenever you are ready to get a little better again, come back.\n\n${SEP}\n\n` +
         `${config.invite ? `[Click here to join again](${config.invite})` : 'The door stays open.'}`,
-        { thumbnail: member.user.displayAvatarURL() })],
         components: ctx.buttons && config.invite
           ? ctx.buttons([{ kind: 'link', label: 'Join again', url: config.invite }]) : [],
-      }).catch(() => {}); // DMs may be closed
+      })).catch(() => {}); // DMs may be closed
     }
 
     sendWelcomeFn = sendWelcome;

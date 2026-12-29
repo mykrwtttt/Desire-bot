@@ -1,7 +1,7 @@
 import { Events } from 'discord.js';
 import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js';
 import { BUMP_STICKY_TEXT, BUMP_STICKY_TITLE } from '../config.js';
-import { progressStickyCardPng } from '../lib/playerCard.js';
+import { progressStickyCardPng, infoCardPng, cardTextLines } from '../lib/playerCard.js';
 
 // Sticky embeds in #intro, #progress, #bump and #promotion. Posted on boot,
 // after setup-on-boot has had time to create/fix channels) and reposted at
@@ -13,23 +13,21 @@ import { progressStickyCardPng } from '../lib/playerCard.js';
 // never override the English defaults.
 const HINGLISH = /\b(hai|karo|kar|rha|raha|wala|wali|subah|raat|aaj|kal|bhi|aur|tum|kuch|koi|roz|abhi|phir|chahiye|bina|saath|liye|gaya|gayi|mila|ni|bhai|dost|samajh|theek|accha|hota|hoti|karna|karke|sirf|kyunki|lekin|agar|yaha|waha|kabhi|hamesha)\b/i;
 const cleanText = (t) => (t && !HINGLISH.test(t) ? t : '');
-export const PROGRESS_STICKY_LAST_LINE =
-  'Check /streak to show your streak and /leaderboard to see the leaderboard.';
-// Saved progress sticky must never override the exact final line. Older
-// saved text (e.g. ending in 'Casual photos go to #chat...') is rejected
-// outright so the current default below is used instead.
-export const cleanProgressText = (t) => {
-  const text = cleanText(t)?.trim();
-  // Saved text from before the real-proof banner (2026-12-30) has
-  // no fake-proof rule, so it must not override the new default.
-  return text && text.endsWith(PROGRESS_STICKY_LAST_LINE) &&
-    /fake proof/i.test(text) &&
-    !/Casual photos|Post daily: Day 1|Check \/streak show/.test(text) ? text : '';
-};
+// Progress sticky is the photo card ONLY (da, 2026-12-30): one
+// image embed, no text embed under it. The card itself carries
+// the real-proof rule and the fake-proof punishment.
 // Progress banner (purple quest frame) rendered once per boot and
 // reused on every sticky refresh; the message still edits/reposts
 // in place exactly like the other stickies, never duplicated.
 let progressBanner = null;
+const stickyCards = new Map();
+const stickyCardPayload = (ctx, key, title, desc) => {
+  if (!stickyCards.has(key))
+    stickyCards.set(key, infoCardPng({ title, lines: cardTextLines(desc) }));
+  return { allowedMentions: { parse: [] },
+    embeds: [ctx.embed(title, desc, { image: `attachment://${key}-sticky.png` })],
+    files: [{ attachment: stickyCards.get(key), name: `${key}-sticky.png` }] };
+};
 const progressBannerFile = () => ({
   attachment: progressBanner ??= progressStickyCardPng(),
   name: 'progress-sticky.png' });
@@ -78,39 +76,31 @@ export default {
     const { config, SEP, embed } = this.ctx;
     const key = this.keyFor(channel);
     if (key === 'bump')
-      return { allowedMentions: { parse: [] }, embeds: [embed(cleanText(config.stickyBumpTitle) || BUMP_STICKY_TITLE,
-        cleanText(config.stickyBumpText) || BUMP_STICKY_TEXT)] };
+      return stickyCardPayload(this.ctx, key,
+        cleanText(config.stickyBumpTitle) || BUMP_STICKY_TITLE,
+        cleanText(config.stickyBumpText) || BUMP_STICKY_TEXT);
     if (key === 'intro')
-      return { allowedMentions: { parse: [] }, embeds: [embed(TITLES.intro, cleanText(config.stickyIntroText) ||
+      return stickyCardPayload(this.ctx, key, TITLES.intro,
+        cleanText(config.stickyIntroText) ||
         `${SEP}\n\nNew here? Say hello and introduce yourself.\n\n${SEP}\n\n` +
         `👋 **Your name** — what should we call you?\n\n` +
         `🎯 **Your goal** — study, fitness, habits, anything\n\n` +
         `🧩 **Current problem** — where are you stuck right now?\n\n${SEP}\n\n` +
         `Intros only here. hi/hello and discussion → #chat. No links — links only in #promotion.\n` +
-        `Small mistakes are fine. Repeated rule-breaking will get action.\n\n${SEP}`)] };
+        `Small mistakes are fine. Repeated rule-breaking will get action.\n\n${SEP}`);
     if (key === 'promotion')
-      return { allowedMentions: { parse: [] }, embeds: [embed(TITLES.promotion,
+      return stickyCardPayload(this.ctx, key, TITLES.promotion,
         `${SEP}\n\nShare your server, social or project link here.\n\n${SEP}\n\n` +
         `📣 **Links belong here only** — links in every other channel are removed.\n\n` +
         `🕐 **One post every 24 hours** — edit your post if something changes.\n\n` +
         `🤝 **One post per project** — no repeat spam, scams, NSFW or fake giveaways.\n\n` +
         `🔕 **No mass mentions** — do not ping everyone, here or roles.\n\n${SEP}\n\n` +
-        `Staff may remove posts that break these rules.`)] };
+        `Staff may remove posts that break these rules.`);
     if (key === 'progress')
-      // Banner embed first (purple frame, REAL PROOF ONLY), then
-      // the full rule in plain English under it (da, 2026-12-30).
+      // Photo card only: a single image embed, nothing else.
       return { allowedMentions: { parse: [] },
-        embeds: [
-          embed('', '', { author: false,
-            image: 'attachment://progress-sticky.png' }),
-          embed(TITLES.progress, cleanProgressText(config.stickyProgressText) ||
-            `${SEP}\n\nPost real proof of today's work here — your own photo, taken today, however small.\n\n${SEP}\n\n` +
-            `📸 **Real proof only** — workout, study desk, food, setup, goal done\n\n` +
-            `✅ **One photo per task** — each quest task needs its own proof photo. No proof, no XP\n\n` +
-            `🤝 **Support others** — react and reply to real work, small wins count too\n\n${SEP}\n\n` +
-            `⚠️ **Fake proof = punishment** — old, copied, edited or someone else's photo does not count. Your XP and rank will go down, quest rewards will be removed, and staff can warn or timeout you. Repeat cheating can get you banned.\n\n${SEP}\n\n` +
-            `${PROGRESS_STICKY_LAST_LINE}`),
-        ],
+        embeds: [embed('', '', { author: false,
+          image: 'attachment://progress-sticky.png' })],
         files: [progressBannerFile()] };
     return null;
   },
@@ -142,9 +132,14 @@ export default {
       const title = payload.embeds.map(e => e.data.title).find(Boolean);
       const hist = await channel.messages.fetch({ limit: 50 }).catch(() => null);
       if (hist) this.scanned[channel.id] = true; // failed scan retries next refresh
+      // The photo-only progress sticky has no title, and the old
+      // two-embed one must still be found and replaced, not left
+      // behind as a duplicate: match its title or banner image.
       oldId = hist?.find(m => m.author.id === client.user.id &&
         m.embeds.some(e =>
-          [title, `🤍 ${title}`, `📸 ${title}`].includes(e.title)))?.id
+          [title, `🤍 ${title}`, `📸 ${title}`,
+            TITLES.progress, `📸 ${TITLES.progress}`].includes(e.title) ||
+          e.image?.url?.includes('progress-sticky')))?.id
         || oldId;
     }
     // Edit in place when the sticky is already the bottom message

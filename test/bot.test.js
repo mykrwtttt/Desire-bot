@@ -603,23 +603,6 @@ test('translate: beautiful embed + slash/context replies ephemeral',async()=>{
   _setTranslatorForTest(null);
 });
 
-import {cleanProgressText,PROGRESS_STICKY_LAST_LINE} from '../src/modules/sticky.js';
-test('progress sticky last line forced exact, saved override rejected',()=>{
-  assert.equal(PROGRESS_STICKY_LAST_LINE,
-    'Check /streak to show your streak and /leaderboard to see the leaderboard.');
-  // Old saved override ending in Casual photos must not win.
-  assert.equal(cleanProgressText(
-    'Post your win.\n\nCasual photos go to #chat. This channel is your proof of growth.'),'');
-  assert.equal(cleanProgressText(
-    PROGRESS_STICKY_LAST_LINE+'\n\nCasual photos go to #chat.'),'');
-  assert.equal(cleanProgressText('Post daily: Day 1'),'');
-  // Saved text without the fake-proof rule (pre-banner) is rejected.
-  assert.equal(cleanProgressText('Custom top\n\n'+PROGRESS_STICKY_LAST_LINE),'');
-  // Saved text with the rule + exact final line is kept.
-  assert.equal(cleanProgressText('Fake proof = punishment.\n\n'+PROGRESS_STICKY_LAST_LINE),
-    'Fake proof = punishment.\n\n'+PROGRESS_STICKY_LAST_LINE);
-});
-
 import {config as botConfig} from '../src/config.js';
 test('config imports without DISCORD_TOKEN (tests need no token)',()=>{
   assert.equal(typeof botConfig.token,'string');
@@ -1143,7 +1126,7 @@ test('ui buttons have handlers: streak/leaderboard/profile ephemeral',async()=>{
   }
   assert.equal(await profileModule.onButton({customId:'ticket_close'},ctx),false);
 });
-test('preserved surfaces: entrance wording, bump sticky, progress last line',()=>{
+test('preserved surfaces: entrance wording, bump sticky, progress photo sticky',()=>{
   const rules=readFileSync(new URL('../src/modules/rules.js',import.meta.url),'utf8');
   assert.match(rules,/\*\*01\. Respect everyone\.\*\* No hate/);
   assert.match(rules,/\*\*Break a rule, face the consequences\. Simple\.\*\*/);
@@ -1153,7 +1136,8 @@ test('preserved surfaces: entrance wording, bump sticky, progress last line',()=
   assert.doesNotMatch(botConfig.stickyBumpText,/Discord\.me/);
   assert.ok(!botConfig.stickyBumpText.includes('https://discord.me'));
   const sticky=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
-  assert.match(sticky,/PROGRESS_STICKY_LAST_LINE/);
+  assert.match(sticky,/progress-sticky\.png/);
+  assert.doesNotMatch(sticky,/Post real proof of today's work here/);
   // Server map never exposes staff/transcripts/storage/tickets.
   const map=serverMapText((k)=>'#'+k,'---');
   assert.doesNotMatch(map,/transcripts|storage|mod-logs|tickets/);
@@ -1488,9 +1472,12 @@ test('strict links: every channel except promotion, photo-only streak',()=>{
   assert.match(catchSrc,/hasProgressPhoto\(m\)/);
   assert.match(catchSrc,/streakPhotoOnlyMigrated/);
   const stickySrc=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
-  assert.match(stickySrc,/Real proof only/);
-  assert.match(stickySrc,/Fake proof = punishment/);
-  assert.match(stickySrc,/Check \/streak to show your streak and \/leaderboard to see the leaderboard\./);
+  assert.match(stickySrc,/progress-sticky\.png/);
+  // Fake-proof punishment lives on the photo card itself now.
+  const cardSrc=readFileSync(new URL('../src/lib/playerCard.js',import.meta.url),'utf8');
+  assert.match(cardSrc,/REAL PROOF ONLY/);
+  assert.match(cardSrc,/Fake proof: XP and rank go down/);
+  assert.match(cardSrc,/warn, timeout or ban/);
 });
 
 import {DeleteScheduler,AutomodLogBatcher,formatAutomodLogGroup,retryAfterMs} from '../src/lib/automodQueue.js';
@@ -1656,7 +1643,7 @@ test('streak card: valid PNG, milestones, name sanitising',()=>{
   assert.equal(sanitizeCardName('a🔥b'),'A B');
   assert.ok(sanitizeCardName('x'.repeat(40)).length<=18);
   const mod=readFileSync(new URL('../src/modules/streak.js',import.meta.url),'utf8');
-  assert.match(mod,/streakCardPng/);
+  assert.match(mod,/streakFrameCardPng/); // purple-frame card now
   assert.match(mod,/attachment:\/\/streak-card\.png/);
 });
 

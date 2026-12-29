@@ -23,7 +23,7 @@ test('boot never creates or deletes channels', () => {
   assert.doesNotMatch(boot, /channels\.create|channels\.delete|\.delete\(|setParent|setName/);
 });
 
-test('da flow: first /quest options, then today list, /quest-list changes goal', async () => {
+test('da flow: first /quest multi-pick + Start, today list, /quest-list for tomorrow', async () => {
   const db = { users: {}, guilds: {} };
   const ctx = {
     getDb: () => db, save: () => {},
@@ -44,41 +44,80 @@ test('da flow: first /quest options, then today list, /quest-list changes goal',
     } },
     reply: async (p) => { reply = p; },
   };
-  // First /quest (no goal yet): quest options card, 16 goal buttons.
+  // First /quest (no goals yet): options card, Start quest
+  // (disabled until a goal is picked) + 16 goal buttons.
   await game.onCommand(interaction, ctx);
   assert.ok(reply, 'quest replies');
   assert.ok(JSON.stringify(reply).includes('quest options'));
   assert.equal(reply.files[0].name, 'quest-options.png');
-  assert.equal(reply.components.flat().length, 16, '16 goal buttons');
-  // Pick a goal: quest arrives immediately, same message edits
-  // into today's quest card, buttons cleared.
+  assert.equal(reply.components.flat().length, 17, 'start + 16 goals');
+  assert.equal(reply.components.flat()[0].customId, 'quest:start:u1');
+  assert.equal(reply.components.flat()[0].disabled, true);
+  // Tap goals one by one: the card stays open every time, picks
+  // light up, tapping again removes one. No quest yet.
   let btnReply = null;
-  await game.onButton({ customId: 'quest:goal:study:u1',
-    user: { id: 'u1', username: 'da' }, member: null,
-    deferUpdate: async () => {}, editReply: async (p) => { btnReply = p; } }, ctx);
-  assert.equal(btnReply.files[0].name, 'quest-card.png');
-  assert.ok(btnReply.files[0].attachment.length > 1000, 'quest card image');
-  assert.deepEqual(btnReply.components, [], 'no options button on quest card');
+  const tap = async (customId) => {
+    btnReply = null;
+    await game.onButton({ customId,
+      user: { id: 'u1', username: 'da' }, member: null,
+      deferUpdate: async () => {},
+      editReply: async (p) => { btnReply = p; } }, ctx);
+    return btnReply;
+  };
+  const lit = (p) => p.components.flat()
+    .filter(b => b.label.startsWith('✓')).map(b => b.label);
+  let card = await tap('quest:goal:study:u1');
+  assert.equal(card.files[0].name, 'quest-options.png', 'stays open');
+  assert.deepEqual(lit(card), ['✓ Study']);
+  assert.equal(card.components.flat()[0].disabled, false, 'start ready');
+  card = await tap('quest:goal:chess:u1');
+  assert.equal(card.files[0].name, 'quest-options.png', 'still open');
+  assert.deepEqual(lit(card), ['✓ Study', '✓ Chess']);
+  card = await tap('quest:goal:study:u1'); // toggle off
+  assert.deepEqual(lit(card), ['✓ Chess']);
+  card = await tap('quest:goal:study:u1'); // and back on
+  assert.deepEqual(lit(card), ['✓ Study', '✓ Chess']);
+  assert.equal(db.users.u1.game.goal, null, 'nothing active before Start');
+  // Start quest: quest arrives immediately, same message edits
+  // into today's quest card, buttons cleared.
+  card = await tap('quest:start:u1');
+  assert.equal(card.files[0].name, 'quest-card.png');
+  assert.ok(card.files[0].attachment.length > 1000, 'quest card image');
+  assert.deepEqual(card.components, [], 'no options button on quest card');
+  assert.deepEqual(db.users.u1.game.goals, ['study', 'chess']);
+  const todayItems = db.users.u1.game.quests[0].items.map(i => i.text);
   // /quest after setup: today's quest list, not options.
   reply = null;
   await game.onCommand(interaction, ctx);
   assert.equal(reply.files[0].name, 'quest-card.png');
   assert.equal(reply.content, '<@u1>');
-  // Changing the goal is /quest-list: options card, Study ticked.
+  // Changing goals is /quest-list: both picks ticked, card stays
+  // open on every tap, today's quest never changes.
   reply = null;
   await game.onCommand({ ...interaction, commandName: 'quest-list' }, ctx);
   assert.equal(reply.files[0].name, 'quest-options.png');
   const flat = reply.components.flat();
   assert.equal(flat[0].customId, 'quest:today:u1');
-  assert.ok(flat.some(b => b.label === '✓ Study' && b.style === 'Primary'));
+  assert.deepEqual(lit(reply), ['✓ Study', '✓ Chess']);
   assert.equal(flat.length, 17, 'today button + 16 goals');
-  assert.ok(!JSON.stringify(reply).includes('Selected goal'));
+  assert.match(reply.embeds[0].description, /tomorrow's quest/);
+  card = await tap('quest:goal:coding:u1');
+  assert.equal(card.files[0].name, 'quest-options.png', 'stays open');
+  assert.deepEqual(lit(card), ['✓ Study', '✓ Chess', '✓ Coding']);
+  assert.match(card.embeds[0].description,
+    /Selected for tomorrow: \*\*Study, Chess, Coding\*\*/);
+  assert.deepEqual(db.users.u1.game.goals, ['study', 'chess'],
+    'active set unchanged today');
+  assert.deepEqual(db.users.u1.game.nextGoals,
+    ['study', 'chess', 'coding']);
+  assert.deepEqual(db.users.u1.game.quests[0].items.map(i => i.text),
+    todayItems, "today's quest untouched");
+  card = await tap('quest:goal:coding:u1'); // undo: pending cleared
+  assert.deepEqual(lit(card), ['✓ Study', '✓ Chess']);
+  assert.equal(db.users.u1.game.nextGoals, null);
   // Today's quest button shows the quest card again.
-  btnReply = null;
-  await game.onButton({ customId: 'quest:today:u1',
-    user: { id: 'u1', username: 'da' }, member: null,
-    deferUpdate: async () => {}, editReply: async (p) => { btnReply = p; } }, ctx);
-  assert.equal(btnReply.files[0].name, 'quest-card.png');
+  card = await tap('quest:today:u1');
+  assert.equal(card.files[0].name, 'quest-card.png');
 });
 
 test('/quest-test: admin-only ephemeral preview, no state/reward change', async () => {
@@ -106,7 +145,9 @@ test('/quest-test: admin-only ephemeral preview, no state/reward change', async 
   };
   const denied = await run(false);
   assert.equal(denied.flags, 64);
-  assert.equal(denied.files, undefined, 'no card for non-admin');
+  assert.equal(denied.embeds[0].title, 'admin only');
+  assert.notEqual(denied.files?.[0]?.name, 'quest-card.png',
+    'no quest card for non-admin');
   const reply = await run(true);
   assert.equal(reply.flags, 64, 'ephemeral');
   assert.match(reply.content, /Quest test preview/);

@@ -10,6 +10,8 @@ import { announceTargetError } from '../lib/announce.js';
 import { NO_MENTIONS, denialText, cooldownText, withNoMentions } from '../lib/access.js';
 import { UI_BUTTONS, actionButton, linkButton } from '../lib/ui.js';
 import { logger } from '../lib/logger.js';
+import { cardPayload } from '../lib/cardReply.js';
+import { infoCardPng, cardTextLines } from '../lib/playerCard.js';
 
 // Moderation + utility, slash AND prefix (!). Hardcoded Desire behaviour:
 // mod/admin role OR the matching Discord permission; guild owner bypasses.
@@ -28,7 +30,7 @@ const MOD_COMMANDS = Object.keys(NEED);
 const helpLevel = (ctx, member) =>
   ctx.isAdmin?.(member) ? 2 : ctx.isStaff?.(member) ? 1 : 0;
 
-function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now()) {
+function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), edit = false) {
   const level = helpLevel(ctx, member);
   const view = helpPage(level, page);
   const quickSpecs = view.overview
@@ -39,7 +41,12 @@ function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now()) {
     : (ctx.channelButtons && view.links.length
         ? ctx.channelButtons(guild, view.links) : []);
   return {
-    embeds: [ctx.embed(view.title, view.description, { footer: view.footer })],
+    ...(edit ? { attachments: [] } : {}),
+    embeds: [ctx.embed(view.title, view.description,
+      { footer: view.footer, image: 'attachment://help.png' })],
+    files: [{ attachment: infoCardPng({ title: view.title,
+      lines: cardTextLines(view.description), footer: view.footer }),
+      name: 'help.png' }],
     components: ctx.buttons
       ? ctx.buttons(...helpComponents({
           ownerId: member.id, level, page: view.page, issuedAt, quickSpecs }))
@@ -114,14 +121,22 @@ export default {
     const { guild, member, channel, reply } = env;
     const log = (title, desc) => ctx.log(guild, title, desc, 'mod');
     const ok = (title, desc, opts, extra = {}) =>
-      reply({ embeds: [ctx.embed(title, desc)], ...extra }, opts);
-    const err = (desc) => reply({ embeds: [ctx.embed('not allowed', desc)] });
+      reply(cardPayload(ctx, { title, desc, ...extra }), opts);
+    const err = (desc) => reply(cardPayload(ctx,
+      { title: 'not allowed', desc }));
     if (cmd === 'help')
       return reply(helpPayload(ctx, guild, member));
     if (cmd === 'stats') {
       const mem = process.memoryUsage();
       const mb = (n) => `${(n / 1048576).toFixed(0)} MB`;
-      return reply({ embeds: [ctx.embed('stats', null, { fields: [
+      const statLines = [`Ping ${Math.max(0, ctx.client.ws.ping)}ms · Uptime ${formatUptime(process.uptime())}`,
+        `Members ${guild.memberCount} · Channels ${guild.channels.cache.size}`,
+        `Memory ${mb(mem.rss)} (heap ${mb(mem.heapUsed)})`,
+        `CPU load ${loadavg().map(n => n.toFixed(2)).join(' / ')}`];
+      return reply({ files: [{ attachment: infoCardPng(
+          { title: 'stats', lines: statLines, footer: guild.name }),
+          name: 'stats.png' }],
+        embeds: [ctx.embed('stats', null, { image: 'attachment://stats.png', fields: [
         { name: 'Ping', value: `**${Math.max(0, ctx.client.ws.ping)}ms**`, inline: true },
         { name: 'Uptime', value: formatUptime(process.uptime()), inline: true },
         { name: 'Members', value: `${guild.memberCount}`, inline: true },
@@ -182,7 +197,10 @@ export default {
       if (!message) return err('Give the announcement message first.');
       const sent = await target.send({
         content: ping === 'updates' ? `<@&${updatesRole.id}>` : undefined,
-        embeds: [ctx.embed('announcement', message)],
+        files: [{ attachment: infoCardPng({ title: 'announcement',
+          lines: cardTextLines(message) }), name: 'announcement.png' }],
+        embeds: [ctx.embed('announcement', message,
+          { image: 'attachment://announcement.png' })],
         allowedMentions: ping === 'updates' ? { parse: [], roles: [updatesRole.id] } : { parse: [] },
       }).catch(() => null);
       if (!sent) return err('I could not post there. Check my permissions in that channel.');
@@ -260,7 +278,8 @@ export default {
       const count = addWarning(ctx.getDb(), target.id,
         { by: member.id, reason, at: Date.now() });
       ctx.save();
-      await target.send({ allowedMentions: NO_MENTIONS, embeds: [ctx.embed('warning', `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nPlease follow the rules. We are all here to get better.`)] }).catch(() => {});
+      await target.send(cardPayload(ctx, { title: 'warning',
+        desc: `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nPlease follow the rules. We are all here to get better.` })).catch(() => {});
       await log('warn', `» **Member:** ${target.user.tag}\n\n» **Warning:** #${count}\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
       return ok('warning', `**${target.user.tag}** warned · total **${count}**\n\n» Reason: ${reason}`);
     }
@@ -277,19 +296,20 @@ export default {
       selectValue: interaction.values?.[0] || null,
     });
     if (resolved.error === 'not-yours') {
-      await interaction.reply({ flags: 64, allowedMentions: NO_MENTIONS,
-        embeds: [ctx.embed('help', 'This help message belongs to someone else. Run `/help` to get your own.')] })
+      await interaction.reply(cardPayload(ctx, { flags: 64, title: 'help',
+        desc: 'This help message belongs to someone else. Run `/help` to get your own.' }))
         .catch(() => {});
       return true;
     }
     if (resolved.error) {
-      await interaction.update({ allowedMentions: NO_MENTIONS, components: [],
-        embeds: [ctx.embed('help', 'This help message has expired. Run `/help` again.')] })
+      await interaction.update(cardPayload(ctx, { edit: true,
+        components: [], title: 'help',
+        desc: 'This help message has expired. Run `/help` again.' }))
         .catch(() => {});
       return true;
     }
     await interaction.update(helpPayload(
-      ctx, interaction.guild, interaction.member, resolved.page, resolved.issuedAt))
+      ctx, interaction.guild, interaction.member, resolved.page, resolved.issuedAt, true))
       .catch(() => {});
     return true;
   },
@@ -329,8 +349,9 @@ export default {
     const cmd = (parts.shift() || '').toLowerCase();
     if (cmd === 'ping') {
       const wait = ctx.checkCooldown?.('ping', { userId: msg.author.id }) || 0;
-      if (!wait) await msg.reply({ embeds: [ctx.embed('pong', `» Latency: **${Math.max(0, ctx.client.ws.ping)}ms**`)],
-        allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
+      if (!wait) await msg.reply(cardPayload(ctx, { title: 'pong',
+        desc: `» Latency: **${Math.max(0, ctx.client.ws.ping)}ms**`,
+        allowedMentions: { parse: [], repliedUser: false } })).catch(() => {});
       return false;
     }
     if (!this.commands.includes(cmd)) return true; // music/other prefix handlers
@@ -357,13 +378,13 @@ export default {
     // Same permission + cooldown gates as slash. Permission first so a
     // denied member never burns (or probes) the cooldown.
     if (cmd !== 'help' && cmd !== 'stats' && !allowed(ctx, msg.member, cmd)) {
-      await reply({ embeds: [ctx.embed('staff only', denialText(cmd))] }).catch(() => {});
+      await reply(cardPayload(ctx, { title: 'staff only', desc: denialText(cmd) })).catch(() => {});
       return false;
     }
     const wait = ctx.checkCooldown?.(cmd, { userId: msg.author.id,
       targetId: mentioned?.id, channelId: msg.channel.id }) || 0;
     if (wait) {
-      await reply({ embeds: [ctx.embed('slow down', cooldownText(cmd, wait))] }).catch(() => {});
+      await reply(cardPayload(ctx, { title: 'slow down', desc: cooldownText(cmd, wait) })).catch(() => {});
       return false;
     }
     if (cmd === 'purge') await msg.delete().catch(() => {}); // after gates only
@@ -371,7 +392,7 @@ export default {
       await this.run(cmd, a, { guild: msg.guild, member: msg.member, channel: msg.channel, reply }, ctx);
     } catch (e) {
       logger.error('moderation-prefix', 'moderation prefix', e.message);
-      await reply({ embeds: [ctx.embed('error', 'Something went wrong, please check permissions.')] }).catch(() => {});
+      await reply(cardPayload(ctx, { title: 'error', desc: 'Something went wrong, please check permissions.' })).catch(() => {});
     }
     return false;
   },

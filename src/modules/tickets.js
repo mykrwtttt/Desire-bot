@@ -11,6 +11,8 @@ import { styledCategory, normalizeName } from '../lib/structure.js';
 import { transcriptHeader, transcriptPlan, transcriptFileName } from '../lib/logs.js';
 import { linkButton } from '../lib/ui.js';
 import { logger } from '../lib/logger.js';
+import { cardPayload } from '../lib/cardReply.js';
+import { infoCardPng } from '../lib/playerCard.js';
 
 // Tickets: /report [reason] -> private channel under the last category
 // 《 tickets 》 (owner + staff + bot only), polished embed with rules,
@@ -62,8 +64,12 @@ async function saveTranscript(interaction, ctx, t) {
   const plan = transcriptPlan(messages);
   if (plan.mode === 'file') {
     return ch.send({ allowedMentions: { parse: [] },
-      embeds: [ctx.embed('ticket transcript', header)],
-      files: [{ attachment: Buffer.from(plan.text, 'utf8'),
+      embeds: [ctx.embed('ticket transcript', header,
+        { image: 'attachment://ticket.png' })],
+      files: [{ attachment: infoCardPng({ title: 'ticket transcript',
+          lines: [interaction.channel.name, 'Transcript saved for staff.'] }),
+          name: 'ticket.png' },
+        { attachment: Buffer.from(plan.text, 'utf8'),
         name: transcriptFileName(interaction.channel.name) }],
     }).catch(() => null);
   }
@@ -71,8 +77,13 @@ async function saveTranscript(interaction, ctx, t) {
   const chunks = plan.chunks.length ? plan.chunks : ['(no messages in this ticket)'];
   for (let i = 0; i < chunks.length; i++) {
     const sent = await ch.send({ allowedMentions: { parse: [] },
+      ...(i === 0 ? { files: [{ attachment: infoCardPng(
+        { title: 'ticket transcript',
+          lines: [interaction.channel.name, 'Transcript saved for staff.'] }),
+        name: 'ticket.png' }] } : {}),
       embeds: [ctx.embed(i === 0 ? 'ticket transcript' : 'ticket transcript (continued)',
-        i === 0 ? `${header}\n\n\`\`\`\n${chunks[i]}\n\`\`\`` : `\`\`\`\n${chunks[i]}\n\`\`\``)],
+        i === 0 ? `${header}\n\n\`\`\`\n${chunks[i]}\n\`\`\`` : `\`\`\`\n${chunks[i]}\n\`\`\``,
+        i === 0 ? { image: 'attachment://ticket.png' } : {})],
     }).catch(() => null);
     if (!sent) return null;
     first ??= sent;
@@ -105,7 +116,7 @@ export default {
     const { client, config, getDb, save, embed, SEP, roleOf, log } = ctx;
     const guild = interaction.guild, db = getDb();
     this.creating ??= new Set();
-    if (this.creating.has(interaction.user.id)) return interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [embed('ticket', 'One second, your ticket is being created…')] });
+    if (this.creating.has(interaction.user.id)) return interaction.reply(cardPayload(ctx, { flags: 64, title: 'ticket', desc: 'One second, your ticket is being created…' }));
     this.creating.add(interaction.user.id);
     try { return await this.createTicket(interaction, ctx); } finally { this.creating.delete(interaction.user.id); }
   },
@@ -117,18 +128,18 @@ export default {
     const existing = Object.entries(db.tickets).find(([, t]) => t.userId === interaction.user.id && t.open);
     if (existing) {
       const alive = await guild.channels.fetch(existing[0]).catch(() => null);
-      if (alive) return interaction.editReply({ allowedMentions: { parse: [] },
-        embeds: [embed('ticket already open',
-          `${SEP}\n\n» You already have an open ticket: <#${existing[0]}>\n\n${SEP}`)],
+      if (alive) return interaction.editReply(cardPayload(ctx, { edit: true,
+        title: 'ticket already open',
+        desc: `${SEP}\n\n» You already have an open ticket: <#${existing[0]}>\n\n${SEP}`, 
         components: ctx.buttons ? ctx.buttons([linkButton('Open ticket',
-          `https://discord.com/channels/${guild.id}/${existing[0]}`)]) : [] });
+          `https://discord.com/channels/${guild.id}/${existing[0]}`)]) : [] }));
       existing[1].open = false; save();
     }
     // Cooldown/cap are consumed only once a ticket actually gets created.
     if (trec.lastTicketAt && Date.now()-trec.lastTicketAt < 600_000)
-      return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [embed('ticket', 'Please wait a few minutes before opening another ticket.')] });
+      return interaction.editReply(cardPayload(ctx, { edit: true, title: 'ticket', desc: 'Please wait a few minutes before opening another ticket.' }));
     if ((trec.ticketDay?.date === istDateString() ? trec.ticketDay.count : 0) >= 3)
-      return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [embed('ticket', 'Ticket limit reached for today. Staff will help with your existing tickets.')] });
+      return interaction.editReply(cardPayload(ctx, { edit: true, title: 'ticket', desc: 'Ticket limit reached for today. Staff will help with your existing tickets.' }));
     const overwrites = [
       { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
       { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
@@ -167,32 +178,34 @@ export default {
     // Single outside mention for the owner ping; none inside the embed.
     const first = await ch.send({ allowedMentions: { parse: [], users: [interaction.user.id] },
       content: `${interaction.user}`,
+      files: [{ attachment: infoCardPng({ title: 'support ticket',
+        lines: [interaction.user.username, reason || 'Support ticket',
+          'Staff will reply here soon.'] }), name: 'ticket.png' }],
       embeds: [embed('Support ticket', ticketEmbedText({
-        SEP, reason, ownerName: interaction.user.username, status: 'Open' }))],
+        SEP, reason, ownerName: interaction.user.username, status: 'Open' }),
+        { image: 'attachment://ticket.png' })],
       components: ticketButtons(false),
     }).catch(() => null);
     if (first) { db.tickets[ch.id].messageId = first.id; save(); }
     await log(guild, 'ticket opened',
       `» **Member:** ${interaction.user.tag}\n\n» **Ticket:** <#${ch.id}>\n\n» **Reason:** ${reason}`, 'mod');
-    return interaction.editReply({ allowedMentions: { parse: [] },
-      embeds: [embed('ticket opened',
-        `${SEP}\n\n» Staff will reply soon in <#${ch.id}>.\n\n» Please do not ping staff inside the ticket.\n\n${SEP}`)],
+    return interaction.editReply(cardPayload(ctx, { edit: true,
+      title: 'ticket opened',
+      desc: `${SEP}\n\n» Staff will reply soon in <#${ch.id}>.\n\n» Please do not ping staff inside the ticket.\n\n${SEP}`, 
       components: ctx.buttons ? ctx.buttons([linkButton('Open ticket',
-        `https://discord.com/channels/${guild.id}/${ch.id}`)]) : [] });
+        `https://discord.com/channels/${guild.id}/${ch.id}`)]) : [] }));
   },
   async onModal(interaction, ctx) {
     if (interaction.customId !== 'ticket:create') return false;
     const wait = ctx.checkCooldown?.('report', { userId: interaction.user.id });
     if (wait) {
-      await interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
-        embeds: [ctx.embed('ticket', 'Please wait a little before opening another ticket.')] });
+      await interaction.reply(cardPayload(ctx, { flags: 64, title: 'ticket', desc: 'Please wait a little before opening another ticket.' }));
       return true;
     }
     interaction._ticketReason = interaction.fields.getTextInputValue('reason');
     this.creating ??= new Set();
     if (this.creating.has(interaction.user.id)) {
-      await interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
-        embeds: [ctx.embed('ticket', 'One second, your ticket is being created…')] });
+      await interaction.reply(cardPayload(ctx, { flags: 64, title: 'ticket', desc: 'One second, your ticket is being created…' }));
       return true;
     }
     this.creating.add(interaction.user.id);
@@ -209,18 +222,18 @@ export default {
         [interaction.guild.ownerId, ctx.config.ownerId].filter(Boolean));
       if (owner) t = db.tickets[interaction.channel.id] = { userId: owner, open: true };
     }
-    if (!t) { await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('ticket', 'This is not a ticket channel.')] }); return true; }
+    if (!t) { await interaction.reply(cardPayload(ctx, { flags: 64, title: 'ticket', desc: 'This is not a ticket channel.' })); return true; }
     if (interaction.customId === 'ticket_claim') {
       if (!ctx.isStaff(interaction.member)) {
-        await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('ticket', 'Only staff can claim a ticket.')] });
+        await interaction.reply(cardPayload(ctx, { flags: 64, title: 'ticket', desc: 'Only staff can claim a ticket.' }));
         return true;
       }
       if (t.claimedBy === interaction.user.id) {
-        await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('ticket', 'You have already claimed this ticket.')] });
+        await interaction.reply(cardPayload(ctx, { flags: 64, title: 'ticket', desc: 'You have already claimed this ticket.' }));
         return true;
       }
       if (t.claimedBy && t.claimedBy !== interaction.user.id) {
-        await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('ticket', 'This ticket is already claimed by another staff member.')] });
+        await interaction.reply(cardPayload(ctx, { flags: 64, title: 'ticket', desc: 'This ticket is already claimed by another staff member.' }));
         return true;
       }
       t.claimedBy = interaction.user.id; ctx.save();
@@ -229,22 +242,27 @@ export default {
         `» **Ticket:** <#${interaction.channel.id}>\n\n» **Claimed by:** ${interaction.user.tag}`, 'mod');
       // Update the first embed in place: status Claimed, no duplicate mention.
       await interaction.update({ allowedMentions: { parse: [] },
+        attachments: [],
+        files: [{ attachment: infoCardPng({ title: 'support ticket',
+          lines: [owner?.user.username || 'member',
+            `Claimed by ${interaction.user.username}`,
+            'Support will reach out here.'] }), name: 'ticket.png' }],
         embeds: [ctx.embed('Support ticket', ticketEmbedText({
           SEP: ctx.SEP, reason: t.reason, status: 'Claimed',
           ownerName: owner?.user.username || 'member',
-          claimedByName: interaction.user.username }))],
+          claimedByName: interaction.user.username }),
+          { image: 'attachment://ticket.png' })],
         components: ticketButtons(true) }).catch(async () => {
-        await interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
-          embeds: [ctx.embed('ticket', 'Ticket claimed. Support will reach out here.')] }).catch(() => {});
+        await interaction.reply(cardPayload(ctx, { flags: 64, title: 'ticket', desc: 'Ticket claimed. Support will reach out here.' })).catch(() => {});
       });
       return true;
     }
     if (t.open === false) {
-      await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('ticket', 'This ticket is already closing.')] });
+      await interaction.reply(cardPayload(ctx, { flags: 64, title: 'ticket', desc: 'This ticket is already closing.' }));
       return true;
     }
     if (interaction.user.id !== t.userId && !ctx.isStaff(interaction.member)) {
-      await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('ticket', 'Only the ticket owner or staff can close this.')] });
+      await interaction.reply(cardPayload(ctx, { flags: 64, title: 'ticket', desc: 'Only the ticket owner or staff can close this.' }));
       return true;
     }
     await interaction.deferReply({ flags: 64 }).catch(() => {});
@@ -254,19 +272,19 @@ export default {
     if (!transcript) {
       await ctx.log(interaction.guild, 'transcript failed',
         `» **Ticket:** <#${interaction.channel.id}>\n\n» Transcript could not be saved, so the ticket was kept open.`, 'bot');
-      await interaction.editReply({ allowedMentions: { parse: [] },
-        embeds: [ctx.embed('ticket', 'I could not save the transcript, so this ticket stays open. Please try closing again in a moment.')] }).catch(() => {});
+      await interaction.editReply(cardPayload(ctx, { edit: true, title: 'ticket',
+        desc: 'I could not save the transcript, so this ticket stays open. Please try closing again in a moment.' })).catch(() => {});
       return true;
     }
     t.open = false; ctx.save();
     await ctx.log(interaction.guild, 'ticket closed',
       `» **Ticket:** ${interaction.channel.name}\n\n» **Closed by:** ${interaction.user.tag}\n\n` +
       `» **Transcript:** [jump to transcript](${transcript.url})`, 'mod');
-    await interaction.editReply({ allowedMentions: { parse: [] },
-      embeds: [ctx.embed('ticket closing',
-        `${ctx.SEP}\n\n» Transcript saved for staff.\n\n» This ticket is closing now.\n\n${ctx.SEP}`)],
+    await interaction.editReply(cardPayload(ctx, { edit: true,
+      title: 'ticket closing',
+      desc: `${ctx.SEP}\n\n» Transcript saved for staff.\n\n» This ticket is closing now.\n\n${ctx.SEP}`,
       components: ctx.buttons ? ctx.buttons([linkButton('View transcript', transcript.url)]) : [],
-    }).catch(() => {});
+    })).catch(() => {});
     setTimeout(() => interaction.channel.delete().catch(() => {}), 2_000);
     return true;
   },

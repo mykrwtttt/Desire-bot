@@ -3,6 +3,7 @@ import { ENTRANCE_BANNER_B64 } from '../lib/rulesBanner.js';
 import { RULES_BUTTONS, serverMapText, guideText, splitEmbedText } from '../lib/rulesGuide.js';
 import { normalizeName } from '../lib/structure.js';
 import { logger } from '../lib/logger.js';
+import { infoCardPng, cardTextLines } from '../lib/playerCard.js';
 
 // Entrance card (da, 2026-12-29): ONE editable message, first in
 // ﹒entrance — one embed starting directly with the welcome text
@@ -179,9 +180,15 @@ export default {
     const chunks = splitEmbedText(text, ctx.SEP);
     await interaction.reply({ allowedMentions: { parse: [] },
       flags: 64,
+      files: [{ attachment: infoCardPng({
+        title: isMap ? 'server map' : 'guide',
+        lines: cardTextLines(text) }),
+        name: isMap ? 'server-map.png' : 'guide.png' }],
       embeds: chunks.map((chunk, i) => ctx.embed(
         i === 0 ? (isMap ? 'Server map' : 'Guide') : '',
-        chunk, i === 0 ? {} : { author: false })),
+        chunk, i === 0
+          ? { image: `attachment://${isMap ? 'server-map' : 'guide'}.png` }
+          : { author: false })),
     });
     return true;
   },

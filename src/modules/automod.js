@@ -3,6 +3,7 @@ import { checkContent, isFlooding, contentKey } from '../lib/automod.js';
 import { DeleteScheduler, AutomodLogBatcher, formatAutomodLogGroup }
   from '../lib/automodQueue.js';
 import { logger } from '../lib/logger.js';
+import { cardPayload } from '../lib/cardReply.js';
 import {
   promotionCheck, recordPromotion, recordPromotionViolation,
   rebuildPromotionFromHistory, formatPromotionWait,
@@ -87,8 +88,8 @@ async function promotionNotice(ctx, member, channel, remainingMs) {
   const text = `One post every 24 hours in #promotion. ` +
     `You can post again in ${formatPromotionWait(remainingMs)}. ` +
     `Editing your first post is fine.`;
-  const payload = { allowedMentions: { parse: [] },
-    embeds: [ctx.embed('promotion cooldown', `${ctx.SEP}\n\n» ${text}\n\n${ctx.SEP}`)] };
+  const payload = cardPayload(ctx, { title: 'promotion cooldown',
+    desc: `${ctx.SEP}\n\n» ${text}\n\n${ctx.SEP}` });
   const dm = await member?.send(payload).then(() => true).catch(() => false);
   if (!dm && channel?.isTextBased()) {
     const note = await channel.send(payload).catch(() => null);
@@ -104,8 +105,8 @@ async function linkNotice(ctx, member, channel) {
   linkNoticeAt.set(member.id, now);
   if (linkNoticeAt.size > 500)
     for (const [k, v] of linkNoticeAt) if (now - v > 300_000) linkNoticeAt.delete(k);
-  const payload = { allowedMentions: { parse: [] },
-    embeds: [ctx.embed('links', `${ctx.SEP}\n\n» Links are allowed only in #promotion. Your message was removed.\n\n${ctx.SEP}`)] };
+  const payload = cardPayload(ctx, { title: 'links',
+    desc: `${ctx.SEP}\n\n» Links are allowed only in #promotion. Your message was removed.\n\n${ctx.SEP}` });
   const dm = await member.send(payload).then(() => true).catch(() => false);
   if (!dm && channel?.isTextBased()) {
     const note = await channel.send(payload).catch(() => null);

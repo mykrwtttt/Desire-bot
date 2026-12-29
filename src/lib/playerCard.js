@@ -24,6 +24,14 @@ function setup() {
   questFrame.src = Buffer.from(QUEST_FRAME_B64, 'base64');
   ready = true;
 }
+// Encode then release the native canvas surface: without this
+// each render retains ~6 MB until GC, which OOMs the 512 MB host
+// once every command renders a card.
+const png = (cv) => {
+  const buf = cv.toBuffer('image/png');
+  cv.width = 0; cv.height = 0;
+  return buf;
+};
 const clean = (v, max = 24) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max) || 'member';
 function text(ctx, str, x, y, size, { bold = true, color = '#f5faff', glow = true,
   glowColor = 'rgba(60,160,255,0.9)' } = {}) {
@@ -127,7 +135,7 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
   text(ctx, `🪙 ${coins} coins`, 400 * S, 972 * S, 44 * S,
     { color: '#f5d0fe', glowColor: 'rgba(168,85,247,0.9)' });
   ctx.textAlign = 'left';
-  return cv.toBuffer('image/png');
+  return png(cv);
 }
 
 // Rank-up card (da template, 2026-12-30): LEVEL UP template with the
@@ -180,7 +188,7 @@ export function rankUpCardPng({ username, level = 0, oldRank = '', rank = 'E',
   text(ctx, nums, 2258 * S, 724 * S, fit(ctx, nums, 218 * S, 44 * S),
     { color: '#cfe6ff' });
   ctx.textAlign = 'left';
-  return cv.toBuffer('image/png');
+  return png(cv);
 }
 
 // Quest message card (da design, 2026-12-30): purple neon frame,
@@ -391,7 +399,7 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
   ctx.fill();
   ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
   center(reward, 926, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
-  return cv.toBuffer('image/png');
+  return png(cv);
 }
 
 // Shared purple-frame stage for the quest-options and progress
@@ -471,13 +479,14 @@ function frameStage(W, H) {
 }
 
 // Quest options card (da, 2026-12-30): every goal choice in the
-// purple frame — the selected goal lit up with a tick, the rest
-// muted — with the real goal buttons under the embed to change
-// it. No selected-goal or progress text on the card (da feedback:
-// it crowded the border); everything sits inside the panel with
+// purple frame — every selected goal lit up with a tick, the
+// rest muted — with the real goal buttons under the embed to
+// toggle them one by one. Everything sits inside the panel with
 // margin on all sides.
-export function questOptionsCardPng({ username, goal = null, goals = [],
+export function questOptionsCardPng({ username, goal = null,
+  selected = null, firstTime = false, goals = [],
   rank = 'E', avatar = null } = {}) {
+  const picked = new Set(selected || (goal ? [goal] : []));
   const W = 1600, H = 1040;
   const { cv, ctx, cx, purple, DISPLAY, BODY, center, divider, pfp } =
     frameStage(W, H);
@@ -500,7 +509,7 @@ export function questOptionsCardPng({ username, goal = null, goals = [],
     const label = typeof b === 'string' ? labelOf(b) : b.label;
     const x = x0 + (i % cols) * (pillW + gapX);
     const y = y0 + Math.floor(i / cols) * (pillH + gapY);
-    const selected = id === goal;
+    const selected = picked.has(id);
     ctx.beginPath(); ctx.roundRect(x, y, pillW, pillH, pillH / 2);
     if (selected) {
       ctx.fillStyle = 'rgba(124,58,237,0.80)';
@@ -519,17 +528,21 @@ export function questOptionsCardPng({ username, goal = null, goals = [],
       (i % cols) * (pillW + gapX) + pillW / 2, y + pillH / 2 + 1);
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   });
-  center(goal ? 'Tap a goal button below to change your goal.'
-      : 'Tap one goal button below to start.', 852, 28,
-    { color: '#e9d5ff' });
-  center("Changing your goal rebuilds today's list only before any task is done.",
+  center(firstTime
+      ? 'Tap goals to pick as many as you like, then Start quest.'
+      : 'Tap goals to add or remove them. This card stays open.',
+    852, 28, { color: '#e9d5ff' });
+  center(firstTime
+      ? 'Your first quest is made from the goals you pick.'
+      : "Changes start from tomorrow's quest. Today's quest stays the same.",
     894, 24, { color: '#a78bfa' });
-  return cv.toBuffer('image/png');
+  return png(cv);
 }
 
 // Progress sticky banner (da, 2026-12-30): same purple frame,
-// real-proof rule on the banner itself; the sticky embed text
-// under it carries the full explanation.
+// and it is the WHOLE sticky — one photo embed, no text embed
+// under it, so the real-proof rule, the fake-proof punishment
+// and the streak line all live on the card itself.
 export function progressStickyCardPng() {
   const W = 1600, H = 900;
   const { cv, ctx, cx, DISPLAY, center, divider } = frameStage(W, H);
@@ -555,7 +568,100 @@ export function progressStickyCardPng() {
   ctx.fill();
   ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
   center(pill, 743, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
-  return cv.toBuffer('image/png');
+  center('One photo for each quest task  ·  /streak  ·  /leaderboard',
+    806, 23, { color: '#a78bfa' });
+  return png(cv);
+}
+
+// Generic purple-frame info card (da, 2026-12-30): every old
+// text-only command output gets this card in its embed — title,
+// divider, clean lines inside the panel. Markdown/emoji from the
+// embed text is stripped for the image; the embed keeps the full
+// text so links stay clickable and text stays copyable.
+export const cardTextLines = (desc, max = 6) => String(desc || '')
+  .split('\n')
+  .map(l => l.replace(/━+/g, '').replace(/\*\*/g, '').replace(/`/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/<@[!&]?\d+>/g, '@member').replace(/<#\d+>/g, '#channel')
+    .replace(/^[\s»>•·-]+/, '')
+    .replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '')
+    .replace(/\s+/g, ' ').trim())
+  .filter(Boolean).slice(0, max);
+export function infoCardPng({ title = 'Desire', lines = [],
+  footer = '' } = {}) {
+  const W = 1600, H = 900;
+  const { cv, ctx, cx, DISPLAY, BODY, center, divider } = frameStage(W, H);
+  center('D E S I R E', 232, 26, { font: DISPLAY, color: '#c4b5fd' });
+  const head = clean(title, 42).toUpperCase();
+  let size = 56;
+  ctx.font = `${size}px ${DISPLAY}`;
+  while (ctx.measureText(head).width > 1080 && size > 30) {
+    size -= 4; ctx.font = `${size}px ${DISPLAY}`;
+  }
+  center(head, 316, size, { font: DISPLAY, color: '#faf5ff', glow: true });
+  divider(368);
+  // Wrap lines to the panel, cap the visual rows so nothing
+  // crowds the frame border.
+  const rows = [];
+  ctx.font = `34px ${BODY}`;
+  for (const line of lines.map(l => cardTextLines(l, 1)[0]).filter(Boolean)) {
+    const words = line.split(' ');
+    let row = '';
+    for (const w of words) {
+      if (row && ctx.measureText(`${row} ${w}`).width > 1040) {
+        rows.push(row); row = w;
+      } else row = row ? `${row} ${w}` : w;
+    }
+    if (row) rows.push(row);
+    if (rows.length >= 7) break;
+  }
+  const shown = rows.slice(0, 7);
+  const y0 = 452 + Math.max(0, (6 - shown.length)) * 26;
+  shown.forEach((row, i) => center(row, y0 + i * 54, 34,
+    { color: i === 0 ? '#ffffff' : '#e9d5ff' }));
+  if (footer) center(clean(footer, 72), 806, 23, { color: '#a78bfa' });
+  return png(cv);
+}
+
+// Streak card in the purple frame (da, 2026-12-30) — replaces
+// the old dark pixel-font streak card.
+export function streakFrameCardPng({ username, count = 0, best = 0,
+  doneToday = false, avatar = null } = {}) {
+  const W = 1600, H = 900;
+  const { cv, ctx, cx, purple, DISPLAY, center, divider, pfp } =
+    frameStage(W, H);
+  pfp(username, avatar);
+  center('PROGRESS STREAK', 336, 50,
+    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 5 });
+  center(clean(username, 20), 384, 30, { color: '#d8b4fe' });
+  divider(416);
+  const day = Math.max(0, Math.floor(Number(count) || 0));
+  center(day ? `DAY ${day}` : 'NOT STARTED', 512, 92,
+    { font: DISPLAY, color: '#ffffff', glow: true });
+  center(day
+      ? (doneToday ? 'Done for today. Keep going.'
+          : 'Post a photo in progress today to keep it alive.')
+      : "Post today's progress photo to make Day 1.",
+    592, 32, { color: '#e9d5ff' });
+  const bestDay = Math.max(day, Math.floor(Number(best) || 0));
+  center(`Best streak: ${bestDay} day${bestDay === 1 ? '' : 's'}`,
+    656, 32, { color: '#c4b5fd' });
+  const milestones = [7, 14, 30, 60, 100, 180, 365];
+  const next = milestones.find(m => m > day) || day + 100;
+  const barW = 760, barX = cx - barW / 2, barY = 716;
+  ctx.fillStyle = 'rgba(88,28,175,0.45)';
+  ctx.beginPath(); ctx.roundRect(barX, barY, barW, 18, 9); ctx.fill();
+  if (day > 0) {
+    ctx.fillStyle = 'rgba(192,132,252,0.95)';
+    ctx.shadowColor = purple; ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, Math.max(18, barW * Math.min(1, day / next)),
+      18, 9);
+    ctx.fill(); ctx.shadowBlur = 0;
+  }
+  center(`${day} / ${next} days to the next milestone`, 778, 26,
+    { color: '#a78bfa' });
+  return png(cv);
 }
 
 // Welcome join card (da flow, 2026-12-30): purple frame like the
@@ -608,7 +714,7 @@ export function profileEditCardPng({ username, avatar = null,
     center(`Your coins: ${coins}`, 716, 30,
       { font: DISPLAY, color: '#f5d0fe', glow: true });
   }
-  return cv.toBuffer('image/png');
+  return png(cv);
 }
 
 // Coins balance card: same purple frame.
@@ -626,7 +732,7 @@ export function coinsCardPng({ username, coins = 0, avatar = null } = {}) {
     { color: '#ffffff' });
   center('Spend in /coins shop on card bio, title, colour, ring and photo.', 646, 30,
     { color: '#c4b5fd' });
-  return cv.toBuffer('image/png');
+  return png(cv);
 }
 
 // Shop card: purple frame, one row per perk on this page, price
@@ -670,7 +776,7 @@ export function shopFrameCardPng({ coins = 0, items = [], owned = [] } = {}) {
   });
   center('Bought once, editing is free in /profile edit.', 920, 27,
     { color: '#a78bfa' });
-  return cv.toBuffer('image/png');
+  return png(cv);
 }
 
 export function welcomeCardPng(input) {
@@ -700,7 +806,7 @@ export function welcomeCardPng(input) {
   ctx.fill();
   ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
   center(pill, 641, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
-  return cv.toBuffer('image/png');
+  return png(cv);
 }
 
 // Shop / guild cards: same high-quality system template as hunter card.
@@ -717,7 +823,7 @@ function systemCard({ kicker, title, lines = [], footer = '' }) {
   lines.slice(0, 6).forEach((l, i) =>
     text(ctx, clean(l, 64), 345, 235 + i * 42, 30, { bold: false, glow: false }));
   if (footer) text(ctx, clean(footer, 64), 345, 478, 28, { color: '#8fd0ff' });
-  return cv.toBuffer('image/png');
+  return png(cv);
 }
 export const shopCardPng = ({ coins = 0, items = [] } = {}) => systemCard({
   kicker: 'NOTIFICATION', title: 'COIN SHOP',
@@ -751,7 +857,7 @@ export function headerCardPng(title, sub = '') {
   const t = clean(title, 30).toUpperCase();
   text(ctx, t, 110, 185, fit(ctx, t, 940, 64));
   if (sub) text(ctx, clean(sub, 70), 110, 232, 28, { bold: false, color: '#cfe6ff', glow: false });
-  return cv.toBuffer('image/png');
+  return png(cv);
 }
 export function pageCardPng({ rows = [], footer = '' } = {}) {
   setup();
@@ -797,5 +903,5 @@ export function pageCardPng({ rows = [], footer = '' } = {}) {
     ctx.beginPath(); ctx.moveTo(92, 462); ctx.lineTo(1068, 462); ctx.stroke();
     text(ctx, clean(footer, 72), 110, 494, 27, { color: '#8fd0ff' });
   }
-  return cv.toBuffer('image/png');
+  return png(cv);
 }

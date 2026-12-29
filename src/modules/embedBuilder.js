@@ -13,6 +13,8 @@ import {
   parseColour, cleanImage, cleanButtons, isImageUpload,
 } from '../lib/embedBuilder.js';
 import { welcomeBannerFile, WELCOME_BANNER_URL } from '../lib/welcomeBanner.js';
+import { cardPayload } from '../lib/cardReply.js';
+import { infoCardPng } from '../lib/playerCard.js';
 
 const NO_PING = { parse: [] };
 const sessions = new Map(); // userId -> { type, draft, channelId, interaction, awaitingUploadUntil }
@@ -62,11 +64,20 @@ function controlRows() {
 
 function previewPayload(ctx, session, member, note) {
   const payload = templatePayload(ctx, session.type, session.draft, varsFor(ctx, member), member);
+  // Purple builder card on top; the template preview below it is
+  // exactly what members will see, untouched.
   return {
     content: `Embed builder — **${session.type}** (only you see this). ` +
       'Placeholders: {user} {username} {server} {count} {streak}.' +
       (note ? `\n${note}` : ''),
-    ...payload, components: [...payload.components, ...controlRows()],
+    ...payload,
+    attachments: [],
+    files: [{ attachment: infoCardPng({ title: 'embed builder',
+      lines: [session.type, note || 'Edit, preview, then save.'] }),
+      name: 'embed-builder.png' }, ...payload.files],
+    embeds: [ctx.embed('', '', { author: false,
+      image: 'attachment://embed-builder.png' }), ...payload.embeds],
+    components: [...payload.components, ...controlRows()],
   };
 }
 
@@ -103,8 +114,8 @@ export default {
   async onCommand(interaction, ctx) {
     const type = interaction.options.getString('type', true);
     if (!EMBED_TYPES.includes(type))
-      return interaction.reply({ flags: 64, allowedMentions: NO_PING,
-        embeds: [ctx.embed('embed', 'Pick welcome, leave or greet.')] });
+      return interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'embed', desc: 'Pick welcome, leave or greet.' }));
     const session = {
       type, channelId: interaction.channel.id, interaction,
       draft: savedTemplate(ctx.getDb(), type) || defaultTemplate(type),
@@ -117,14 +128,15 @@ export default {
   async onButton(interaction, ctx) {
     if (!interaction.customId.startsWith('embed:')) return false;
     if (!ctx.canUse('embed', interaction.member)) {
-      await interaction.reply({ flags: 64, allowedMentions: NO_PING,
-        embeds: [ctx.embed('staff only', 'Staff only.')] }).catch(() => {});
+      await interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'staff only', desc: 'Staff only.' })).catch(() => {});
       return true;
     }
     const session = sessions.get(interaction.user.id);
     if (!session) {
-      await interaction.reply({ flags: 64, allowedMentions: NO_PING,
-        embeds: [ctx.embed('embed builder', 'This builder session ended. Run /embed again.')] })
+      await interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'embed builder',
+        desc: 'This builder session ended. Run /embed again.' }))
         .catch(() => {});
       return true;
     }
@@ -175,14 +187,15 @@ export default {
   async onModal(interaction, ctx) {
     if (!interaction.customId.startsWith('embed:modal:')) return false;
     if (!ctx.canUse('embed', interaction.member)) {
-      await interaction.reply({ flags: 64, allowedMentions: NO_PING,
-        embeds: [ctx.embed('staff only', 'Staff only.')] }).catch(() => {});
+      await interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'staff only', desc: 'Staff only.' })).catch(() => {});
       return true;
     }
     const session = sessions.get(interaction.user.id);
     if (!session) {
-      await interaction.reply({ flags: 64, allowedMentions: NO_PING,
-        embeds: [ctx.embed('embed builder', 'This builder session ended. Run /embed again.')] })
+      await interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'embed builder',
+        desc: 'This builder session ended. Run /embed again.' }))
         .catch(() => {});
       return true;
     }

@@ -10,6 +10,7 @@ import { istDateString } from '../lib/social.js';
 import { DISBOARD_BOT_ID } from '../lib/moderation.js';
 import { welcomeApi } from './welcome.js';
 import { logger } from '../lib/logger.js';
+import { cardPayload } from '../lib/cardReply.js';
 
 // Offline catch-up: bot offline gaya, phir online aaya -> jo kaam miss
 // hua woh khud kar le. Runs once on boot (after bootsetup/levels/
@@ -28,10 +29,10 @@ async function grantAnnounced(member, key, ctx, why) {
   if (!r || member.roles.cache.has(r.id)) return false;
   if (!await member.roles.add(r, why).then(() => true).catch(() => false)) return false;
   const lvl = ctx.channelOf(member.guild, 'lvl');
-  if (lvl?.isTextBased()) await lvl.send({ allowedMentions: { parse: [], users: [member.id] }, content: `${member}`,
-    embeds: [ctx.embed('role earned',
-      `${ctx.SEP}\n\n**${member.user.username}** earned the **${r.name}** role\n\n${ctx.SEP}\n\n» ${why}\n\nThank you for helping Desire grow.\n\n${ctx.SEP}`,
-      { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {});
+  if (lvl?.isTextBased()) await lvl.send(cardPayload(ctx, {
+    allowedMentions: { parse: [], users: [member.id] }, content: `${member}`,
+    title: 'role earned',
+    desc: `${ctx.SEP}\n\n**${member.user.username}** earned the **${r.name}** role\n\n${ctx.SEP}\n\n» ${why}\n\nThank you for helping Desire grow.\n\n${ctx.SEP}` })).catch(() => {});
   await ctx.log(member.guild, 'role earned', `» **Member:** ${member.user.tag}\n\n» **Role:** ${r.name}\n\n» ${why}`, 'mod');
   return true;
 }

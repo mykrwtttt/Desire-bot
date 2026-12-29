@@ -4,6 +4,8 @@ import { GuildQueue, formatDuration } from '../lib/queue.js';
 import { parseQuery, autocompleteChoices, MUSIC_PAUSED, MUSIC_PAUSED_TEXT } from '../lib/musicQuery.js';
 import { progressBar } from '../lib/ui.js';
 import { logger } from '../lib/logger.js';
+import { cardPayload } from '../lib/cardReply.js';
+import { infoCardPng } from '../lib/playerCard.js';
 
 // Heavy music stack (@discordjs/voice + youtubei.js) is lazy-loaded only
 // when music is unpaused — while paused it costs zero boot time/RSS on
@@ -48,7 +50,8 @@ function trackEmbed(ctx, s, title = 'Now playing') {
   const bar = t.duration ? `${progressBar(Math.min(elapsed, t.duration), t.duration, 14)}` : '';
   return ctx.embed(title,
     `**[${t.title}](${t.url})**\n\n${bar ? `${bar}\n\n` : ''}${ctx.SEP}`,
-    { thumbnail: t.thumbnail || undefined, fields: [
+    { thumbnail: t.thumbnail || undefined,
+      image: 'attachment://now-playing.png', fields: [
       { name: 'Duration', value: formatDuration(t.duration), inline: true },
       { name: 'Volume', value: `${Math.round(s.volume * 100)}%`, inline: true },
       { name: 'Queue', value: s.queue.tracks.length ? `${s.queue.tracks.length} song(s) next` : 'empty', inline: true },
@@ -56,6 +59,17 @@ function trackEmbed(ctx, s, title = 'Now playing') {
       { name: 'Loop', value: s.queue.loop, inline: true },
       { name: 'Source', value: 'YouTube', inline: true },
     ] });
+}
+function trackPayload(ctx, s, title = 'Now playing') {
+  const t = s.queue.current;
+  return { allowedMentions: { parse: [] },
+    files: [{ attachment: infoCardPng({ title,
+      lines: t ? [t.title, `Duration ${formatDuration(t.duration)}`,
+        `Volume ${Math.round(s.volume * 100)}% · Loop ${s.queue.loop}`,
+        s.queue.tracks.length ? `${s.queue.tracks.length} song(s) next`
+          : 'Queue empty after this'] : ['The queue is empty.'] }),
+      name: 'now-playing.png' }],
+    embeds: [trackEmbed(ctx, s, title)] };
 }
 const sessions = new Map(); // guildId -> session
 function getSession(guildId, ctx) {
@@ -113,15 +127,15 @@ function playCurrent(guildId, ctx) {
   entersState(s.player, AudioPlayerStatus.Playing, 60_000).then(() => {
     if (track.announced || s.queue.current !== track) return;
     track.announced = true;
-    s.textChannel?.send({ allowedMentions: { parse: [] }, embeds: [trackEmbed(ctx, s)] }).catch(() => {});
+    s.textChannel?.send(trackPayload(ctx, s)).catch(() => {});
   }).catch(() => {});
   }).catch(e => {
     if (s.queue.current !== track) return;
     s.streamError = e.message;
     logger.error('music-stream-failed', 'music stream failed', e.message);
     ctx.log?.(s.guild, 'music stream failed', `» **Track:** ${track.title}\n\n» **Error:** ${e.message}`, 'bot').catch?.(() => {});
-    s.textChannel?.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('could not play',
-      `**${track.title}**\n\n${musicFailText()}`)] }).catch(() => {});
+    s.textChannel?.send(cardPayload(ctx, { title: 'could not play',
+      desc: `**${track.title}**\n\n${musicFailText()}` })).catch(() => {});
     advance(guildId, ctx);
   });
 }
@@ -259,8 +273,8 @@ export default {
     if (MUSIC_PAUSED && ctx.channelId && msg.channel.id !== ctx.channelId(msg.guild, 'cmds')) return true;
     const wait = ctx.checkCooldown?.(cmd, { userId: msg.author.id }) || 0;
     if (wait) {
-      await msg.channel.send({ allowedMentions: NO_MENTIONS,
-        embeds: [ctx.embed('slow down', cooldownText(cmd, wait))] }).catch(() => {});
+      await msg.channel.send(cardPayload(ctx, { title: 'slow down',
+        desc: cooldownText(cmd, wait) })).catch(() => {});
       return false;
     }
     const query = rest.join(' ');
@@ -274,7 +288,7 @@ export default {
         getInteger: (n) => n === 'percent' ? Math.max(0, Math.min(150, parseInt(rest[0]) || 100)) : null,
       },
       reply: (p) => msg.channel.send(withNoMentions(typeof p === 'string' ? { content: p } : p)),
-      deferReply: async () => { deferred = await msg.channel.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('music', 'Searching…')] }).catch(() => null); },
+      deferReply: async () => { deferred = await msg.channel.send(cardPayload(ctx, { title: 'music', desc: 'Searching…' })).catch(() => null); },
       editReply: async (p) => {
         const payload = withNoMentions(typeof p === 'string' ? { content: p } : p);
         if (deferred) return deferred.edit(payload).catch(() => msg.channel.send(payload));
@@ -290,14 +304,14 @@ export default {
     // shim routes through here) gets the same reply. No search, no
     // voice join, no play attempt.
     if (MUSIC_PAUSED)
-      return interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
-        embeds: [ctx.embed('music', MUSIC_PAUSED_TEXT)] });
+      return interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'music', desc: MUSIC_PAUSED_TEXT }));
     await loadMusicStack();
     const sub = interaction.commandName;
     const guildId = interaction.guild.id;
     const s = getSession(guildId, ctx);
-    const reply = (content) => interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
-      embeds: [ctx.embed('music', content)] });
+    const reply = (content) => interaction.reply(cardPayload(ctx,
+      { flags: 64, title: 'music', desc: content }));
 
     if (sub === '247') {
       if (!(ctx.canUse ? ctx.canUse('247', interaction.member) : ctx.isStaff(interaction.member))) return reply(denialText('247'));
@@ -306,13 +320,13 @@ export default {
       clearTimeout(s.idleTimer); clearTimeout(s.emptyTimer);
       if (ctx.config.music247) {
         const ok = s.connection ? true : await joinLounge247(ctx, null);
-        return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('24/7 mode on',
-          ok ? 'I will stay in the lounge voice channel, even when it is empty.\n\nUse `/247` again to turn it off.'
-             : '24/7 is on, but I could not join the lounge. Check my Connect permission there.')] });
+        return interaction.reply(cardPayload(ctx, { title: '24/7 mode on',
+          desc: ok ? 'I will stay in the lounge voice channel, even when it is empty.\n\nUse `/247` again to turn it off.'
+             : '24/7 is on, but I could not join the lounge. Check my Connect permission there.' }));
       }
       if (!s.queue.current) destroySession(guildId);
-      return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('24/7 mode off',
-        'I will leave voice when the queue ends or the channel is empty.')] });
+      return interaction.reply(cardPayload(ctx, { title: '24/7 mode off',
+        desc: 'I will leave voice when the queue ends or the channel is empty.' }));
     }
     if (sub === 'play') {
       const parsed = parseQuery(interaction.options.getString('query', true));
@@ -326,22 +340,21 @@ export default {
         logger.error('music-resolve-failed', 'music resolve failed', e.message);
         ctx.log?.(interaction.guild, 'music search failed',
           `» **Search:** ${parsed.target}\n\n» **Error:** ${e.message}`, 'bot').catch?.(() => {});
-        return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('could not play',
-          musicFailText())] });
+        return interaction.editReply(cardPayload(ctx, { edit: true, title: 'could not play', desc: musicFailText() }));
       }
       // Search: play the first hit. URL/playlist: queue everything found.
       if (parsed.kind === 'search') tracks = tracks.slice(0, 1);
-      if (!tracks.length) return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('music', 'Nothing found. Try a different name, or pick from the suggestions while typing.')] });
+      if (!tracks.length) return interaction.editReply(cardPayload(ctx, { edit: true, title: 'music', desc: 'Nothing found. Try a different name, or pick from the suggestions while typing.' }));
       const joined = await ensureConnection(interaction, ctx).catch(e => ({ error: e.message }));
-      if (joined.error) return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('music', joined.error)] });
+      if (joined.error) return interaction.editReply(cardPayload(ctx, { edit: true, title: 'music', desc: joined.error }));
       s.connection = joined.connection; s.textChannel = interaction.channel; s.guild = interaction.guild;
       joined.connection.subscribe(s.player);
       const wasPlaying = !!s.queue.current;
       const mine = s.queue.tracks.filter(t=>t.requestedBy===interaction.user.id).length + (s.queue.current?.requestedBy===interaction.user.id?1:0);
       if (!ctx.isStaff(interaction.member)) tracks = tracks.slice(0, Math.max(0, 5-mine));
-      if (!tracks.length) return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('music', 'You already have 5 songs in the queue. Let some finish first.')] });
+      if (!tracks.length) return interaction.editReply(cardPayload(ctx, { edit: true, title: 'music', desc: 'You already have 5 songs in the queue. Let some finish first.' }));
       const accepted = s.queue.add(tracks);
-      if (!accepted) return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('music', 'The queue is full. Let some songs finish first.')] });
+      if (!accepted) return interaction.editReply(cardPayload(ctx, { edit: true, title: 'music', desc: 'The queue is full. Let some songs finish first.' }));
       if (!wasPlaying) {
         s.queue.next(); playCurrent(guildId, ctx);
         // Only claim 'playing' once audio actually starts / bytes flow.
@@ -352,16 +365,21 @@ export default {
         if (!started || s.streamError) {
           const why = s.streamError || 'audio did not start (stream timeout)';
           ctx.log?.(interaction.guild, 'music failed', `» **Track:** ${tracks[0].title}\n\n» **Error:** ${why}`, 'bot').catch?.(() => {});
-          return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('could not play',
-            musicFailText())] });
+          return interaction.editReply(cardPayload(ctx, { edit: true, title: 'could not play', desc: musicFailText() }));
         }
       }
-      if (!wasPlaying) { if (s.queue.current) s.queue.current.announced = true; return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [trackEmbed(ctx, s)] }); }
+      if (!wasPlaying) { if (s.queue.current) s.queue.current.announced = true; return interaction.editReply({ ...trackPayload(ctx, s), attachments: [] }); }
       const first = tracks[0];
       const pos = s.queue.tracks.length - accepted + 1;
-      return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('queued',
+      return interaction.editReply({ allowedMentions: { parse: [] },
+        attachments: [],
+        files: [{ attachment: infoCardPng({ title: 'queued',
+          lines: [first.title, `Duration ${formatDuration(first.duration)}`,
+            `Position #${pos} in queue`] }), name: 'queued.png' }],
+        embeds: [ctx.embed('queued',
         `**[${first.title}](${first.url})**\n\n${ctx.SEP}`,
-        { thumbnail: first.thumbnail || undefined, fields: [
+        { thumbnail: first.thumbnail || undefined,
+          image: 'attachment://queued.png', fields: [
           { name: 'Duration', value: formatDuration(first.duration), inline: true },
           { name: 'Position', value: `#${pos} in queue`, inline: true },
           { name: 'Voice', value: `${joined.channel}`, inline: true },
@@ -426,12 +444,18 @@ export default {
     const lines = s.queue.tracks.slice(0, 10)
       .map((t, i) => `${i + 1}. ${t.title} · ${formatDuration(t.duration)}`);
     if (sub === 'nowplaying')
-      return interaction.reply({ allowedMentions: { parse: [] }, embeds: [trackEmbed(ctx, s)] });
-    return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('queue',
+      return interaction.reply(trackPayload(ctx, s));
+    return interaction.reply({ allowedMentions: { parse: [] },
+      files: [{ attachment: infoCardPng({ title: 'queue',
+        lines: [`Now: ${cur.title}`, ...lines.slice(0, 5)],
+        footer: `Loop ${s.queue.loop} · Volume ${Math.round(s.volume * 100)}%` }),
+        name: 'queue.png' }],
+      embeds: [ctx.embed('queue',
       `**Now:** [${cur.title}](${cur.url}) · ${formatDuration(cur.duration)}\n\n${ctx.SEP}\n\n` +
       (lines.length ? lines.join('\n\n') : 'Nothing else in the queue.') +
       (s.queue.tracks.length > 10 ? `\n\n» +${s.queue.tracks.length - 10} more` : '') +
       `\n\n${ctx.SEP}\n\n» Loop: ${s.queue.loop} · Volume: ${Math.round(s.volume * 100)}%\n\n${ctx.SEP}`,
-      { thumbnail: cur.thumbnail || undefined })] });
+      { thumbnail: cur.thumbnail || undefined,
+        image: 'attachment://queue.png' })] });
   },
 };

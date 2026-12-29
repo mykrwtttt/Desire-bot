@@ -5,6 +5,8 @@ import { mergeSupporterCounts } from '../lib/stateless.js';
 import { isMeaningful, contentHash, dailyCap, threadCap } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
+import { cardPayload } from '../lib/cardReply.js';
+import { infoCardPng } from '../lib/playerCard.js';
 const threadCounts = new Map();
 
 // Supporter auto-role: 50 help contributions + 3 resources posts (targets
@@ -26,11 +28,18 @@ async function maybeGrant(member, rec, result, ctx, announce = true) {
   const lvl = ctx.channelOf(member.guild, 'lvl');
   if (announce && lvl?.isTextBased()) await lvl.send({ allowedMentions: { parse: [], users: [member.id] },
     content: `${member}`,
+    files: [{ attachment: infoCardPng({ title: 'supporter earned',
+      lines: [`${member.user.username} is now a supporter`,
+        `Help contributions: ${result.help}`,
+        `Resources shared: ${result.learn}`,
+        'Thank you for helping Desire grow.'] }),
+      name: 'supporter.png' }],
     embeds: [ctx.embed('supporter earned',
       `${ctx.SEP}\n\n**${member.user.username}** is now a **supporter**\n\n${ctx.SEP}\n\n` +
       `» Help contributions: ${result.help}\n\n» Resources shared: ${result.learn}\n\n` +
       `Thank you for helping Desire grow.\n\n${ctx.SEP}`,
-      { thumbnail: member.user.displayAvatarURL() })],
+      { thumbnail: member.user.displayAvatarURL(),
+        image: 'attachment://supporter.png' })],
   }).catch(() => {});
   await ctx.log(member.guild, 'supporter earned',
     `» **Member:** ${member.user.tag}\n\n» **Help:** ${result.help} · **Resources:** ${result.learn}`, 'mod');
@@ -114,15 +123,19 @@ export default {
   },
   async onCommand(interaction, ctx) {
     const p = supporterProgress(ctx.user(interaction.user.id), targetOf(ctx));
-    return interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
-      embeds: [ctx.embed('supporter progress',
-        `${ctx.SEP}\n\n**Help** ${progressBar(p.help, p.helpTarget)} ${p.help}/${p.helpTarget}\n\n` +
+    return interaction.reply(cardPayload(ctx, { flags: 64,
+      title: 'supporter progress',
+      lines: [`Help ${p.help} / ${p.helpTarget}`,
+        `Resources ${p.learn} / ${p.learnTarget}`,
+        p.done ? 'Target complete — the supporter role is yours'
+               : 'Complete both targets = supporter role, automatic'],
+      desc: `${ctx.SEP}\n\n**Help** ${progressBar(p.help, p.helpTarget)} ${p.help}/${p.helpTarget}\n\n` +
         `**Resources** ${progressBar(p.learn, p.learnTarget)} ${p.learn}/${p.learnTarget}\n\n${ctx.SEP}\n\n` +
         (p.done ? '» target complete — the supporter role is yours'
                 : '» complete both targets = supporter role, automatic') +
-        `\n\n${ctx.SEP}`)],
+        `\n\n${ctx.SEP}`, 
       components: ctx.buttons && ctx.channelButtons
         ? ctx.buttons(ctx.channelButtons(interaction.guild,
-            [['Help others', 'help'], ['Share resources', 'resources'], ['Bump server', 'bump']])) : [] });
+            [['Help others', 'help'], ['Share resources', 'resources'], ['Bump server', 'bump']])) : [] }));
   },
 };

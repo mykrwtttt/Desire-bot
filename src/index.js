@@ -17,6 +17,7 @@ import { NO_MENTIONS, accessFor, denialText, cooldownText } from './lib/access.j
 import { ButtonGuard } from './lib/buttonGuard.js';
 import { logger } from './lib/logger.js';
 import { startOwnerApi } from './lib/ownerApi.js';
+import { cardPayload } from './lib/cardReply.js';
 const buttonGuard = new ButtonGuard();
 
 const client = new Client({ intents: [
@@ -78,8 +79,8 @@ client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
-  const deny = (title, desc) => interaction.reply({
-    flags: 64, embeds: [ctx.embed(title, desc)], allowedMentions: NO_MENTIONS });
+  const deny = (title, desc) => interaction.reply(
+    cardPayload(ctx, { flags: 64, title, desc }));
   try {
     // Desire guild only: no DM commands, no other-server commands/buttons.
     if (!interaction.guild || interaction.guild.id !== config.guildId) {
@@ -173,9 +174,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (interaction.guild) ctx.log(interaction.guild, 'command error',
       `» **Command:** /${interaction.commandName || 'button'}\n\n» **By:** ${interaction.user?.tag}\n\n» **Error:** ${e.message}`, 'bot').catch(() => {});
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred)
-      await interaction.reply({ flags: 64, embeds: [ctx.embed('error', 'Something went wrong, please try again.')], allowedMentions: NO_MENTIONS }).catch(() => {});
+      await interaction.reply(cardPayload(ctx, { flags: 64, title: 'error',
+        desc: 'Something went wrong, please try again.' })).catch(() => {});
     else if (interaction.deferred)
-      await interaction.editReply({ embeds: [ctx.embed('error', 'Something went wrong, please try again.')], allowedMentions: NO_MENTIONS }).catch(() => {});
+      await interaction.editReply(cardPayload(ctx, { edit: true, title: 'error',
+        desc: 'Something went wrong, please try again.' })).catch(() => {});
   }
 });
 

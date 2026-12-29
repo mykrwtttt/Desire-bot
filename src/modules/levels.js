@@ -8,6 +8,8 @@ import { RANKS, rankForLevel } from '../lib/game.js';
 import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
 import { leaderboardPayload, reuseHeader } from '../lib/systemPages.js';
+import { cardPayload } from '../lib/cardReply.js';
+import { infoCardPng } from '../lib/playerCard.js';
 
 // XP levels continuing from Lurkr, NOT scratch: on boot, members holding
 // lvl 5 / lvl 10 / mod(lvl 25) roles are seeded to that level's XP if
@@ -194,6 +196,12 @@ export default {
       const ch = channelOf(msg.guild, 'lvl');
       if (ch?.isTextBased()) await ch.send({ allowedMentions: { parse: [], users: [msg.author.id] },
         content: `${msg.author}`,
+        files: [{ attachment: infoCardPng({ title: 'level up',
+          lines: [`${msg.author.username} reached level ${after}`,
+            `${p.xp} XP total · ${p.neededForNext} XP to level ${after + 1}`,
+            ...(newRank ? [`New hunter rank: Rank ${newRank}`] : []),
+            'Keep going. Get a little better every day.'] }),
+          name: 'level-up.png' }],
         embeds: [embed('level up',
           `${SEP}\n\n**${msg.author.username}** reached **level ${after}**\n\n${SEP}\n\n` +
           `${progressBar(p.intoLevel, p.intoLevel + p.neededForNext)} ${pct(p.intoLevel, p.intoLevel + p.neededForNext)}%\n\n` +
@@ -202,7 +210,8 @@ export default {
           (newRank ? `» New hunter rank: **Rank ${newRank}**\n\n` : '') +
           `» Progress photos give no more XP today — one progress level-up per day. Quests still pay XP, and your streak still counts.\n\n` +
           `» keep going. get a little better every day.\n\n${SEP}`,
-          { thumbnail: msg.author.displayAvatarURL() })],
+          { thumbnail: msg.author.displayAvatarURL(),
+            image: 'attachment://level-up.png' })],
         components: ctx.buttons ? ctx.buttons([
           actionButton(UI_BUTTONS.profile(msg.author.id), 'Profile'),
           actionButton(UI_BUTTONS.leaderboard, 'Leaderboard')]) : [],
@@ -227,22 +236,22 @@ export default {
         : ctx.isOwner(interaction.member) ||
           interaction.member.permissions?.has?.('Administrator');
       if (!isAdmin)
-        return interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('admin only', 'Only admins can change XP or levels.')] });
+        return interaction.reply(cardPayload(ctx, { flags: 64, title: 'admin only', desc: 'Only admins can change XP or levels.' }));
       const sub = interaction.options.getSubcommand?.(false) || null;
       // /level reset-all — everyone to level 0 / Rank E, synced.
       if (interaction.commandName === 'level' && sub === 'reset-all') {
         if (!interaction.options.getBoolean('confirm', true))
-          return interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
-            embeds: [ctx.embed('not reset', 'Nothing was reset. Run `/level reset-all confirm:true` to reset everyone to level 0 / Rank E.')] });
+          return interaction.reply(cardPayload(ctx, { flags: 64, title: 'not reset',
+            desc: 'Nothing was reset. Run `/level reset-all confirm:true` to reset everyone to level 0 / Rank E.' }));
         await interaction.deferReply({ flags: 64 });
         const r = await resetAllLevels(interaction.guild, ctx, interaction.user.tag);
-        return interaction.editReply({ allowedMentions: { parse: [] },
-          embeds: [ctx.embed('all levels reset',
-            `**${r.members} member(s)** are now **level 0 · Rank E**\n\n${ctx.SEP}\n\n` +
+        return interaction.editReply(cardPayload(ctx, { edit: true,
+          title: 'all levels reset',
+          desc: `**${r.members} member(s)** are now **level 0 · Rank E**\n\n${ctx.SEP}\n\n` +
             `» XP reset to 0 for everyone\n\n» Reward roles removed: **${r.rolesRemoved}**\n\n` +
             `» Rank roles + nicknames synced to [E Rank]` +
             (r.failed ? `\n\n» ${r.failed} role change(s) failed — see #bot-logs.` : '') +
-            `\n\n» Streaks, coins, quests and guilds were not touched.`)] });
+            `\n\n» Streaks, coins, quests and guilds were not touched.` }));
       }
       // /level test — sample rank-up card, nothing real changes.
       if (interaction.commandName === 'level' && sub === 'test') {
@@ -251,10 +260,10 @@ export default {
         const data = testRankData(cur, interaction.options.getString('rank'));
         if (interaction.options.getBoolean('post')) {
           const msg = await announceRankUp(interaction.guild, ctx, target, data);
-          return interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
-            embeds: [ctx.embed('rank-up test',
-              msg ? `Test card posted in the ranks channel for **${target.username}** (Rank ${data.oldRank} → ${data.rank}). No XP, role or nickname was changed. Delete the test message when done.`
-                : 'Could not post in the ranks channel. No XP, role or nickname was changed.')] });
+          return interaction.reply(cardPayload(ctx, { flags: 64,
+            title: 'rank-up test',
+            desc: msg ? `Test card posted in the ranks channel for **${target.username}** (Rank ${data.oldRank} → ${data.rank}). No XP, role or nickname was changed. Delete the test message when done.`
+                : 'Could not post in the ranks channel. No XP, role or nickname was changed.' }));
         }
         const card = await rankUpCardFor(target, data);
         return interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
@@ -280,13 +289,19 @@ export default {
         newXp = sub === 'add' ? before + amt : sub === 'remove' ? Math.max(0, before - amt) : amt;
       }
       const r = await applyXpChange(interaction, ctx, target, newXp);
-      return interaction.reply({ allowedMentions: { parse: [] }, embeds: [ctx.embed('level updated',
+      return interaction.reply({ allowedMentions: { parse: [] },
+        files: [{ attachment: infoCardPng({ title: 'level updated',
+          lines: [`${target.username} is now level ${r.level} · Rank ${r.rankAfter}`,
+            `XP: ${r.before} to ${r.xp}`, 'Rank role + nickname synced.'] }),
+          name: 'level-updated.png' }],
+        embeds: [ctx.embed('level updated',
         `**${target.username}** is now **level ${r.level} · Rank ${r.rankAfter}**\n\n${ctx.SEP}\n\n» XP: ${r.before} → **${r.xp}**` +
         (r.sync.added.length ? `\n\n» Role unlocked: **@${r.sync.added.join(', @')}**` : '') +
         (r.sync.removed.length ? `\n\n» Role removed: **@${r.sync.removed.join(', @')}**` : '') +
         `\n\n» Rank role + nickname synced.` +
         (r.sync.failed.length ? `\n\n» Role change failed — see #bot-logs.` : ''),
-        { thumbnail: target.displayAvatarURL() })] });
+        { thumbnail: target.displayAvatarURL(),
+          image: 'attachment://level-updated.png' })] });
     }
     if (interaction.commandName === 'leaderboard') {
       await interaction.deferReply();
@@ -297,12 +312,18 @@ export default {
     const { position, total } = rankOf(db, target.id);
     const span = p.intoLevel + p.neededForNext;
     return interaction.reply({ allowedMentions: { parse: [] },
+      files: [{ attachment: infoCardPng({ title: `level ${p.level}`,
+        lines: [target.username, `Rank #${position} of ${total}`,
+          `${p.xp} XP total`,
+          `${p.neededForNext} XP to level ${p.level + 1}`] }),
+        name: 'level.png' }],
       embeds: [ctx.embed(`${target.username} · level ${p.level}`,
         `${ctx.SEP}\n\n${progressBar(p.intoLevel, span)} ${pct(p.intoLevel, span)}%\n\n${ctx.SEP}\n\n` +
         `» **Rank:** #${position} of ${total}\n\n` +
         `» **XP:** ${p.xp} total\n\n` +
         `» **Next level:** ${p.neededForNext} XP to level ${p.level + 1}\n\n${ctx.SEP}`,
-        { thumbnail: target.displayAvatarURL() })],
+        { thumbnail: target.displayAvatarURL(),
+          image: 'attachment://level.png' })],
       components: ctx.buttons ? ctx.buttons([
         actionButton(UI_BUTTONS.profile(target.id), 'Profile'),
         actionButton(UI_BUTTONS.streak(target.id), 'Streak'),

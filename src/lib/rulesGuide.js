@@ -77,7 +77,7 @@ export function guideText(mention, SEP) {
     `${SEP}\n\n` +
     `**features & commands**\n\n` +
     `Slash commands live in ${mention('cmds')}.\n\n` +
-    `⚔️ \`/quest\` — today's quest list (first time: pick your goal). \`/quest-list\` — pick or change your goal.\n\n` +
+    `⚔️ \`/quest\` — today's quest list (first time: pick as many goals as you like, then Start quest). \`/quest-list\` — change your goals; new picks start from tomorrow's quest.\n\n` +
     `🪪 \`/profile show [user]\` — hunter card: rank, level, streak, coins, guild. \`/profile edit\` — edit the card perks you bought, free.\n\n` +
     `🪙 \`/coins balance\` — your coins. \`/coins shop\` — card perks to buy. \`/coins buy\` — buy a perk.\n\n` +
     `🏰 \`/guild create\` · \`/guild join\` · \`/guild leave\` · \`/guild info\` · \`/guild invite\` — group with friends, level up together.\n\n` +

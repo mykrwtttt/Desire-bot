@@ -21,8 +21,8 @@ export const HELP_PAGES = [
     lines: [
       cmd('/profile show [user]', 'hunter card: rank, level, streak, coins, guild'),
       cmd('/profile edit', 'edit the card perks you bought (free)'),
-      cmd('/quest', 'today\'s quest list (first time: pick your goal)'),
-      cmd('/quest-list', 'quest options: pick or change your goal'),
+      cmd('/quest', 'today\'s quest list (first time: pick your goals)'),
+      cmd('/quest-list', 'quest options: pick your goals for tomorrow'),
       cmd('/coins shop', 'spend coins on card perks'),
       cmd('/guild create', 'make a group with friends'),
       cmd('/leaderboard', 'top members by XP'),
