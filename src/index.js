@@ -15,7 +15,6 @@ import { loadSettings, persistSettings } from './settings.js';
 import { applyPresence, applyAppDescription } from './lib/presence.js';
 import { NO_MENTIONS, accessFor, denialText, cooldownText } from './lib/access.js';
 import { ButtonGuard } from './lib/buttonGuard.js';
-import { startControlApi } from './lib/controlApi.js';
 const buttonGuard = new ButtonGuard();
 
 const client = new Client({ intents: [
@@ -44,7 +43,6 @@ async function registerCommands(guild) {
 }
 client.once(Events.ClientReady, async (c) => {
   console.log(`Desire bot online as ${c.user.tag}`);
-  startControlApi(client, config); // Brew control API (BREW_API_KEY env)
   applyPresence(c); // streaming badge + custom status
   applyAppDescription(c); // bot bio
   const guilds = [c.guilds.cache.get(config.guildId)].filter(Boolean);
