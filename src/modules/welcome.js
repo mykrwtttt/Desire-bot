@@ -1,7 +1,7 @@
 import { Events, PermissionFlagsBits } from 'discord.js';
 
 import { grantAutoRoles } from '../lib/autorole.js';
-import { welcomeBannerFile, WELCOME_BANNER_URL } from '../lib/welcomeBanner.js';
+import { welcomeCardPng } from '../lib/playerCard.js';
 import { savedTemplate } from '../lib/embedBuilder.js';
 import { templatePayload } from './embedBuilder.js';
 
@@ -34,41 +34,18 @@ export default {
       streak: getDb().users?.[member.id]?.streak ?? 0 });
     async function sendWelcome(member) {
       const g = member.guild;
-      const ch = channelOf(g, 'welcome');
-      const saved = savedTemplate(getDb(), 'welcome');
-      if (saved && ch?.isTextBased()) {
-        const payload = templatePayload(ctx, 'welcome', saved, vars(member), member);
-        if (!saved.buttons.length && ctx.channelButtons)
-          payload.components = ctx.buttons(
-            ctx.channelButtons(g, [['Start quest', 'intro'], ['Read rules', 'rules']]));
-        await ch.send({ content: `${member}`, ...payload,
+      const ch = channelOf(g, 'welcome') || channelOf(g, 'intro');
+      // Simple (da): welcome image with the player's name + mention
+      // text beside it. Nothing else. Then tell them /quest in #cmds.
+      const card = { attachment: welcomeCardPng(member.user.username), name: 'welcome.png' };
+      if (ch?.isTextBased())
+        await ch.send({ content: `${member} You are now a Player.\n` +
+            `Type \`/quest\` in ${mention(g, 'cmds')} and pick your goal.`,
+          files: [card],
           allowedMentions: { parse: [], users: [member.id] } }).catch(() => null);
-      }
-      const questButtons = ctx.channelButtons
-        ? ctx.buttons(ctx.channelButtons(g, [['Start quest', 'intro'], ['Read rules', 'rules']]))
-        : [];
-      if (!saved && ch?.isTextBased()) {
-        await ch.send({ content: `${member}`,
-          embeds: [embed('Welcome to Desire',
-            `Your first quest is simple: write today's one small task in ${mention(g, 'intro')}, ` +
-            `finish it today, and post your progress photo in ${mention(g, 'progress')} tonight to start your streak.`,
-            { image: WELCOME_BANNER_URL })],
-          files: [welcomeBannerFile()],
-          components: questButtons,
-          allowedMentions: { parse: [], users: [member.id] } }).catch(() => null);
-      }
-      // DM: one short guide embed with banner — no repeated welcome line.
-      await member.send({ allowedMentions: { parse: [] }, embeds: [embed('Welcome to Desire',
-        `Build your streak. Level up together.\n\n` +
-        `🎯 **First quest** — write today's one small task in ${mention(g, 'intro')}.\n\n` +
-        `📸 **Streak** — post your progress photo in ${mention(g, 'progress')} every day.\n\n` +
-        `🎧 **Silent focus** — sit in the focus voice channel and work quietly together.\n\n` +
-        `🆘 **Help** — ask in ${mention(g, 'help')} when you are stuck.\n\n` +
-        `🤝 **Partner** — find one person in ${mention(g, 'partner')} and check in daily.\n\n` +
-        `⭐ **Levels** — earn XP, level up, unlock roles. Check with \`/streak\`.`,
-        { image: WELCOME_BANNER_URL })],
-        files: [welcomeBannerFile()],
-        components: questButtons }).catch(() => {}); // DMs may be closed
+      await member.send({ allowedMentions: { parse: [] },
+        content: `Welcome to Desire. Type \`/quest\` in ${mention(g, 'cmds')} and pick your goal.`,
+        files: [card] }).catch(() => {}); // DMs may be closed
     }
 
     async function sendLeave(member) {

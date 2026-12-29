@@ -8,7 +8,7 @@ export const GUIDED_STEPS = [
     sees: 'NOTIFICATION — Congratulations on becoming a Player.\nThe welcome banner, a short welcome message, and two buttons: Start quest and Read rules.',
     does: 'Tap Start quest. Nothing else is asked yet — one small first step.' },
   { id: 'setup', title: 'Quest setup',
-    sees: '/quest setup asks for one goal (study, fitness, habits, coding or reading) and one small task in their own words.',
+    sees: '/quest asks for one goal (study, fitness, habits, coding or reading) and one small task in their own words.',
     does: 'Pick the goal and write the task. The daily quest is made from this, so it fits the person.' },
   { id: 'quest', title: 'First quest',
     sees: 'In the quest channel, a notification with their name: today\'s quest, the reward (+50 XP, +20 coins) and where to post proof.',

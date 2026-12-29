@@ -80,13 +80,7 @@ export const COMMANDS = [
     { name: 'type', description: 'Which message to edit', type: 3, required: true,
       choices: [{ name: 'welcome', value: 'welcome' }, { name: 'leave', value: 'leave' },
         { name: 'greet', value: 'greet' }] }] },
-  { name: 'quest', description: 'Your daily quest and guide', options: [
-    sub('setup', 'Start: pick your goal, quest is made from it', [
-      { name: 'goal', description: 'Your goal', type: 3, required: true,
-        choices: ['study','fitness','habits','coding','reading'].map(g => ({ name: g, value: g })) },
-      { name: 'task', description: 'Your task in one line (optional)', type: 3, required: false, max_length: 80 }]),
-    sub('today', "Today's quest"),
-    sub('guide', 'How the whole system works')] },
+  { name: 'quest', description: 'Pick your goal with buttons, get your daily quest' },
   { name: 'coins', description: 'Coins: earn from quest, bump, vote; spend on card perks', options: [
     sub('balance', 'Your coins'),
     sub('shop', 'Card perks you can buy'),

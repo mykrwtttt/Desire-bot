@@ -6,7 +6,7 @@ import { deflateSync } from 'node:zlib';
 
 export const CARD_W = 1000;
 export const CARD_H = 525;
-const SS = 2; // supersample, then box-downscale for smooth edges
+export const SS = 2; // supersample, then box-downscale for smooth edges
 
 const MILESTONES = [7, 14, 30, 60, 100, 180, 365];
 export const nextMilestone = (count) =>
@@ -14,7 +14,7 @@ export const nextMilestone = (count) =>
 
 // 5x7 bitmap font (uppercase). Usernames are uppercased for the
 // card; anything outside this set becomes a space.
-const FONT = {
+export const FONT = {
   A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
   B: ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
   C: ['.####', '#....', '#....', '#....', '#....', '#....', '.####'],
@@ -71,14 +71,14 @@ export const sanitizeCardName = (name) =>
     .replace(/\s+/g, ' ').trim().slice(0, 18) || 'MEMBER';
 
 const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-const C = {
+export const C = {
   bg: hex('#101114'), panel: hex('#15161a'), card: hex('#1c1d22'),
   line: hex('#2b2d33'), track: hex('#26282e'), white: hex('#f2f3f5'),
   grey: hex('#9a9da6'), dim: hex('#6d7078'), orange: hex('#f59e0b'),
   amber: hex('#fbbf24'),
 };
 
-class Canvas {
+export class Canvas {
   constructor(w, h) { this.w = w; this.h = h; this.buf = new Uint8Array(w * h * 3); }
   set(x, y, [r, g, b]) {
     if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
@@ -160,7 +160,7 @@ function chunk(type, data) {
   const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body));
   return Buffer.concat([len, body, crc]);
 }
-function encodePng(cv) {
+export function encodePng(cv) {
   // Box-downscale the supersampled buffer to CARD_W x CARD_H.
   const raw = Buffer.alloc(CARD_H * (1 + CARD_W * 3));
   for (let y = 0; y < CARD_H; y++) {

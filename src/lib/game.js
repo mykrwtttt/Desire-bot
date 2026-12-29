@@ -5,21 +5,41 @@ import { levelFromXp } from './xp.js';
 
 // Many ranks, slow climb. Role name = `rank ${name}` (bootsetup creates).
 export const RANKS = [
-  [0, 'E'], [3, 'E+'], [5, 'D'], [8, 'D+'], [12, 'C'], [17, 'C+'],
-  [23, 'B'], [30, 'B+'], [38, 'A'], [47, 'A+'], [57, 'S'], [70, 'SS'],
-  [85, 'SSS'], [100, 'Monarch'],
+  [0, 'E'], [5, 'D'], [12, 'C'], [23, 'B'], [38, 'A'], [57, 'S'], [85, 'SS'],
 ];
 export const rankForLevel = (level) =>
   [...RANKS].reverse().find(([l]) => level >= l)?.[1] || 'E';
 // Nickname shows rank in brackets: [E Rank] name — bot sets it, members cannot.
-export const nicknameWithRank = (name, rank) =>
-  `[${rank} Rank] ${String(name || 'member').replace(/^\[[^\]]+\]\s*/, '')}`.slice(0, 32);
+export const nicknameWithRank = (name, rank) => {
+  const base = String(name || 'member')
+    .replace(/^\[[^\]]+ Rank\]\s*/, '').replace(/\s*\[[^\]]+ Rank\]$/, '').trim() || 'member';
+  return `${base} [${rank} Rank]`.slice(0, 32);
+};
 export const rankRoleName = (rank) => `rank ${rank}`;
 export const nextRank = (level) => RANKS.find(([l]) => l > level) || null;
 
-export const GOALS = ['study', 'fitness', 'habits', 'coding', 'reading'];
-const GOAL_WORD = { study: 'study', fitness: 'workout', habits: 'habit',
-  coding: 'coding', reading: 'reading' };
+export const GOALS = ['body', 'study', 'chess', 'habits', 'coding', 'reading',
+  'fitness', 'discipline', 'music', 'language', 'business', 'art'];
+export const GOAL_BUTTONS = GOALS.map(id => ({ id,
+  label: id[0].toUpperCase() + id.slice(1) }));
+const GOAL_WORD = { body: 'body training', study: 'study', chess: 'chess',
+  habits: 'habit', coding: 'coding', reading: 'reading', fitness: 'workout',
+  discipline: 'discipline', music: 'music practice', language: 'language practice',
+  business: 'business work', art: 'art practice' };
+// Pre-made quest database: goal x rank. Higher rank = harder quest.
+// 3 per cell, rotated by day so the daily quest keeps changing.
+const RANK_TASK = {
+  E: ['Do 15 minutes of {g} today', 'Do one small {g} session today', 'Start {g} for 10 minutes, no phone'],
+  D: ['Do 25 minutes of {g} today', 'Finish one full {g} session today', 'Do {g} twice today, 15 minutes each'],
+  C: ['Do 40 minutes of {g} today', 'Finish the hardest {g} task you have been avoiding', 'Do {g} for 30 minutes and write what you learned'],
+  B: ['Do 60 minutes of {g} today', 'Teach one {g} thing to someone in #help', 'Do {g} morning and evening, 30 minutes each'],
+  A: ['Do 90 minutes of deep {g} today', 'Finish a full {g} milestone today', 'Help two people with {g} and do your own session'],
+  S: ['Do 2 hours of {g} today, full focus', 'Lead by example: {g} session plus help in #help', 'Beat your best {g} day today'],
+  SS: ['Do 3 hours of {g} today', 'Do your hardest {g} challenge this week', 'Mentor a lower rank player in {g} today'],
+};
+export const QUEST_DB = Object.fromEntries(GOALS.map(g => [g,
+  Object.fromEntries(Object.entries(RANK_TASK).map(([rank, tasks]) =>
+    [rank, tasks.map(t => t.replace('{g}', GOAL_WORD[g]))]))]));
 
 // Quest types rotate by day; proof is an action the bot can verify.
 export const QUEST_TYPES = [
@@ -39,9 +59,22 @@ export function questFor(userId, dateStr, rec = {}) {
   const seed = [...`${userId}:${dateStr}`].reduce((a, c) => a + c.charCodeAt(0), 0);
   const type = QUEST_TYPES[seed % QUEST_TYPES.length];
   const goal = GOALS.includes(rec.game?.goal) ? rec.game.goal : 'habits';
+  const rank = rankForLevel(levelFromXp(rec.xp || 0));
+  const pool = QUEST_DB[goal][rank] || QUEST_DB[goal].E;
+  const task = pool[seed % pool.length];
   return { date: dateStr, type: type.id, xp: type.xp, coins: type.coins,
-    proof: type.proof, text: type.text(goal, rec.game?.task || '') };
+    proof: type.proof, goal, rank,
+    text: `${task}. Proof: ${type.text(goal, rec.game?.task || '')}` };
 }
+export const TIPS = [
+  'Tip: /profile shows your hunter card.',
+  'Tip: /quest shows today\'s quest again.',
+  'Tip: post progress photo daily, streak grows.',
+  'Tip: coins se /coins shop me card perk milega.',
+  'Tip: /guild create se doston ka group banao.',
+];
+export const tipForDay = (dateStr) =>
+  TIPS[[...String(dateStr)].reduce((a, c) => a + c.charCodeAt(0), 0) % TIPS.length];
 export const ensureGame = (rec) => (rec.game ??= { coins: 0, questsDone: 0,
   goal: null, task: '', quest: null, guild: null, card: {}, lastCoinAt: {} });
 

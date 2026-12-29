@@ -4,6 +4,8 @@ import { syncMemberRole } from '../lib/autorole.js';
 import { isTicketChannel } from '../lib/stateless.js';
 import { isObsoleteStaffChannel } from '../lib/logs.js';
 import { logger } from '../lib/logger.js';
+import { rankForLevel, nicknameWithRank } from '../lib/game.js';
+import { levelFromXp } from '../lib/xp.js';
 
 // Setup-on-boot: the Desire bot ALONE sets the whole server up.
 // Finds channels/roles by name, creates missing categories (《 name 》),
@@ -79,6 +81,29 @@ async function setupGuild(guild, ctx) {
         done.push(`@${role.name} nickname permission removed`);
       }
     }
+  });
+
+  // 1a2. Bot role as high as Discord allows (just under owner), then
+  // force every non-owner nickname to "Name [E Rank]" format (da).
+  // Owner nickname cannot be changed by any bot — Discord limit.
+  await step('bot role top + rank nicknames', async () => {
+    const me = guild.members.me;
+    const botRole = me?.roles?.botRole || me?.roles?.highest;
+    if (botRole && botRole.position < guild.roles.cache.size - 1)
+      await botRole.setPosition(guild.roles.cache.size - 1,
+        { reason: 'Desire bot: bot role top for rank nicknames' }).catch(() => {});
+    const members = await guild.members.fetch();
+    let fixed = 0;
+    for (const m of members.values()) {
+      if (m.user.bot || m.id === guild.ownerId) continue;
+      const rank = rankForLevel(levelFromXp(ctx.getDb().users[m.id]?.xp || 0));
+      const want = nicknameWithRank(m.displayName, rank);
+      if (m.nickname !== want) {
+        const ok = await m.setNickname(want, 'rank in name').then(() => true).catch(() => false);
+        if (ok) fixed++;
+      }
+    }
+    if (fixed) done.push(`rank nickname set for ${fixed} member(s)`);
   });
 
   // 1b. Auto member role: existing humans missing @member get it now

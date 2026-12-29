@@ -6,7 +6,8 @@ import { progressBar, pct } from '../lib/ui.js';
 import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, questFor,
   ensureGame, completeQuest, applyPenalty, awardCoins, SHOP, buyPerk,
   createGuild, joinGuild, leaveGuild, guildXp, helpProofOk, replyProofOk,
-  focusProofOk } from '../lib/game.js';
+  focusProofOk, GOAL_BUTTONS, tipForDay } from '../lib/game.js';
+import { actionButton } from '../lib/ui.js';
 import { logger } from '../lib/logger.js';
 
 // Guided game: personalized daily quest, slow ranks, coins, guilds,
@@ -65,7 +66,7 @@ async function finishQuest(msg, ctx, proof) {
 
 const GUIDE = [
   '**How Desire works**',
-  '1. `/quest setup` — pick your goal. Your daily quest is made from it.',
+  '1. `/quest` in #cmds — tap a goal button. Your daily quest is made from it.',
   '2. Every day your quest comes in this channel with your name.',
   '3. Do the quest with proof (photo, help, reply, focus). You get XP + coins.',
   '4. XP makes your level grow slowly. Level makes your rank grow: E → D → C → B → A → S and above.',
@@ -93,7 +94,7 @@ export default {
         if (!ch?.isTextBased()) return;
         db.questPostedDate = today; ctx.save();
         await ch.send({ allowedMentions: { parse: [] },
-          embeds: [ctx.embed('daily quests', GUIDE)] }).catch(() => {});
+          embeds: [ctx.embed('daily quests', GUIDE + '\n\n' + tipForDay(today))] }).catch(() => {});
         for (const [id, rec] of Object.entries(db.users)) {
           if (!rec.game?.goal) continue; // only set-up players get a quest ping
           const q = todaysQuest(rec, id, today);
@@ -161,6 +162,22 @@ export default {
       await finishQuest(msg, ctx, 'plan-message');
     return true;
   },
+  async onButton(interaction, ctx) {
+    const id = interaction.customId || '';
+    if (!id.startsWith('quest:goal:')) return false;
+    const goal = id.split(':')[2];
+    const rec = ctx.user(interaction.user.id);
+    const g = ensureGame(rec);
+    g.goal = goal;
+    g.quest = questFor(interaction.user.id, istDateString(), rec);
+    ctx.save(); await syncRankRole(interaction.member, ctx);
+    await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
+      embeds: [ctx.embed('you are a player now',
+        `Goal saved: **${goal}**\n\n⚔️ **Your quest today:** ${g.quest.text}\n` +
+        `Reward: **+${g.quest.xp} XP · +${g.quest.coins} coins**\n\n` +
+        'Do it with proof and the reward comes automatically.\n' + tipForDay(istDateString()))] });
+    return true;
+  },
   async onCommand(interaction, ctx) {
     const db = ctx.getDb();
     const rec = ctx.user(interaction.user.id);
@@ -171,43 +188,22 @@ export default {
     const sub = interaction.options.getSubcommand();
 
     if (interaction.commandName === 'quest') {
-      if (sub === 'setup') {
-        g.goal = interaction.options.getString('goal', true);
-        g.task = (interaction.options.getString('task') || '').slice(0, 80);
-        g.quest = questFor(interaction.user.id, today, rec);
-        ctx.save(); await syncRankRole(interaction.member, ctx);
-        return reply('you are a player now',
-          `Goal saved: **${g.goal}**${g.task ? ` — ${g.task}` : ''}\n\n` +
-          `⚔️ **Your quest today:** ${g.quest.text}\nReward: **+${g.quest.xp} XP · +${g.quest.coins} coins**\n\n` +
-          'Do it with proof and the reward comes automatically. `/quest guide` explains everything.');
+      // No form (da): goal buttons only. Already picked? Show today's quest.
+      if (g.goal && !interaction.options?.getSubcommand?.(false)) {
+        const q = todaysQuest(rec, interaction.user.id, today); ctx.save();
+        return reply('your quest today',
+          q.done ? '✅ Done for today. New quest tomorrow.\n\n' + tipForDay(today)
+            : `⚔️ ${q.text}\n\nReward: **+${q.xp} XP · +${q.coins} coins** · Rank **${q.rank}**\n` +
+              'Proof is checked automatically — just do the action.\n\n' + tipForDay(today));
       }
-      if (sub === 'guide') return reply('how desire works', GUIDE);
-      if (sub === 'card') { // kept handler, command removed: /profile is the card
-        const target = interaction.options.getUser('user') || interaction.user;
-        const t = db.users[target.id] || {};
-        const tg = t.game || {};
-        const p = levelProgress(t.xp || 0);
-        const rank = rankForLevel(p.level);
-        const nr = nextRank(p.level);
-        const guildName = tg.guild ? db.guilds?.[tg.guild]?.name : null;
-        return reply(`hunter card · ${target.username}`,
-          `${tg.card?.title ? `*${tg.card.title}*\n` : ''}` +
-          `**Rank ${rank}** · Level ${p.level}${nr ? ` · next rank ${nr[1]} at level ${nr[0]}` : ''}\n` +
-          `${progressBar(p.intoLevel, p.intoLevel + p.neededForNext)} ${pct(p.intoLevel, p.intoLevel + p.neededForNext)}%\n` +
-          `» XP: **${p.xp}** · Streak: **Day ${t.progressStreak?.count || 0}** · Quests done: **${tg.questsDone || 0}**\n` +
-          `» Coins: **${tg.coins || 0}** · Guild: **${guildName || 'none — /guild create'}**` +
-          (tg.card?.bio ? `\n» ${tg.card.bio}` : ''),
-          { thumbnail: target.displayAvatarURL(),
-            ...(tg.card?.colour ? { color: tg.card.colour } : {}),
-            ...(tg.card?.photo ? { image: tg.card.photo } : {}) });
-      }
-      // today
-      if (!g.goal) return reply('start here',
-        'You have no quest yet.\n\nRun `/quest setup` and pick your goal — study, fitness, habits, coding or reading.\nYour daily quest is made from your goal.');
-      const q = todaysQuest(rec, interaction.user.id, today); ctx.save();
-      return reply('your quest today',
-        q.done ? '✅ Done for today. New quest tomorrow.\n\nCheck `/profile` to see your level and coins.'
-          : `⚔️ ${q.text}\n\nReward: **+${q.xp} XP · +${q.coins} coins**\nProof is checked automatically — just do the action.`);
+      const rows = [];
+      for (let k = 0; k < GOAL_BUTTONS.length; k += 4)
+        rows.push(GOAL_BUTTONS.slice(k, k + 4)
+          .map(b => actionButton(`quest:goal:${b.id}`, b.label)));
+      return interaction.reply({ allowedMentions: { parse: [] },
+        embeds: [ctx.embed('pick your goal',
+          'Tap one button. Your daily quest will be made from it.\n\n' + tipForDay(today))],
+        components: ctx.buttons(...rows) });
     }
 
     if (interaction.commandName === 'coins') {

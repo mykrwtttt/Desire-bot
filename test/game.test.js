@@ -7,7 +7,7 @@ import { normalizeName, STRUCTURE } from '../src/lib/structure.js';
 test('ranks climb slowly, many ranks', () => {
   assert.equal(rankForLevel(0), 'E'); assert.equal(rankForLevel(5), 'D');
   assert.equal(rankForLevel(12), 'C'); assert.equal(rankForLevel(57), 'S');
-  assert.equal(rankForLevel(100), 'Monarch');
+  assert.equal(rankForLevel(100), 'SS');
 });
 test('personalized quest is stable per day and uses goal task', () => {
   const rec = { game: { goal: 'study', task: 'physics ch 9' } };
@@ -57,6 +57,16 @@ test('emoji channel names normalize, quest channel in structure', () => {
 });
 import { nicknameWithRank } from '../src/lib/game.js';
 test('nickname bracket rank clear', () => {
-  assert.equal(nicknameWithRank('mykrwt', 'E'), '[E Rank] mykrwt');
-  assert.equal(nicknameWithRank('[E Rank] mykrwt', 'S'), '[S Rank] mykrwt');
+  assert.equal(nicknameWithRank('mykrwt', 'E'), 'mykrwt [E Rank]');
+  assert.equal(nicknameWithRank('mykrwt [E Rank]', 'S'), 'mykrwt [S Rank]');
+});
+import { GOALS, QUEST_DB, tipForDay } from '../src/lib/game.js';
+import { welcomeCardPng, hunterCardPng } from '../src/lib/playerCard.js';
+test('quest buttons 12 goals, quest db every goal x rank, cards render', () => {
+  assert.equal(GOALS.length, 12);
+  for (const g of GOALS) for (const r of ['E','D','C','B','A','S','SS'])
+    assert.equal(QUEST_DB[g][r].length, 3);
+  assert.ok(tipForDay('2026-12-30').startsWith('Tip:'));
+  assert.equal(welcomeCardPng('mykrwt').subarray(1,4).toString(), 'PNG');
+  assert.equal(hunterCardPng({username:'mykrwt',level:5,rank:'D'}).subarray(1,4).toString(), 'PNG');
 });

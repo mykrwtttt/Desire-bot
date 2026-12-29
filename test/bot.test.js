@@ -359,22 +359,14 @@ test('plain welcome, DM guide, leave DM only, join button',()=>{
   const leave=src.slice(src.indexOf('async function sendLeave'),src.indexOf('sendWelcomeFn'));
   assert.doesNotMatch(leave,/channelOf|ch\.send/); // DM only, never #chat
   assert.doesNotMatch(src,/Save this link/);
-  // One channel welcome (saved /embed template OR default banner embed,
-  // never both, never auto-deleted) + one DM guide embed.
   const welcome=src.slice(src.indexOf('async function sendWelcome'),src.indexOf('async function sendLeave'));
-  assert.equal((welcome.match(/ch\.send\(/g)||[]).length,2); // saved + default branch
-  assert.match(welcome,/if \(!saved && ch\?\.isTextBased\(\)\)/);
+  // Simple welcome: one image with name + mention text, /quest in cmds.
+  assert.equal((welcome.match(/ch\.send\(/g)||[]).length,1);
   assert.equal((welcome.match(/member\.send\(/g)||[]).length,1);
-  assert.match(welcome,/content: `\$\{member\}`/);
-  assert.match(welcome,/WELCOME_BANNER_URL/);
+  assert.match(welcome,/You are now a Player/);
+  assert.match(welcome,/welcomeCardPng/);
+  assert.match(welcome,/mention\(g, 'cmds'\)/);
   assert.doesNotMatch(welcome,/setTimeout|\.delete\(/);
-  assert.match(welcome,/Welcome to Desire/);
-  for(const f of ['First quest','Streak','Silent focus','Help','Partner','Levels'])
-    assert.ok(welcome.includes(f),f);
-  // #daily was removed: the DM must never point at a dead channel.
-  assert.doesNotMatch(welcome,/mention\(g, 'daily'\)/);
-  assert.match(welcome,/mention\(g, 'intro'\)/);
-  assert.match(welcome,/member\.send\(\{ allowedMentions: \{ parse: \[\] \}/);
   assert.doesNotMatch(welcome,/memberCount|you are member/);
   assert.equal(cleanWelcomeText('Welcome, you are member **#18**.\n\n👋 Give us your intro in <#123>.'),'');
   assert.equal(cleanWelcomeText('Stay consistent.\n\nGive us your intro in <#123>.'),'Stay consistent.');
@@ -733,10 +725,8 @@ test('profile, warnings, announce commands',async()=>{
     user:{id:'u1',username:'da',displayAvatarURL:()=>'ava'},
     guild:{members:{cache:new Map([['u1',member]]),fetch:async()=>member}},
     options:{getUser:()=>null},reply:async p=>{payload=p;}},pctx);
-  assert.match(payload.embeds[0].title,/\[E Rank\] Da · hunter card/);
-  assert.match(payload.embeds[0].description,/Level 2/);
-  assert.match(payload.embeds[0].description,/Bumps:\*\* 5/);
-  assert.equal(payload.embeds[0].thumbnail,'ava');
+  assert.equal(payload.embeds,undefined); // photo only
+  assert.equal(payload.files[0].name,'hunter-card.png');
   await profileModule.onCommand({
     user:{id:'u1',username:'da'},
     guild:{members:{cache:new Map(),fetch:async()=>null}},
@@ -895,10 +885,10 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   const welcomeSrc=readFileSync(new URL('../src/modules/welcome.js',import.meta.url),'utf8');
   const sendWelcome=welcomeSrc.slice(welcomeSrc.indexOf('async function sendWelcome'),
     welcomeSrc.indexOf('async function sendLeave'));
-  assert.equal((sendWelcome.match(/ch\.send\(/g)||[]).length,2); // saved/default branch, one fires
+  assert.equal((sendWelcome.match(/ch\.send\(/g)||[]).length,1); // simple: one image + mention
   assert.equal((sendWelcome.match(/member\.send\(/g)||[]).length,1); // one DM guide
   assert.doesNotMatch(sendWelcome,/Welcome \$\{member\}/); // no inside repeat
-  assert.match(sendWelcome,/content: `\$\{member\}`/); // mention only, single ping
+  assert.match(sendWelcome,/You are now a Player/); // mention + player line
   const streakSrc=readFileSync(new URL('../src/lib/streak.js',import.meta.url),'utf8');
   assert.doesNotMatch(streakSrc,/started.*\$\{author\}/);
   const indexSrc=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
@@ -1120,7 +1110,7 @@ test('ui buttons have handlers: streak/leaderboard/profile ephemeral',async()=>{
     assert.equal(handled,true,customId);
     assert.equal(payload.ephemeral,true,customId);
     assert.deepEqual(payload.allowedMentions,{parse:[]});
-    assert.ok(payload.embeds[0].description.includes('---'),customId);
+    assert.ok(payload.embeds?.[0]?.description?.includes('---') || payload.files?.[0]?.name==='hunter-card.png',customId);
   }
   assert.equal(await profileModule.onButton({customId:'ticket_close'},ctx),false);
 });

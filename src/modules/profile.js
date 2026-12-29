@@ -4,7 +4,7 @@ import { levelFromXp } from '../lib/xp.js';
 import { effectiveStreak, effectiveBest } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
 import { rankForLevel, nextRank } from '../lib/game.js';
-import { streakCardPng } from '../lib/streakCard.js';
+import { hunterCardPng } from '../lib/playerCard.js';
 
 // /profile [user] — one clean card: level/XP/rank, streak, supporter,
 // helper roles, looking-for-partner, bumps. Cache-first: the member comes
@@ -28,57 +28,14 @@ async function renderProfile(interaction, ctx, target) {
       helpers: HELPER_ROLE_KEYS.filter(k => heldRole(k)),
     },
   });
-  const name = member?.displayName || target.username;
-  const span = d.intoLevel + d.neededForNext;
-  const sup = d.supporter;
   const game = ctx.getDb().users[target.id]?.game || {};
-  const rank = rankForLevel(d.level), nr = nextRank(d.level);
-  const guildName = game.guild ? ctx.getDb().guilds?.[game.guild]?.name : null;
-  const lines = [
-    ctx.SEP, '',
-    `**[Rank ${rank}] Level ${d.level}** · #${d.rank} of ${d.total}` +
-      (nr ? ` · next rank ${nr[1]} at level ${nr[0]}` : ''), '',
-    ...(game.card?.title ? [`*${game.card.title}*`, ''] : []),
-    `${progressBar(d.intoLevel, span)} ${pct(d.intoLevel, span)}%`, '',
-    `» **XP:** ${d.xp} total · ${d.neededForNext} XP to level ${d.level + 1}`, '',
-    ctx.SEP, '',
-    d.streak
-      ? `🔥 **Streak:** Day ${d.streak} · best ${d.bestStreak} days`
-      : `🔥 **Streak:** not started yet · best ${d.bestStreak} days`, '',
-    sup.isSupporter
-      ? '💛 **Supporter:** yes'
-      : `💛 **Supporter:** help ${sup.help}/${sup.helpTarget} · resources ${sup.learn}/${sup.learnTarget} · bumps ${sup.bumps}/${sup.bumpTarget}`, '',
-    `🛟 **Helper roles:** ${d.helpers.length ? d.helpers.map(h => `@${h}`).join(', ') : 'none yet'}`, '',
-    `🤝 **Looking for partner:** ${d.lookingForPartner ? 'yes' : 'no'}`, '',
-    `🚀 **Bumps:** ${d.bumps}`, '',
-    `🪙 **Coins:** ${game.coins || 0} · ⚔️ **Quests done:** ${game.questsDone || 0}`, '',
-    `🛡️ **Guild:** ${guildName || 'none — /guild create'}`, '',
-    ...(game.card?.bio ? [`» ${game.card.bio}`, ''] : []),
-    ctx.SEP,
-  ];
-  if (!d.hasData)
-    lines.push('', 'No activity recorded yet — chat, post progress and help others to build this profile.');
-  const partnerBtn = ctx.channelButtons
-    ? ctx.channelButtons(guild, [['Find a partner', 'partner']]) : [];
-  // Photo card auto-updates with streak/level; bought photo perk wins.
-  let card = null;
-  if (!game.card?.photo && d.streak > 0) {
-    try { card = streakCardPng({ username: target.username, count: d.streak, best: d.bestStreak }); }
-    catch { card = null; }
-  }
-  return {
-    files: card ? [{ attachment: card, name: 'hunter-card.png' }] : [],
-    embeds: [ctx.embed(`[${rank} Rank] ${name} · hunter card`, lines.join('\n'),
-      { thumbnail: target.displayAvatarURL?.(),
-        ...(game.card?.colour ? { color: game.card.colour } : {}),
-        ...(game.card?.photo ? { image: game.card.photo }
-          : card ? { image: 'attachment://hunter-card.png' } : {}) })],
-    components: ctx.buttons ? ctx.buttons([
-      actionButton(UI_BUTTONS.streak(target.id), 'Streak'),
-      actionButton(UI_BUTTONS.leaderboard, 'Leaderboard'),
-      ...partnerBtn,
-    ]) : [],
-  };
+  // Photo only (da): hunter card image, no text/embed beside it.
+  // Name, level, rank, streak, XP change inside the photo per player.
+  const card = hunterCardPng({ username: target.username, level: d.level,
+    rank: rankForLevel(d.level), streak: d.streak, xp: d.xp,
+    coins: game.coins || 0,
+    guild: game.guild ? ctx.getDb().guilds?.[game.guild]?.name || '' : '' });
+  return { files: [{ attachment: card, name: 'hunter-card.png' }] };
 }
 export default {
   name: 'profile',
