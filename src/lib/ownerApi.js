@@ -8,15 +8,19 @@
 //   POST /send    -> message/embed in a Desire guild text channel.
 // Auth: Authorization: Bearer <BREW_API_KEY> (host env, already set).
 // No key in env = API stays off. Key is never logged.
-// Body: { content } or { contents: [..] } and/or
-//       { embed: { title, description, fields: [{name,value}] } }
+// Body: { content } or { contents: [..] } and/or rich parts in the
+//       SAME message (da, 2026-12-29: embed/image/buttons sab allow):
+//       { embed: { title, description, fields, image, thumbnail, footer } }
+//       { banner: true }  -> welcome banner image inside the embed
+//       { buttons: [{ label, url }] }  (link buttons, https only)
 // /send also takes { channel: "chat" } (config key/name) or
 // { channelId: "..." } (must be a channel of the Desire guild).
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { EmbedBuilder } from 'discord.js';
+import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { logger } from './logger.js';
 import { EMBED_COLOR, AUTHOR } from './ui.js';
+import { welcomeBannerFile, WELCOME_BANNER_URL } from './welcomeBanner.js';
 
 const MAX_BODY = 32_768;
 const MAX_PER_MIN = 30;
@@ -41,9 +45,13 @@ export function payloadsFrom(body) {
     if (!content.trim()) throw new Error('khali message ni');
     return { content, allowedMentions: { parse: [] } };
   });
-  if (body.embed) {
-    const e = body.embed;
-    const embed = new EmbedBuilder().setColor(EMBED_COLOR)
+  // Rich parts (embed / banner image / buttons) ride in the SAME
+  // message as the first text, never a second repeating message.
+  const rich = {};
+  const e = body.embed || (body.banner ? {} : null);
+  if (e) {
+    const embed = new EmbedBuilder()
+      .setColor(Number.isInteger(e.color) ? e.color : EMBED_COLOR)
       .setAuthor({ name: AUTHOR });
     if (e.title) embed.setTitle(String(e.title).slice(0, 256));
     if (e.description) embed.setDescription(String(e.description).slice(0, 4000));
@@ -53,9 +61,30 @@ export function payloadsFrom(body) {
         value: String(f?.value ?? '-').slice(0, 1024) || '-',
         inline: !!f?.inline,
       })));
-    if (!e.title && !e.description && !e.fields?.length)
+    const image = body.banner ? WELCOME_BANNER_URL
+      : (e.image && /^https:\/\//.test(String(e.image)) ? String(e.image) : null);
+    if (image) embed.setImage(image);
+    if (e.thumbnail && /^https:\/\//.test(String(e.thumbnail)))
+      embed.setThumbnail(String(e.thumbnail));
+    if (e.footer) embed.setFooter({ text: String(e.footer).slice(0, 2048) });
+    if (!e.title && !e.description && !e.fields?.length && !image)
       throw new Error('embed khali hai');
-    out.push({ embeds: [embed], allowedMentions: { parse: [] } });
+    rich.embeds = [embed];
+    if (body.banner) rich.files = [welcomeBannerFile()];
+  }
+  if (Array.isArray(body.buttons) && body.buttons.length) {
+    const btns = body.buttons.slice(0, 5).map((b) => {
+      const url = String(b?.url ?? '');
+      if (!/^https:\/\//.test(url)) throw new Error('button url https chahiye');
+      return new ButtonBuilder()
+        .setLabel(String(b?.label ?? 'Open').slice(0, 80) || 'Open')
+        .setStyle(ButtonStyle.Link).setURL(url);
+    });
+    rich.components = [new ActionRowBuilder().addComponents(btns)];
+  }
+  if (Object.keys(rich).length) {
+    if (out.length) Object.assign(out[0], rich);
+    else out.push({ ...rich, allowedMentions: { parse: [] } });
   }
   if (!out.length) throw new Error('content ya embed chahiye');
   return out;

@@ -1,11 +1,13 @@
 import { Events, PermissionFlagsBits } from 'discord.js';
 
 import { grantAutoRoles } from '../lib/autorole.js';
+import { welcomeBannerFile, WELCOME_BANNER_URL } from '../lib/welcomeBanner.js';
 
-// Welcome: exactly ONE channel message — plain "welcome to the server"
-// with a mention, no embed, no buttons, never auto-deleted (da, 2026-12-29).
-// Plus exactly ONE DM guide embed
-// explaining the major features (not a duplicate of the channel message).
+// Welcome (da, 2026-12-29 gamified): ONE channel message — mention +
+// banner embed + quest buttons together, no repeated welcome text
+// (banner says "Congratulations on becoming a Player", embed says
+// welcome + first quest). Never auto-deleted.
+// Plus exactly ONE DM guide embed with the same banner.
 // Leave: DM embed only, never in #chat. Autorole + join/leave log.
 // No plain-text message beside the embed, no title emoji, no timestamp.
 // Discord's own system join message is suppressed in bootsetup.
@@ -27,22 +29,31 @@ export default {
     async function sendWelcome(member) {
       const g = member.guild;
       const ch = channelOf(g, 'welcome');
+      const questButtons = ctx.channelButtons
+        ? ctx.buttons(ctx.channelButtons(g, [['Start quest', 'intro'], ['Read rules', 'rules']]))
+        : [];
       if (ch?.isTextBased()) {
-        // Server: plain message only — no embed, no buttons, no auto-delete.
-        await ch.send({ content: `${member} welcome to the server`,
+        await ch.send({ content: `${member}`,
+          embeds: [embed('Welcome to Desire',
+            `Your first quest is simple: write today's one small task in ${mention(g, 'intro')}, ` +
+            `finish it today, and post your progress photo in ${mention(g, 'progress')} tonight to start your streak.`,
+            { image: WELCOME_BANNER_URL })],
+          files: [welcomeBannerFile()],
+          components: questButtons,
           allowedMentions: { parse: [], users: [member.id] } }).catch(() => null);
       }
-      // DM: one short guide embed — major features, scannable, no mention.
+      // DM: one short guide embed with banner — no repeated welcome line.
       await member.send({ allowedMentions: { parse: [] }, embeds: [embed('Welcome to Desire',
-        `${SEP}\n\n` +
-        `🔔 **Daily goals** — set one small goal in ${mention(g, 'chat')} and report back at night.\n\n` +
+        `Build your streak. Level up together.\n\n` +
+        `🎯 **First quest** — write today's one small task in ${mention(g, 'intro')}.\n\n` +
+        `📸 **Streak** — post your progress photo in ${mention(g, 'progress')} every day.\n\n` +
         `🎧 **Silent focus** — sit in the focus voice channel and work quietly together.\n\n` +
-        `📸 **Progress** — post your daily win in ${mention(g, 'progress')} to build your streak.\n\n` +
-        `🆘 **Help** — ask in ${mention(g, 'help')} for help, advice and second opinions.\n\n` +
-        `📚 **Resources** — free guides and courses in ${mention(g, 'resources')}.\n\n` +
-        `🤝 **Partner** — find an accountability partner in ${mention(g, 'partner')}.\n\n` +
-        `⭐ **Levels** — stay active, earn XP and unlock roles. Check with \`/rank\`.\n\n${SEP}`,
-        { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {}); // DMs may be closed
+        `🆘 **Help** — ask in ${mention(g, 'help')} when you are stuck.\n\n` +
+        `🤝 **Partner** — find one person in ${mention(g, 'partner')} and check in daily.\n\n` +
+        `⭐ **Levels** — earn XP, level up, unlock roles. Check with \`/streak\`.`,
+        { image: WELCOME_BANNER_URL })],
+        files: [welcomeBannerFile()],
+        components: questButtons }).catch(() => {}); // DMs may be closed
     }
 
     async function sendLeave(member) {
@@ -117,7 +128,7 @@ export default {
     return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [embed('test sent',
       `${isWelcome ? 'Welcome' : 'Leave'} test sent for **${target.user.username}**. ` +
       (isWelcome
-        ? 'The plain welcome message and DM guide were sent.'
+        ? 'The banner welcome message and DM guide were sent.'
         : 'The leave message goes to DM only.'))] });
   },
 };

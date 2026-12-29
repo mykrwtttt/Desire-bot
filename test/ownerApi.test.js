@@ -20,3 +20,18 @@ test('owner api payloads', () => {
   assert.throws(() => payloadsFrom({ content: '   ' }));
   assert.throws(() => payloadsFrom({ embed: {} }));
 });
+
+test('owner api rich embed banner buttons same message', () => {
+  const p = payloadsFrom({
+    content: 'welcome',
+    banner: true,
+    embed: { title: 'Welcome to Desire', description: 'first quest' },
+    buttons: [{ label: 'Start quest', url: 'https://discord.com/channels/1/2' }],
+  });
+  assert.equal(p.length, 1); // ek hi message, repeat ni
+  assert.equal(p[0].content, 'welcome');
+  assert.equal(p[0].embeds.length, 1);
+  assert.equal(p[0].files.length, 1);
+  assert.equal(p[0].components.length, 1);
+  assert.throws(() => payloadsFrom({ buttons: [{ label: 'x', url: 'http://bad' }] }));
+});
