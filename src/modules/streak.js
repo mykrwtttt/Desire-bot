@@ -1,6 +1,7 @@
 import { nextProgressStreak, streakFlame, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, streakNoticeText, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
 import { UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
+import { streakCardPng } from '../lib/streakCard.js';
 
 // Progress streak: ONLY #progress PHOTOS count (da order) — text-only
 // messages in #progress do not count, and #help, #partner, #resources,
@@ -70,12 +71,21 @@ export default {
     const raw = db.users[target.id]?.progressStreak || { count: 0, best: 0, lastDate: null }; // read-only: no record for lookups
     const today = istDateString();
     const s = { ...raw, count: effectiveStreak(raw, today), best: effectiveBest(raw, today) };
+    // Shareable card image (pure-JS PNG, no extra dependency). If
+    // rendering ever fails, the embed alone still goes out.
+    let card = null;
+    if (s.count > 0) {
+      try { card = streakCardPng({ username: target.username, count: s.count, best: s.best }); }
+      catch { card = null; }
+    }
     return interaction.reply({ allowedMentions: { parse: [] },
+      files: card ? [{ attachment: card, name: 'streak-card.png' }] : [],
       embeds: [ctx.embed(`${target.username} · streak`,
         s.count
           ? `${ctx.SEP}\n\n**Day ${s.count}** ${s.lastDate === today ? '(done for today)' : '(post a photo in #progress today)'}\n\n» Best streak: **${s.best} days**\n\nPost a photo in #progress every day and the streak keeps growing — there is no limit.\n\n${ctx.SEP}`
           : `${ctx.SEP}\n\nYour streak has not started yet.\n\nPost today's progress photo in #progress — that makes **Day 1**.\n\n${ctx.SEP}`,
-        { thumbnail: target.displayAvatarURL() })],
+        { thumbnail: target.displayAvatarURL(),
+          ...(card ? { image: 'attachment://streak-card.png' } : {}) })],
       components: ctx.buttons ? ctx.buttons([
         actionButton(UI_BUTTONS.profile(target.id), 'Profile'),
         ...(ctx.channelButtons ? ctx.channelButtons(interaction.guild, [['Post progress', 'progress']]) : [])]) : [] });

@@ -14,6 +14,46 @@ export function applyPresence(client) {
   client.user?.setPresence(PRESENCE);
 }
 
+// Status rotation: the streaming line cycles every few hours so the
+// member list quietly advertises /help, the streak, silent focus and
+// the invite. 3h between changes is far inside Discord's presence
+// rate limits; the floor below keeps even a bad config safe.
+export const STATUS_ROTATION = [
+  '/help · Desire | Self Improvement',
+  'Day 1 streak starts in #progress',
+  'silent focus · study together',
+  'join us · discord.gg/ZUUQAH487w',
+  'made with love by mykrwt',
+];
+export const STATUS_INTERVAL_MS = 3 * 60 * 60 * 1000; // 3 hours
+const STATUS_MIN_INTERVAL_MS = 5 * 60 * 1000; // rate-limit floor
+
+export const presenceAt = (i) => ({
+  status: 'online',
+  activities: [{
+    name: STATUS_ROTATION[((i % STATUS_ROTATION.length) + STATUS_ROTATION.length) % STATUS_ROTATION.length],
+    type: 1, // ActivityType.Streaming
+    url: 'https://twitch.tv/mykrwt',
+  }],
+});
+
+// Applies the first status now, then rotates on a simple timer.
+// Returns a stop() handle; the timer is unref'd so it never keeps
+// the process alive on shutdown. A failed update is logged and the
+// rotation carries on with the next line.
+export function startPresenceRotation(client, intervalMs = STATUS_INTERVAL_MS) {
+  let i = 0;
+  const apply = () => {
+    try { client.user?.setPresence(presenceAt(i)); }
+    catch (e) { logger.error('bot', 'presence rotation failed:', e.message); }
+    i = (i + 1) % STATUS_ROTATION.length;
+  };
+  apply();
+  const timer = setInterval(apply, Math.max(STATUS_MIN_INTERVAL_MS, intervalMs || STATUS_INTERVAL_MS));
+  timer.unref?.();
+  return { stop: () => clearInterval(timer) };
+}
+
 // Bot profile bio (application description), set on boot via API.
 export const APP_DESCRIPTION =
   'Serving at Desire | Self Improvement\n' +

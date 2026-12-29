@@ -12,7 +12,7 @@ if (cmdErrors.length) logger.error('commands', 'command validation', cmdErrors.j
 import { makeContext } from './core/helpers.js';
 import { enabledModules } from './modules/index.js';
 import { loadSettings, persistSettings } from './settings.js';
-import { applyPresence, applyAppDescription } from './lib/presence.js';
+import { startPresenceRotation, applyAppDescription } from './lib/presence.js';
 import { NO_MENTIONS, accessFor, denialText, cooldownText } from './lib/access.js';
 import { ButtonGuard } from './lib/buttonGuard.js';
 import { logger } from './lib/logger.js';
@@ -45,7 +45,7 @@ async function registerCommands(guild) {
 }
 client.once(Events.ClientReady, async (c) => {
   logger.success('bot', `Desire bot online as ${c.user.tag}`);
-  applyPresence(c); // streaming badge + custom status
+  startPresenceRotation(c); // streaming badge, status rotates every 3h
   applyAppDescription(c); // bot bio
   const guilds = [c.guilds.cache.get(config.guildId)].filter(Boolean);
   for (const g of guilds) await registerCommands(g);

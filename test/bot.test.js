@@ -1589,5 +1589,51 @@ test('template reply: wired, fixed text only, cooldown, no AI',()=>{
   assert.match(src,/welcome to the server/); // welcome-reply template trigger
   assert.match(src,/AI chat feature hat chuka hai/);
   assert.match(src,/COOLDOWN_MS = 60_000/);
-  assert.doesNotMatch(src,/fetch\(|https?:\/\//); // no external brain
+  assert.doesNotMatch(src,/(?<![\w.])fetch\(|https?:\/\//); // no external brain (messages.fetch is Discord)
+});
+
+import {STATUS_ROTATION,STATUS_INTERVAL_MS,presenceAt,startPresenceRotation} from '../src/lib/presence.js';
+test('status rotation: lines, 3h interval, streaming badge kept',()=>{
+  assert.ok(STATUS_ROTATION.some(s=>s.includes('/help')));
+  assert.ok(STATUS_ROTATION.some(s=>/streak/i.test(s)));
+  assert.ok(STATUS_ROTATION.some(s=>/silent focus/i.test(s)));
+  assert.ok(STATUS_ROTATION.some(s=>s.includes('discord.gg/ZUUQAH487w')));
+  assert.equal(STATUS_INTERVAL_MS,3*60*60*1000);
+  for(let i=0;i<STATUS_ROTATION.length;i++){
+    const p=presenceAt(i);
+    assert.equal(p.status,'online');
+    assert.equal(p.activities[0].name,STATUS_ROTATION[i]);
+    assert.equal(p.activities[0].type,1);
+    assert.equal(p.activities[0].url,'https://twitch.tv/mykrwt');
+    assert.ok(p.activities[0].name.length<=128);
+  }
+  assert.equal(presenceAt(STATUS_ROTATION.length).activities[0].name,STATUS_ROTATION[0]); // wraps
+  // Applies first line immediately; stop() clears the timer.
+  const seen=[]; const fake={user:{setPresence:(p)=>seen.push(p.activities[0].name)}};
+  const rot=startPresenceRotation(fake,STATUS_INTERVAL_MS);
+  assert.deepEqual(seen,[STATUS_ROTATION[0]]);
+  rot.stop();
+  const idx=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
+  assert.match(idx,/startPresenceRotation\(c\)/);
+});
+
+import {streakCardPng,nextMilestone,sanitizeCardName,CARD_W,CARD_H} from '../src/lib/streakCard.js';
+test('streak card: valid PNG, milestones, name sanitising',()=>{
+  const png=streakCardPng({username:'da',count:7,best:12});
+  assert.ok(Buffer.isBuffer(png));
+  assert.deepEqual([...png.subarray(0,8)],[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]); // PNG magic
+  assert.equal(png.readUInt32BE(16),CARD_W);
+  assert.equal(png.readUInt32BE(20),CARD_H);
+  assert.ok(png.length>1000 && png.length<200_000,`card size ${png.length}`);
+  // Odd input never throws and still renders.
+  assert.ok(streakCardPng({}).length>1000);
+  assert.ok(streakCardPng({username:'🔥🔥',count:-3,best:'x'}).length>1000);
+  assert.equal(nextMilestone(1),7); assert.equal(nextMilestone(7),14);
+  assert.equal(nextMilestone(30),60); assert.ok(nextMilestone(400)>400);
+  assert.equal(sanitizeCardName('da'), 'DA');
+  assert.equal(sanitizeCardName('a🔥b'),'A B');
+  assert.ok(sanitizeCardName('x'.repeat(40)).length<=18);
+  const mod=readFileSync(new URL('../src/modules/streak.js',import.meta.url),'utf8');
+  assert.match(mod,/streakCardPng/);
+  assert.match(mod,/attachment:\/\/streak-card\.png/);
 });
