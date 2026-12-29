@@ -28,18 +28,18 @@ export function startControlApi(client, config) {
 
   // Smart conditions signal (da, 2026-12-29): token bachana hai, par
   // server active bhi rahe. Bot khud conditions check karta hai —
-  // Brew ko signal tabhi jata hai jab sach me reply chahiye:
-  //  1. bot ko mention        -> turant
-  //  2. help manga            -> 1 min me koi human na bole to
-  //  3. sawaal bina jawab     -> 3 min akela rahe to
-  //  4. hi/hello              -> 5 min me kisi ne reply ni kiya to
-  //  5. naya banda akela      -> pehla message, 3 min koi na bole to
-  //  6. baat ruk gayi         -> quiet chat me akela message, 5 min
-  //  7. progress photo        -> 10 min koi react/reply ni to
-  // Jo condition match na ho, signal hi ni jata. Humans aapas me
-  // flow me baat kar rahe hon to sab pending cancel. @mention zaroori ni.
-  // bump/lvl/intro/news/rules/cmds automatic ni, sirf #chat (+progress photo).
-  // /latest public hai par sirf seq+time+reason, content ni.
+  // Brew ko signal tabhi jata hai jab sach me reply chahiye.
+  // Professional system, teen hisse: turant / wait-karke / kabhi-ni.
+  // TURANT: bot mention, lamba vent, spam/fight (moderation ke liye).
+  // WAIT: help 1m, sawaal 3m, hi 5m, naya banda 3m, quiet chat 5m,
+  //   progress photo 10m, goal/streak share 5m, dusre ko tag jawab
+  //   na mile 5m, forum naya post 10m, join ke baad intro na aaye 30m,
+  //   same banda baar-baar akela (3rd time) 2m.
+  // KABHI-NI / SUPPRESS: humans flow me hon, spam/flood chal raha ho,
+  //   raat 11-6 IST greeting/quiet pe signal ni, baaki delays double.
+  // Koi human beech me bol de to pending cancel. @mention zaroori ni.
+  // bump/lvl/intro/news/rules/cmds automatic ni, sirf #chat
+  // (+progress photo, forum post, join). /latest sirf seq+time+reason.
   const signal = { seq: 0, at: null, reason: null };
   let lastSignalAt = 0;
   const fire = (reason) => {
@@ -50,23 +50,33 @@ export function startControlApi(client, config) {
   };
   const HELP = /\b(help|madad|stuck|samajh ni|samajh nahi|kaise|how do|how to|kya karu|kya karun|advice|suggest|koi hai|anyone)\b/i;
   const GREET = /^(hi+|hello+|hey+|yo+|hii+|namaste|good (morning|evening|night)|gm|gn)\b/i;
+  const VENT = /\b(tired|thak|give up|haar|rona|crying|depressed|anxiety|akela|alone|worthless|fail ho|nahi ho raha|ni ho rha|demotivat|lost|pareshan)\b/i;
+  const GOAL = /\b(goal|streak|day \d+|done|completed|finished|aaj kiya|workout|studied|padha|target)\b/i;
+  const FIGHT = /\b(stfu|shut up|idiot|stupid|bewakoof|chup kar|bakwaas band)\b/i;
+  const nightIST = () => { const h = (new Date().getUTCHours() + 5.5) % 24; return h >= 23 || h < 6; };
   const seenAuthors = new Set();
+  const aloneCount = new Map(); // authorId -> kitni baar akela reh gaya
   let pending = []; // {authorId, channel, reason, fireAt}
   let recent = [];
   const arm = (m, reason, delayMs) => {
+    const d = nightIST() ? delayMs * 2 : delayMs; // raat ko slow reply
     pending = pending.filter((p) => !(p.authorId === m.author.id && p.channel === m.channel.name));
-    pending.push({ authorId: m.author.id, channel: m.channel.name, reason, fireAt: Date.now() + delayMs });
+    pending.push({ authorId: m.author.id, channel: m.channel.name, reason, fireAt: Date.now() + d });
   };
   setInterval(() => {
     const now = Date.now();
     const due = pending.filter((p) => p.fireAt <= now);
     pending = pending.filter((p) => p.fireAt > now);
-    if (due.length) fire(due[0].reason);
+    if (due.length) {
+      aloneCount.set(due[0].authorId, (aloneCount.get(due[0].authorId) || 0) + 1);
+      fire(due[0].reason);
+    }
   }, 30000).unref?.();
   client.on('messageCreate', (m) => {
     try {
       if (m.author.bot || !m.guild || m.guildId !== config.guildId) return;
       const ch = m.channel?.name;
+      if (ch === 'intro') pending = pending.filter((p) => !(p.reason === 'join-no-intro' && p.authorId === m.author.id));
       if (ch !== 'chat' && ch !== 'progress') return;
       const now = Date.now();
       // Kisi aur human ne bol diya = purane pending cancel (jawab mil gaya)
@@ -81,14 +91,34 @@ export function startControlApi(client, config) {
       const isNew = !seenAuthors.has(m.author.id);
       seenAuthors.add(m.author.id);
       const text = (m.content || '').trim();
-      if (m.mentions.has(client.user)) fire('mention');
+      const flood = recent.filter((r) => r.authorId === m.author.id).length >= 6;
+      if (flood || FIGHT.test(text)) { pending = []; fire('moderation-check'); }
+      else if (m.mentions.has(client.user)) fire('mention');
+      else if (text.length > 280 && VENT.test(text)) fire('vent');
       else if (HELP.test(text)) arm(m, 'help', 60000);
+      else if ((aloneCount.get(m.author.id) || 0) >= 2 && !flowing) arm(m, 'repeat-alone', 120000);
+      else if (m.mentions.users.size > 0) arm(m, 'tag-unanswered', 300000);
       else if (text.includes('?')) arm(m, 'question-unanswered', 180000);
-      else if (GREET.test(text)) arm(m, 'greeting-unanswered', 300000);
+      else if (GOAL.test(text)) arm(m, 'goal-share', 300000);
+      else if (GREET.test(text)) { if (!nightIST()) arm(m, 'greeting-unanswered', 300000); }
       else if (isNew && !flowing) arm(m, 'new-member-alone', 180000);
-      else if (!flowing && recent.length === 0) arm(m, 'quiet-chat', 300000);
+      else if (!flowing && recent.length === 0 && !nightIST()) arm(m, 'quiet-chat', 300000);
       recent.push({ t: now, authorId: m.author.id });
     } catch { /* signal kabhi bot na giraye */ }
+  });
+  // Forum (help/partner/advice) naya post -> 10 min koi reply na kare to
+  client.on('threadCreate', (t) => {
+    try {
+      if (t.guildId !== config.guildId) return;
+      pending.push({ authorId: t.ownerId || 'forum', channel: 'forum', reason: 'forum-new-post', fireAt: Date.now() + (nightIST() ? 1200000 : 600000) });
+    } catch { /* ignore */ }
+  });
+  // Join ke baad 30 min intro na aaye to welcome signal
+  client.on('guildMemberAdd', (mem) => {
+    try {
+      if (mem.guild.id !== config.guildId || mem.user.bot) return;
+      pending.push({ authorId: mem.id, channel: 'join', reason: 'join-no-intro', fireAt: Date.now() + 1800000 });
+    } catch { /* ignore */ }
   });
   client.on('messageReactionAdd', (r, user) => {
     try {
