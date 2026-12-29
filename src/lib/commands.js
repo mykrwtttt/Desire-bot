@@ -77,6 +77,10 @@ export const COMMANDS = [
   { name: 'warnings', description: 'Staff only: show or clear a user warning history', options: [
     sub('show', 'Show warning history', [userOpt()]),
     sub('clear', 'Clear all warnings for a user', [userOpt()])] },
+  { name: 'embed', description: 'Staff only: edit welcome, leave or greet embed with preview', options: [
+    { name: 'type', description: 'Which message to edit', type: 3, required: true,
+      choices: [{ name: 'welcome', value: 'welcome' }, { name: 'leave', value: 'leave' },
+        { name: 'greet', value: 'greet' }] }] },
   { name: 'announce', description: 'Staff only: post an announcement', options: [
     { name: 'message', description: 'Announcement text (markdown links work)', type: 3, required: true, max_length: 2000 },
     { name: 'channel', description: 'Channel to post in (default: #news)', type: 7, required: false, channel_types: [0, 5] },

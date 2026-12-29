@@ -25,6 +25,7 @@ export const PERM = {
   BanMembers: '4',
   Administrator: '8',
   ManageChannels: '16',
+  ManageGuild: '32',
   ManageMessages: '8192',
   ModerateMembers: '1099511627776',
 };
@@ -90,6 +91,7 @@ export const COMMAND_ACCESS = {
   setlevel: A(5, 'none', { target: true }),
   'welcome-test': A(60, 'tested member once in channel welcome message; DM guide has no mention'),
   'leave-test': A(60, 'tested member by DM only'),
+  embed: S(PERM.ManageGuild, 10, 'none'), // Mimu-style builder, staff + Manage Server
 };
 
 export const accessFor = (command) => COMMAND_ACCESS[command] || null;

@@ -46,7 +46,8 @@ export function makeContext(client, config, store, extra = {}) {
     const ck = `${guild.id}:${key}`, hit = channelIds.get(ck);
     if (hit && guild.channels.cache.has(hit)) return guild.channels.cache.get(hit);
     const found = (c.id && guild.channels.cache.get(c.id)) ||
-      (c.name && guild.channels.cache.find(x => x.name.toLowerCase() === c.name)) || null;
+      (c.name && guild.channels.cache.find(x => x.name.toLowerCase() === c.name ||
+        x.name.toLowerCase().endsWith('・' + c.name))) || null;
     if (found) channelIds.set(ck, found.id); else channelIds.delete(ck);
     return found;
   };

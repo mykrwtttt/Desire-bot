@@ -114,6 +114,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
       }
       return;
     }
+    if (interaction.isModalSubmit()) {
+      for (const m of modules)
+        if (ctx.isEnabled(m.name) && await m.onModal?.(interaction, ctx)) return;
+      return;
+    }
     if (interaction.isAutocomplete()) {
       const mod = byCommand.get(interaction.commandName);
       // Typing fires autocomplete repeatedly; 2s per user stops search spam.
@@ -138,7 +143,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     const anywhere = ['help', 'stats', 'ping', 'rank', 'leaderboard', 'streak', 'report', 'profile',
       'translate', 'Translate to English', // on-demand, ephemeral: useful in #chat itself
       'purge', 'ban', 'kick', 'timeout', 'untimeout', 'warn', 'slowmode', 'lock', 'unlock',
-      'warnings', 'announce', // staff tools, ephemeral replies
+      'warnings', 'announce', 'embed', // staff tools, ephemeral replies
       'partner-test', 'support-test']; // staff force runs inside the forum post itself
     if (cmdsId && interaction.channel.id !== cmdsId &&
         !anywhere.includes(command) && !ctx.isOwner(interaction.member) &&

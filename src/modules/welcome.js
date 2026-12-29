@@ -2,6 +2,8 @@ import { Events, PermissionFlagsBits } from 'discord.js';
 
 import { grantAutoRoles } from '../lib/autorole.js';
 import { welcomeBannerFile, WELCOME_BANNER_URL } from '../lib/welcomeBanner.js';
+import { savedTemplate } from '../lib/embedBuilder.js';
+import { templatePayload } from './embedBuilder.js';
 
 // Welcome (da, 2026-12-29 gamified): ONE channel message — mention +
 // banner embed + quest buttons together, no repeated welcome text
@@ -26,13 +28,26 @@ export default {
       const ch = channelOf(guild, key);
       return ch ? `<#${ch.id}>` : `#${key}`;
     };
+    const vars = (member) => ({ user: `<@${member.id}>`,
+      username: member.user.username, server: member.guild.name,
+      count: member.guild.memberCount,
+      streak: getDb().users?.[member.id]?.streak ?? 0 });
     async function sendWelcome(member) {
       const g = member.guild;
       const ch = channelOf(g, 'welcome');
+      const saved = savedTemplate(getDb(), 'welcome');
+      if (saved && ch?.isTextBased()) {
+        const payload = templatePayload(ctx, 'welcome', saved, vars(member), member);
+        if (!saved.buttons.length && ctx.channelButtons)
+          payload.components = ctx.buttons(
+            ctx.channelButtons(g, [['Start quest', 'intro'], ['Read rules', 'rules']]));
+        await ch.send({ content: `${member}`, ...payload,
+          allowedMentions: { parse: [], users: [member.id] } }).catch(() => null);
+      }
       const questButtons = ctx.channelButtons
         ? ctx.buttons(ctx.channelButtons(g, [['Start quest', 'intro'], ['Read rules', 'rules']]))
         : [];
-      if (ch?.isTextBased()) {
+      if (!saved && ch?.isTextBased()) {
         await ch.send({ content: `${member}`,
           embeds: [embed('Welcome to Desire',
             `Your first quest is simple: write today's one small task in ${mention(g, 'intro')}, ` +
@@ -57,6 +72,12 @@ export default {
     }
 
     async function sendLeave(member) {
+      const saved = savedTemplate(getDb(), 'leave');
+      if (saved) {
+        await member.send(templatePayload(ctx, 'leave', saved, vars(member), member))
+          .catch(() => {});
+        return;
+      }
       // DM only — nothing is posted in #chat when someone leaves.
       await member.send({ allowedMentions: { parse: [] }, embeds: [embed('See you again',
         `${SEP}\n\nSad to see you go. The door stays open.\n\n` +

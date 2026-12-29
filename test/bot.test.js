@@ -44,7 +44,7 @@ test('commands defined',()=>{
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
      'rank','profile','leaderboard','xp','setlevel','partner','report','streak','supporter',
-     'nowplaying','loop','shuffle','translate','Translate to English','welcome-test','leave-test','partner-test','support-test','warnings','announce']);
+     'nowplaying','loop','shuffle','translate','Translate to English','welcome-test','leave-test','partner-test','support-test','warnings','embed','announce']);
 });
 test('music queue',()=>{
   const q=new GuildQueue(3), t=n=>({title:n,url:'https://youtu.be/'+n});
@@ -359,20 +359,21 @@ test('plain welcome, DM guide, leave DM only, join button',()=>{
   const leave=src.slice(src.indexOf('async function sendLeave'),src.indexOf('sendWelcomeFn'));
   assert.doesNotMatch(leave,/channelOf|ch\.send/); // DM only, never #chat
   assert.doesNotMatch(src,/Save this link/);
-  // Exactly one plain channel message (mention + welcome to the server,
-  // no embed, no buttons, never auto-deleted) + one DM guide embed.
+  // One channel welcome (saved /embed template OR default banner embed,
+  // never both, never auto-deleted) + one DM guide embed.
   const welcome=src.slice(src.indexOf('async function sendWelcome'),src.indexOf('async function sendLeave'));
-  assert.equal((welcome.match(/ch\.send\(/g)||[]).length,1);
+  assert.equal((welcome.match(/ch\.send\(/g)||[]).length,2); // saved + default branch
+  assert.match(welcome,/if \(!saved && ch\?\.isTextBased\(\)\)/);
   assert.equal((welcome.match(/member\.send\(/g)||[]).length,1);
-  assert.match(welcome,/content: `\$\{member\} welcome to the server`/);
-  const channelSend=welcome.slice(welcome.indexOf('ch.send('),welcome.indexOf('member.send('));
-  assert.doesNotMatch(channelSend,/embeds:|components:|setTimeout|\.delete\(/);
+  assert.match(welcome,/content: `\$\{member\}`/);
+  assert.match(welcome,/WELCOME_BANNER_URL/);
+  assert.doesNotMatch(welcome,/setTimeout|\.delete\(/);
   assert.match(welcome,/Welcome to Desire/);
-  for(const f of ['Daily goals','Progress','Help','Resources','Partner','Levels'])
+  for(const f of ['First quest','Streak','Silent focus','Help','Partner','Levels'])
     assert.ok(welcome.includes(f),f);
   // #daily was removed: the DM must never point at a dead channel.
   assert.doesNotMatch(welcome,/mention\(g, 'daily'\)/);
-  assert.match(welcome,/mention\(g, 'chat'\)/);
+  assert.match(welcome,/mention\(g, 'intro'\)/);
   assert.match(welcome,/member\.send\(\{ allowedMentions: \{ parse: \[\] \}/);
   assert.doesNotMatch(welcome,/memberCount|you are member/);
   assert.equal(cleanWelcomeText('Welcome, you are member **#18**.\n\n👋 Give us your intro in <#123>.'),'');
@@ -894,10 +895,10 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   const welcomeSrc=readFileSync(new URL('../src/modules/welcome.js',import.meta.url),'utf8');
   const sendWelcome=welcomeSrc.slice(welcomeSrc.indexOf('async function sendWelcome'),
     welcomeSrc.indexOf('async function sendLeave'));
-  assert.equal((sendWelcome.match(/ch\.send\(/g)||[]).length,1); // one channel message
+  assert.equal((sendWelcome.match(/ch\.send\(/g)||[]).length,2); // saved/default branch, one fires
   assert.equal((sendWelcome.match(/member\.send\(/g)||[]).length,1); // one DM guide
   assert.doesNotMatch(sendWelcome,/Welcome \$\{member\}/); // no inside repeat
-  assert.match(sendWelcome,/content: `\$\{member\} welcome to the server`/); // plain welcome, single ping
+  assert.match(sendWelcome,/content: `\$\{member\}`/); // mention only, single ping
   const streakSrc=readFileSync(new URL('../src/lib/streak.js',import.meta.url),'utf8');
   assert.doesNotMatch(streakSrc,/started.*\$\{author\}/);
   const indexSrc=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
