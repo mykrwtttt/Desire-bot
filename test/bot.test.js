@@ -374,8 +374,17 @@ test('welcome 30min, leave DM only, no tagline, join button only',()=>{
   assert.match(welcome,/member\.send\(\{ allowedMentions: \{ parse: \[\] \}/);
   assert.match(src,/Start with your intro/);
   assert.doesNotMatch(welcome,/Silent focus/);
-  assert.match(welcome,/Introduce yourself/); // variant A, preview selection pending
-  assert.match(welcome,/Hey, welcome to the server/);
+  assert.match(welcome,/Introduce yourself/);
+  assert.match(welcome,/Read rules/);
+  // Current embed kept: title first inside, no author on top,
+  // Desire + logo in the footer, no member number / intro line.
+  assert.match(src,/WELCOME_VARIANT = 'current'/);
+  assert.match(welcome,/embed\('Welcome to the server'/);
+  assert.doesNotMatch(welcome,/Hey, welcome to the server|Good to have you here/);
+  assert.match(welcome,/author: false,[^}]*footer: 'Desire'/);
+  assert.doesNotMatch(welcome,/memberCount|Give us your intro|you are member/);
+  assert.equal(cleanWelcomeText('Welcome, you are member **#18**.\n\n👋 Give us your intro in <#123>.'),'');
+  assert.equal(cleanWelcomeText('Stay consistent.\n\nGive us your intro in <#123>.'),'Stay consistent.');
 });
 
 import {RULES_BUTTONS,serverMapText,guideText} from '../src/lib/rulesGuide.js';
