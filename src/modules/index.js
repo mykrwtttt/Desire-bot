@@ -21,9 +21,10 @@ import translate from './translate.js';
 import profile from './profile.js';
 import templateReply from './templateReply.js';
 import embedBuilder from './embedBuilder.js';
+import game from './game.js';
 
 // Order matters for onMessage: automod first (can stop the chain by
 // returning false when it deletes), sticky last.
-export const MODULES = [bootsetup, rules, logs, welcome, embedBuilder, automod, moderation, supporter, levels, streak, translate, sticky, social, tickets, music, forum, catchup, profile, templateReply];
+export const MODULES = [bootsetup, rules, logs, welcome, embedBuilder, automod, moderation, supporter, levels, streak, translate, sticky, social, tickets, music, forum, catchup, profile, game, templateReply];
 export const enabledModules = (disabled = []) =>
   MODULES.filter(m => ['bootsetup'].includes(m.name) || !disabled.includes(m.name));

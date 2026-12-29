@@ -73,7 +73,7 @@ function rankOf(db, id) {
 }
 export default {
   name: 'levels',
-  commands: ['rank', 'leaderboard', 'xp', 'setlevel'],
+  commands: ['leaderboard', 'xp', 'setlevel'],
   register(ctx) {
     ctx.client.once(Events.ClientReady, (c) => {
       setTimeout(async () => {

@@ -42,7 +42,7 @@ async function setupGuild(guild, ctx) {
     'lvl 10': [P.UseExternalEmojis, P.UseExternalStickers, P.AttachFiles,
       P.EmbedLinks, P.CreatePublicThreads, P.CreatePrivateThreads,
       P.SendMessagesInThreads, P.AddReactions, P.Stream, P.UseSoundboard,
-      P.UseExternalSounds, P.ChangeNickname, P.PrioritySpeaker],
+      P.UseExternalSounds, P.PrioritySpeaker],
     mod: [P.ManageMessages, P.ModerateMembers, P.KickMembers,
       P.ManageThreads, P.MuteMembers, P.MoveMembers, P.ViewAuditLog],
   };
@@ -65,6 +65,21 @@ async function setupGuild(guild, ctx) {
       }
     });
   }
+
+  // 1a. Nickname = rank, bot-only: members cannot change their own
+  // nickname (da), so [E Rank] name stays true. Strip ChangeNickname
+  // from @everyone and every non-staff role; bot keeps Manage Nicknames
+  // via its own role. Staff roles keep it for moderation.
+  await step('nickname bot-only', async () => {
+    for (const role of guild.roles.cache.values()) {
+      if (['mod', 'admin', 'owner'].includes(role.name.toLowerCase())) continue;
+      if (role.permissions.has(P.ChangeNickname)) {
+        await role.setPermissions(role.permissions.remove(P.ChangeNickname),
+          'Desire bot: nickname is rank, bot-only');
+        done.push(`@${role.name} nickname permission removed`);
+      }
+    }
+  });
 
   // 1b. Auto member role: existing humans missing @member get it now
   // (joined before the bot, or while it was offline). Bots excluded.
@@ -214,6 +229,28 @@ async function setupGuild(guild, ctx) {
       if (!isRemovedDailyChannel(ch, selfCat.id)) continue;
       await ch.delete('Desire bot: daily feature removed');
       done.push('#daily deleted (removed)');
+    }
+  });
+
+  // 2f. Duplicate cleanup (da 2026-12-29): emoji rename made setup
+  // create plain-name copies. Keep the emoji/original channel, delete
+  // duplicate copies of structure channels only. Tickets never touched.
+  await step('duplicate channel cleanup', async () => {
+    const wanted = new Set(STRUCTURE.flatMap(g => g.channels.map(c => c.name)));
+    const groups = {};
+    for (const ch of guild.channels.cache.values()) {
+      const n = normalizeName(ch.name);
+      if (!wanted.has(n) || isTicketChannel(ch)) continue;
+      (groups[n] ??= []).push(ch);
+    }
+    for (const [n, list] of Object.entries(groups)) {
+      if (list.length < 2) continue;
+      list.sort((x, y) => (y.name.includes('・') - x.name.includes('・')) ||
+        x.createdTimestamp - y.createdTimestamp);
+      for (const dup of list.slice(1)) {
+        await dup.delete('Desire bot: duplicate channel cleanup');
+        done.push(`#${dup.name} deleted (duplicate of ${n})`);
+      }
     }
   });
 

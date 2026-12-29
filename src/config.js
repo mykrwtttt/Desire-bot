@@ -44,6 +44,8 @@ export const config = {
     welcome: chan('WELCOME_CHANNEL_ID', 'chat'),
     lounge: chan('LOUNGE_CHANNEL_ID', 'lounge'),
     focus: chan('FOCUS_CHANNEL_ID', 'focus'),
+    quest: chan('QUEST_CHANNEL_ID', 'quest'),
+    guilds: chan('GUILDS_CHANNEL_ID', 'guilds'),
     'ticket-category': chan('TICKET_CATEGORY_ID', '《 tickets 》'),
   },
   roles: {

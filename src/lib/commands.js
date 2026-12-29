@@ -38,8 +38,7 @@ export const COMMANDS = [
   { name: '247', description: 'Mod only: toggle 24/7 stay in lounge voice' },
   { name: 'volume', description: 'Music volume (0-150)', options: [
     { name: 'percent', description: 'Volume percent', type: 4, required: true, min_value: 0, max_value: 150 }] },
-  { name: 'rank', description: 'Show rank card (level, XP, server position)', options: [{ name: 'user', description: 'Whose rank to show', type: 6, required: false }] },
-  { name: 'profile', description: 'Show a member profile (level, streak, supporter, roles)', options: [{ name: 'user', description: 'Whose profile to show', type: 6, required: false }] },
+  { name: 'profile', description: 'Hunter card: rank, level, streak, coins, guild', options: [{ name: 'user', description: 'Whose profile to show', type: 6, required: false }] },
   { name: 'leaderboard', description: 'Top members by XP' },
   { name: 'xp', description: 'Admin only: add, remove or set XP', options: [
     sub('add', 'Add XP to a user', [userOpt(), { name: 'amount', description: 'XP amount', type: 4, required: true, min_value: 1, max_value: 1000000 }]),
@@ -81,6 +80,26 @@ export const COMMANDS = [
     { name: 'type', description: 'Which message to edit', type: 3, required: true,
       choices: [{ name: 'welcome', value: 'welcome' }, { name: 'leave', value: 'leave' },
         { name: 'greet', value: 'greet' }] }] },
+  { name: 'quest', description: 'Your daily quest and guide', options: [
+    sub('setup', 'Start: pick your goal, quest is made from it', [
+      { name: 'goal', description: 'Your goal', type: 3, required: true,
+        choices: ['study','fitness','habits','coding','reading'].map(g => ({ name: g, value: g })) },
+      { name: 'task', description: 'Your task in one line (optional)', type: 3, required: false, max_length: 80 }]),
+    sub('today', "Today's quest"),
+    sub('guide', 'How the whole system works')] },
+  { name: 'coins', description: 'Coins: earn from quest, bump, vote; spend on card perks', options: [
+    sub('balance', 'Your coins'),
+    sub('shop', 'Card perks you can buy'),
+    sub('buy', 'Buy a card perk', [
+      { name: 'perk', description: 'Perk', type: 3, required: true,
+        choices: ['bio','title','colour','photo'].map(g => ({ name: g, value: g })) },
+      { name: 'value', description: 'Your text / hex colour / https photo link', type: 3, required: true, max_length: 500 }])] },
+  { name: 'guild', description: 'Guilds: group with friends, level up together', options: [
+    sub('create', 'Make your guild', [{ name: 'name', description: 'Guild name', type: 3, required: true, max_length: 24 }]),
+    sub('join', 'Join a guild', [{ name: 'name', description: 'Guild name', type: 3, required: true, max_length: 24 }]),
+    sub('leave', 'Leave your guild'),
+    sub('info', 'Your guild members and XP'),
+    sub('invite', 'Invite a friend to your guild', [userOpt()])] },
   { name: 'announce', description: 'Staff only: post an announcement', options: [
     { name: 'message', description: 'Announcement text (markdown links work)', type: 3, required: true, max_length: 2000 },
     { name: 'channel', description: 'Channel to post in (default: #news)', type: 7, required: false, channel_types: [0, 5] },

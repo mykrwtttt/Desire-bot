@@ -58,7 +58,7 @@ export function guideText(mention, SEP) {
     `💡 **Advice** — create a post in ${mention('advice')} for advice and second opinions on study, fitness, habits or life. Be specific and kind. No links there — links only in #promotion.\n\n` +
     `📣 **Promotion** — share your server, social or project link in ${mention('promotion')} only. One post every 24 hours, no repeat spam, no scams. Links in every other channel are removed.\n\n` +
     `🔥 **Streak** — \`/streak show\` is your streak, \`/streak leaderboard\` is the top streaks. Only a photo in ${mention('progress')} on consecutive days counts. Text messages do not count, and neither do chat, help, resources or partner.\n\n` +
-    `⭐ **Levels** — stay active to earn XP. \`/rank\` shows your level, XP and server position; \`/leaderboard\` shows the top members. \`/profile\` shows your level, streak, supporter progress, helper roles and bumps. Level ups land in ${mention('lvl')}.\n\n` +
+    `⭐ **Levels** — stay active to earn XP. \`/profile\` shows your level, XP and server position; \`/leaderboard\` shows the top members. \`/profile\` shows your level, streak, supporter progress, helper roles and bumps. Level ups land in ${mention('lvl')}.\n\n` +
     `🎧 **Music** — paused for now. \`/play\` in ${mention('cmds')} (for ${mention('lounge')}) will say it is being worked on.\n\n` +
     `🌐 **Translate** — do not understand a message? Right-click it → Apps → **Translate to English**, or use \`/translate\` with any text. Only you see the result, nothing in chat changes.\n\n` +
     `🆘 **Report** — \`/report\` opens a private support ticket with the staff. Use it for problems, reports or anything private. Inside the ticket, do not ping staff — support will reach out as fast as they can.\n\n` +

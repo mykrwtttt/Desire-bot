@@ -3,7 +3,8 @@
 // topics/permissions/slowmodes/tags. Deletes only exact obsolete
 // channels: staff #logs/#report (lib/logs.js; storage kept) and the
 // removed #daily in self improvement.
-export const ROLES = ['member', 'updates', 'supporter', 'lvl 5', 'lvl 10', 'mod', 'admin', 'bump', 'help helper', 'resources helper', 'partner helper', 'looking for partner'];
+export const ROLES = ['member', 'updates', 'supporter', 'lvl 5', 'lvl 10', 'mod', 'admin', 'bump', 'help helper', 'resources helper', 'partner helper', 'looking for partner',
+  'rank E', 'rank E+', 'rank D', 'rank D+', 'rank C', 'rank C+', 'rank B', 'rank B+', 'rank A', 'rank A+', 'rank S', 'rank SS', 'rank SSS', 'rank Monarch'];
 
 // perm values: true = allow, false = deny (for @everyone)
 const read = { view: true, history: true, reactions: true, externalEmoji: true, send: false, threads: false, threadSend: false, appCommands: false };
@@ -29,6 +30,8 @@ export const STRUCTURE = [
       topic: 'Ask for advice and second opinions. Be specific, be kind. No links — links only in #promotion.',
       guidelines: 'Ask for advice and second opinions on study, fitness, habits and life decisions. Be specific about your situation and what you have tried. Be kind. No links here — links are allowed only in #promotion. For medical, legal or emergency problems, contact a qualified professional or emergency service.',
       tags: ['study', 'fitness', 'habits', 'life', 'second opinion'], perms: forum },
+    { name: 'quest', type: 'text', topic: 'Your daily quest comes here with your name. Do it with proof, get XP and coins. /quest setup to start, /quest guide to understand.', slowmode: 5, perms: post },
+    { name: 'guilds', type: 'text', topic: 'Guilds: make a group with friends and level up together. /guild create, /guild join.', slowmode: 5, perms: post },
     { name: 'progress', type: 'text', topic: 'Post a progress photo here — only photos count for the streak. No links.', slowmode: 5, perms: post },
     { name: 'help', type: 'forum', topic: 'Dedicated channel for help, advice, and second opinions. Others will help you and guide you.',
       guidelines: 'Ask for help with study, fitness, habits or life problems. Explain what you tried. No links here — links are allowed only in #promotion. Attach a photo or file if it helps explain the problem.',
@@ -65,7 +68,7 @@ export const STRUCTURE = [
   { category: 'tickets', channels: [], private: true },
 ];
 export const styledCategory = (name) => `《 ${name} 》`;
-export const normalizeName = (s) => String(s || '').toLowerCase().replace(/[《》]/g, '').trim().replace(/\s+/g, ' ');
+export const normalizeName = (s) => String(s || '').toLowerCase().replace(/[《》]/g, '').trim().replace(/\s+/g, ' ').replace(/^[^a-z0-9]+・/, '');
 
 // Removed channel cleanup: exact #daily, only inside self improvement.
 export const isRemovedDailyChannel = (ch, selfImprovementCategoryId) =>

@@ -7,14 +7,14 @@ import { logger } from './lib/logger.js';
 // sustained chat can never starve persistence, and tmp+rename keeps the
 // file atomic (a crash mid-write leaves the old db intact).
 const FILE = process.env.DATA_FILE || 'data/db.json';
-const empty = () => ({ users: {}, sticky: {}, rules: {}, tickets: {}, warnings: {}, forums: {}, embeds: {}, greeted: [], bumpMsgs: [], promotion: { users: {} } });
+const empty = () => ({ users: {}, sticky: {}, rules: {}, tickets: {}, warnings: {}, forums: {}, embeds: {}, guilds: {}, greeted: [], bumpMsgs: [], promotion: { users: {} } });
 let db = empty(), timer = null, dirtySince = 0, writing = false, redirty = false;
 try {
   if (existsSync(FILE)) db = { ...empty(), ...JSON.parse(readFileSync(FILE, 'utf8')) };
   // Daily feature removed: drop its saved state, keep everything else.
   delete db.lastDailyPost;
   db.promotion ??= { users: {} }; db.promotion.users ??= {};
-  db.embeds ??= {}; db.greeted ??= [];
+  db.embeds ??= {}; db.guilds ??= {}; db.greeted ??= [];
   for (const rec of Object.values(db.users || {})) delete rec.lastDaily;
 } catch (e) {
   logger.error('bot', 'db load failed, starting empty:', e.message);

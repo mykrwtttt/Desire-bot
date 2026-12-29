@@ -19,12 +19,15 @@ export const HELP_PAGES = [
     id: 'member', title: 'Member', level: 0, emoji: '⭐',
     intro: 'Your level, profile and place in Desire.',
     lines: [
-      cmd('/rank [user]', 'level, XP and rank card'),
-      cmd('/profile [user]', 'level, streak, supporter, helper roles and bumps'),
+      cmd('/profile [user]', 'hunter card: rank, level, streak, coins, guild'),
+      cmd('/quest setup', 'pick your goal, get a daily quest'),
+      cmd('/quest today', "today's quest"),
+      cmd('/coins shop', 'spend coins on card perks'),
+      cmd('/guild create', 'make a group with friends'),
       cmd('/leaderboard', 'top members by XP'),
       cmd('/supporter', 'your supporter progress'),
     ],
-    note: 'Most commands live in #cmds. Profile and rank work anywhere.',
+    note: 'Most commands live in #cmds. Profile and quest work anywhere.',
   },
   {
     id: 'progress', title: 'Progress & Partner', level: 0, emoji: '🔥',

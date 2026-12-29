@@ -43,8 +43,8 @@ test('commands defined',()=>{
   assert.deepEqual(COMMANDS.map(c=>c.name),
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
-     'rank','profile','leaderboard','xp','setlevel','partner','report','streak','supporter',
-     'nowplaying','loop','shuffle','translate','Translate to English','welcome-test','leave-test','partner-test','support-test','warnings','embed','announce']);
+     'profile','leaderboard','xp','setlevel','partner','report','streak','supporter',
+     'nowplaying','loop','shuffle','translate','Translate to English','welcome-test','leave-test','partner-test','support-test','warnings','embed','quest','coins','guild','announce']);
 });
 test('music queue',()=>{
   const q=new GuildQueue(3), t=n=>({title:n,url:'https://youtu.be/'+n});
@@ -393,7 +393,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   for(const c of ['help, partner, bump and mentions','After 2 days, the bot asks if it is resolved','mentions 2–3 helpers, online first, best match first','No reply for 7 days — the post closes','selected looking for a partner in onboarding','your role is removed and the post closes','the post closes, but your role stays','Bump 5 times and the bot gives you supporter','Vote on Top.gg'])
     assert.ok(guide.includes(c),c);
   assert.doesNotMatch(guide,/buddy/i);
-  for(const c of ['/partner found','/streak show','/rank','/leaderboard','/play','/report','/supporter','/help','/translate'])
+  for(const c of ['/partner found','/streak show','/profile','/leaderboard','/play','/report','/supporter','/help','/translate'])
     assert.ok(guide.includes(c),c);
   for(const r of ['@help helper','@resources helper','@partner helper','@supporter','@lvl 5','@lvl 10','@member','@looking for partner','5 successful bumps','10 helpful replies'])
     assert.ok(guide.includes(r),r);
@@ -733,7 +733,7 @@ test('profile, warnings, announce commands',async()=>{
     user:{id:'u1',username:'da',displayAvatarURL:()=>'ava'},
     guild:{members:{cache:new Map([['u1',member]]),fetch:async()=>member}},
     options:{getUser:()=>null},reply:async p=>{payload=p;}},pctx);
-  assert.match(payload.embeds[0].title,/Da · profile/);
+  assert.match(payload.embeds[0].title,/\[E Rank\] Da · hunter card/);
   assert.match(payload.embeds[0].description,/Level 2/);
   assert.match(payload.embeds[0].description,/Bumps:\*\* 5/);
   assert.equal(payload.embeds[0].thumbnail,'ava');
@@ -1304,7 +1304,7 @@ import {FORUMS} from '../src/lib/forum.js';
 test('advice forum + promotion replace daily, link rules, 24h cooldown',()=>{
   const self=STRUCTURE.find(g=>g.category==='self improvement');
   assert.deepEqual(self.channels.map(c=>c.name),
-    ['advice','progress','help','resources','partner','promotion']);
+    ['advice','quest','guilds','progress','help','resources','partner','promotion']);
   const advice=self.channels[0], promotion=self.channels.at(-1);
   assert.equal(advice.type,'forum');
   assert.deepEqual(advice.tags,['study','fitness','habits','life','second opinion']);

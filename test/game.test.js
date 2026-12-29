@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { rankForLevel, questFor, completeQuest, applyPenalty, awardCoins,
+  buyPerk, createGuild, joinGuild, leaveGuild, helpProofOk, replyProofOk } from '../src/lib/game.js';
+import { normalizeName, STRUCTURE } from '../src/lib/structure.js';
+
+test('ranks climb slowly, many ranks', () => {
+  assert.equal(rankForLevel(0), 'E'); assert.equal(rankForLevel(5), 'D');
+  assert.equal(rankForLevel(12), 'C'); assert.equal(rankForLevel(57), 'S');
+  assert.equal(rankForLevel(100), 'Monarch');
+});
+test('personalized quest is stable per day and uses goal task', () => {
+  const rec = { game: { goal: 'study', task: 'physics ch 9' } };
+  const a = questFor('u1', '2026-12-30', rec), b = questFor('u1', '2026-12-30', rec);
+  assert.deepEqual(a, b); assert.ok(a.xp > 0);
+});
+test('quest reward once only, penalty once only', () => {
+  const rec = { xp: 100, game: { goal: 'habits' } };
+  rec.game.quest = questFor('u1', '2026-12-30', rec);
+  assert.equal(completeQuest(rec, '2026-12-30').ok, true);
+  assert.equal(completeQuest(rec, '2026-12-30').ok, false);
+  const rec2 = { xp: 10, game: { quest: { date: '2026-12-29', done: false } } };
+  assert.equal(applyPenalty(rec2, '2026-12-30').ok, true);
+  assert.equal(rec2.xp, 0);
+  assert.equal(applyPenalty(rec2, '2026-12-30').ok, false);
+});
+test('coins cooldown and shop', () => {
+  const rec = {};
+  assert.equal(awardCoins(rec, 'bump', 1000).ok, true);
+  assert.equal(awardCoins(rec, 'bump', 2000).ok, false);
+  assert.equal(buyPerk(rec, 'bio', 'hi').ok, false); // only 10 coins
+  rec.game.coins = 150;
+  assert.equal(buyPerk(rec, 'bio', 'boards 2027').ok, true);
+  assert.equal(rec.game.card.bio, 'boards 2027');
+  assert.equal(buyPerk(rec, 'photo', 'http://x').ok, false);
+});
+test('guild create join leave, one guild only', () => {
+  const db = { users: {}, guilds: {} };
+  const a = {}, b = {};
+  assert.equal(createGuild(db, 'u1', 'Night Owls', a).ok, true);
+  assert.equal(createGuild(db, 'u1', 'Other', a).ok, false);
+  assert.equal(joinGuild(db, 'u2', 'night owls', b).ok, true);
+  assert.equal(leaveGuild(db, 'u1', a).ok, true);
+  assert.equal(db.guilds['night owls'].leader, 'u2');
+});
+test('anti-cheat proof rules', () => {
+  assert.equal(helpProofOk({ words: 3, isOwnPost: false }), false);
+  assert.equal(helpProofOk({ words: 9, isOwnPost: true }), false);
+  assert.equal(helpProofOk({ words: 9, isOwnPost: false }), true);
+  assert.equal(replyProofOk({ repliedAuthorId: 'u1', userId: 'u1' }), false);
+});
+test('emoji channel names normalize, quest channel in structure', () => {
+  assert.equal(normalizeName('📜・rules'), 'rules');
+  const names = STRUCTURE.flatMap(g => g.channels.map(c => c.name));
+  assert.ok(names.includes('quest') && names.includes('guilds'));
+  assert.equal(new Set(names).size, names.length);
+});
+import { nicknameWithRank } from '../src/lib/game.js';
+test('nickname bracket rank clear', () => {
+  assert.equal(nicknameWithRank('mykrwt', 'E'), '[E Rank] mykrwt');
+  assert.equal(nicknameWithRank('[E Rank] mykrwt', 'S'), '[S Rank] mykrwt');
+});
