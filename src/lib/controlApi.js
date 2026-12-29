@@ -99,7 +99,7 @@ export function startControlApi(client, config) {
   client.on('messageCreate', async (m) => {
     try {
       if (m.author.bot || !m.guild || m.guildId !== config.guildId) return;
-      userDb.recordMessage(m); // har channel se user file update (goal #intro se)
+      userDb.recordMessage(m); // short memory update, message text save ni hota
       if (m.channel?.name !== 'chat') return;
       lastChatAt = Date.now();
       // Kisi aur ne bol diya = hi ka jawab mil gaya, pending cancel

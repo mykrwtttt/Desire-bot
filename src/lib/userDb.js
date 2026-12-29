@@ -1,10 +1,11 @@
-// Per-user database (da, 2026-12-29): har member ki alag file
-// data/users/<id>-<username>.json taaki Brew ko poora context na
-// padhna pade — jiska reply aaya, sirf usi ki file API se le lo.
+// Per-user short memory (da, 2026-12-29): har member ki alag file
+// data/users/<id>-<username>.json, par sirf short memory — naam,
+// class, goal, problem, chhote notes. Full messages save ni hote;
+// context ke liye Brew API se last thode messages hi check karega.
 // Files host pe rehti hain; bootstrap tarball extract data/ ko
 // delete ni karta (repo me data/users hai hi ni), isliye restart
 // pe data bacha rehta hai. Writes atomic (tmp+rename), debounced.
-import { readFileSync, existsSync, readdirSync, mkdirSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { writeFile, rename, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -14,6 +15,18 @@ const timers = new Map();
 const safe = (s) => String(s || 'user').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 32) || 'user';
 const fileFor = (r) => join(DIR, `${r.id}-${safe(r.username)}.json`);
 
+// Purani file (recent messages wali) ko short memory me badlo.
+function slim(r) {
+  return {
+    id: r.id, username: r.username, displayName: r.displayName ?? null,
+    class: r.class ?? null, goal: r.goal ?? null, problem: r.problem ?? null,
+    notes: (r.notes || []).map((n) => (typeof n === 'string' ? n : n.text))
+      .filter(Boolean).map((n) => n.slice(0, 120)).slice(-10),
+    aloneCount: r.aloneCount || 0, messageCount: r.messageCount || 0,
+    joinedAt: r.joinedAt ?? null, lastSeenAt: r.lastSeenAt ?? null,
+  };
+}
+
 function loadAll() {
   try {
     mkdirSync(DIR, { recursive: true });
@@ -21,7 +34,7 @@ function loadAll() {
       if (!f.endsWith('.json')) continue;
       try {
         const r = JSON.parse(readFileSync(join(DIR, f), 'utf8'));
-        if (r?.id) cache.set(r.id, r);
+        if (r?.id) cache.set(r.id, slim(r));
       } catch { /* ek kharab file baaki na giraye */ }
     }
   } catch (e) { console.error('userDb load failed:', e.message); }
@@ -45,10 +58,9 @@ export function touchUser(user, member) {
   let r = cache.get(user.id);
   const now = new Date().toISOString();
   if (!r) {
-    r = { id: user.id, username: user.username, displayName: member?.displayName ?? null,
-      joinedAt: member?.joinedAt?.toISOString() ?? null, firstSeenAt: now,
-      goal: null, problem: null, notes: [], aloneCount: 0, messageCount: 0,
-      lastSeenAt: now, lastChannel: null, lastMessage: null, recent: [] };
+    r = slim({ id: user.id, username: user.username,
+      displayName: member?.displayName ?? null,
+      joinedAt: member?.joinedAt?.toISOString() ?? null, lastSeenAt: now });
     cache.set(user.id, r);
   }
   if (user.username) r.username = user.username;
@@ -62,18 +74,17 @@ export function touchUser(user, member) {
 export function recordMessage(m) {
   const r = touchUser(m.author, m.member);
   r.messageCount += 1;
-  r.lastChannel = m.channel?.name ?? null;
-  r.lastMessage = (m.content || '').slice(0, 300);
-  r.recent.push({ at: m.createdAt.toISOString(), channel: r.lastChannel,
-    text: (m.content || '').slice(0, 200) });
-  if (r.recent.length > 15) r.recent = r.recent.slice(-15);
-  // #intro se goal/problem uthao (Name/Goal/Current Problem format)
-  if (r.lastChannel === 'intro') {
+  // Sirf #intro se short memory uthao (Name/Class/Goal/Problem).
+  // Message ka text save ni hota.
+  if (m.channel?.name === 'intro') {
     const t = m.content || '';
     const goal = t.match(/goal\s*[:\-]\s*(.+)/i)?.[1]?.trim();
     const problem = t.match(/(?:current\s*)?problem\s*[:\-]\s*(.+)/i)?.[1]?.trim();
-    if (goal) r.goal = goal.slice(0, 200);
-    if (problem) r.problem = problem.slice(0, 200);
+    const cls = t.match(/class\s*[:\-]?\s*(\d{1,2})/i)?.[1]
+      || t.match(/\b(\d{1,2})(?:st|nd|rd|th)\s*(?:class|grade)?\b/i)?.[1];
+    if (goal) r.goal = goal.slice(0, 120);
+    if (problem) r.problem = problem.slice(0, 120);
+    if (cls) r.class = cls;
   }
   persist(r);
   return r;
@@ -95,18 +106,21 @@ export function getUser(idOrName) {
 export function listUsers() {
   return [...cache.values()].map((r) => ({
     id: r.id, username: r.username, displayName: r.displayName,
-    joinedAt: r.joinedAt, goal: r.goal, aloneCount: r.aloneCount,
+    class: r.class, goal: r.goal, aloneCount: r.aloneCount,
     messageCount: r.messageCount, lastSeenAt: r.lastSeenAt }));
 }
 
 export function updateUser(id, patch) {
   const r = getUser(id);
   if (!r) return null;
-  if (typeof patch.goal === 'string') r.goal = patch.goal.slice(0, 200);
-  if (typeof patch.problem === 'string') r.problem = patch.problem.slice(0, 200);
+  if (typeof patch.class === 'string' || typeof patch.class === 'number')
+    r.class = String(patch.class).slice(0, 20);
+  if (typeof patch.goal === 'string') r.goal = patch.goal.slice(0, 120);
+  if (typeof patch.problem === 'string') r.problem = patch.problem.slice(0, 120);
   if (typeof patch.note === 'string' && patch.note.trim()) {
-    r.notes.push({ at: new Date().toISOString(), text: patch.note.slice(0, 300) });
-    if (r.notes.length > 30) r.notes = r.notes.slice(-30);
+    const note = patch.note.trim().slice(0, 120);
+    if (!r.notes.includes(note)) r.notes.push(note);
+    if (r.notes.length > 10) r.notes = r.notes.slice(-10);
   }
   persist(r);
   return r;
