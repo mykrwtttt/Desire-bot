@@ -17,7 +17,7 @@ export const STRUCTURE = [
     { name: 'entrance', type: 'text', topic: 'Start here. Rules, server map, guide and tickets.', perms: read },
     { name: 'news', type: 'text', topic: 'Server updates and announcements.', perms: read },
     { name: 'intro', type: 'text', topic: 'Introduce yourself: name, goal, current problem. No links — links only in #promotion.', perms: post },
-    { name: 'ranks', type: 'text', topic: 'How XP, levels and hunter ranks work.', perms: read },
+    { name: 'ranks', type: 'text', topic: 'Rank upgrades are announced here.', perms: read },
     { name: 'lvl', type: 'text', topic: 'Level ups land here. Keep going.', perms: read },
     { name: 'bump', type: 'text', topic: 'Bump the server here and help Desire grow.', slowmode: 5,
       perms: { ...post, appCommands: true } },

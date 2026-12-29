@@ -1,5 +1,5 @@
 import { Events } from 'discord.js';
-import { xpGain, canGainXp, levelFromXp, levelProgress, xpForLevel, LEVEL_REWARDS, rewardSync, isProgressXpPost, XP_DAILY_GAIN_CAP } from '../lib/xp.js';
+import { xpGain, canGainXp, levelFromXp, levelProgress, xpForLevel, xpToNextLevel, LEVEL_REWARDS, rewardSync, isProgressXpPost, XP_DAILY_GAIN_CAP } from '../lib/xp.js';
 import { progressBar, pct, UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 import { contentHash, dailyCap } from '../lib/anticheat.js';
 import { syncRankRole } from './game.js';
@@ -139,8 +139,9 @@ export function testRankData(currentLevel = 0, rankChoice = null) {
     ? Math.max(0, RANKS.findIndex(([, r]) => r === rankChoice))
     : Math.min(RANKS.length - 1, curIdx + 1);
   const [level, rank] = RANKS[idx];
+  // Halfway through the level, so the test bar shows a real fill.
   return { oldRank: idx > 0 ? RANKS[idx - 1][1] : rank, rank, level,
-    xp: xpForLevel(level) + 240 };
+    xp: xpForLevel(level) + Math.floor(xpToNextLevel(level) / 2) };
 }
 
 export default {

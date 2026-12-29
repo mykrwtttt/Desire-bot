@@ -1679,7 +1679,7 @@ test('rank-up card + announcement: mention, filled template photo',async()=>{
 
 import {resetAllLevels,testRankData} from '../src/modules/levels.js';
 test('level reset-all: XP 0, reward roles off, Rank E, nickname sync',async()=>{
-  assert.deepEqual(testRankData(0),{oldRank:'E',rank:'D',level:5,xp:1390});
+  assert.deepEqual(testRankData(0),{oldRank:'E',rank:'D',level:5,xp:1387});
   assert.equal(testRankData(5,'S').oldRank,'A');
   const roles={lvl5:{id:'r5',name:'lvl 5'},lvl10:{id:'r10',name:'lvl 10'}};
   const rankRoles=['E','D','C','B','A','S','SS'].map(r=>({id:'rank'+r,name:'rank '+r}));
@@ -1714,4 +1714,23 @@ test('level reset-all: XP 0, reward roles off, Rank E, nickname sync',async()=>{
   assert.ok(b.roles.cache.has('rankE') && !b.roles.cache.has('rankC'));
   assert.equal(a.nickname,'alpha [E Rank]');
   assert.equal(b.nickname,'beta [E Rank]');
+});
+
+import {cleanupRanksCard} from '../src/modules/ranks.js';
+test('ranks cleanup: old pinned card deleted, announcements kept',async()=>{
+  let deleted=[];
+  const mk=(id,title,author='bot1')=>({id,author:{id:author},
+    embeds:title?[{title}]:[],delete:async()=>{deleted.push(id);}});
+  const card=mk('c1','Ranks'), ann=mk('a1',null), memberMsg=mk('m1','Ranks','u9');
+  const ch={name:'﹒ranks',isTextBased:()=>true,messages:{
+    fetchPins:async()=>({items:[{message:card}]}),
+    fetch:async(arg)=>typeof arg==='string'?card:new Map(
+      [['c1',card],['a1',ann],['m1',memberMsg]])}};
+  const guild={id:'g1',channels:{cache:new Map([['r1',ch]])}};
+  const db={ranks:{g1:'c1'}};
+  const ctx={channelOf:()=>ch,getDb:()=>db,save:()=>{},
+    client:{user:{id:'bot1'}}};
+  assert.equal(await cleanupRanksCard(guild,ctx),1);
+  assert.deepEqual(deleted,['c1']);
+  assert.equal(db.ranks.g1,undefined);
 });

@@ -100,18 +100,23 @@ export function rankUpCardPng({ username, level = 0, oldRank = '', rank = 'E',
     ctx.fillStyle = grad;
     ctx.shadowColor = 'rgba(60,160,255,0.9)'; ctx.shadowBlur = 16 * S;
     ctx.beginPath();
-    ctx.roundRect(644 * S, 682 * S, Math.max(36 * S, 1372 * S * pct), 52 * S, 14 * S);
+    // Fill the bar's full inner height; a minimum pill width keeps
+    // a small progress readable instead of a blob.
+    ctx.roundRect(644 * S, 678 * S, Math.max(76 * S, 1372 * S * pct), 60 * S, 16 * S);
     ctx.fill();
     ctx.shadowBlur = 0;
   }
-  // Replace the template's placeholder "0 / 1000" with real numbers.
-  const cover = ctx.createLinearGradient(2038 * S, 660 * S, 2290 * S, 752 * S);
+  // Replace the template's placeholder "0 / 1000" with real numbers,
+  // right-aligned inside the card so the score never runs off edge.
+  const cover = ctx.createLinearGradient(2028 * S, 660 * S, 2276 * S, 752 * S);
   cover.addColorStop(0, '#071c42'); cover.addColorStop(1, '#04122e');
   ctx.fillStyle = cover;
-  ctx.beginPath(); ctx.roundRect(2038 * S, 660 * S, 252 * S, 92 * S, 12 * S); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(2028 * S, 660 * S, 248 * S, 92 * S, 12 * S); ctx.fill();
   const nums = xpNext > 0 ? `${xp} / ${xpNext}` : 'MAX';
-  text(ctx, nums, 2052 * S, 724 * S, fit(ctx, nums, 228 * S, 44 * S),
+  ctx.textAlign = 'right';
+  text(ctx, nums, 2258 * S, 724 * S, fit(ctx, nums, 218 * S, 44 * S),
     { color: '#cfe6ff' });
+  ctx.textAlign = 'left';
   return cv.toBuffer('image/png');
 }
 

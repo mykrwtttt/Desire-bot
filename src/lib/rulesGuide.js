@@ -12,7 +12,7 @@ const PURPOSE = {
   news: 'server updates',
   intro: 'introduce yourself — name, goal, current problem',
   lvl: 'level ups land here',
-  ranks: 'how XP, levels and hunter ranks work',
+  ranks: 'rank upgrades announced here, with your rank-up card',
   bump: 'bump the server and help Desire grow',
   chat: 'talk here — daily goals, wins, random thoughts',
   cmds: 'bot commands live here — try /help',
