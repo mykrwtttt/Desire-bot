@@ -61,13 +61,9 @@ export function findRanksChannel(guild, ctx) {
     .find(c => norm(c.name) === 'ranks' && c.isTextBased?.()) || null;
 }
 
-// Rank upgrade announcement (da, 2026-12-30): the ranks channel is
-// like the lvl channel, but for rank upgrades — @user mention, then
-// their filled rank-up template photo below it. Nothing else.
-export async function announceRankUp(guild, ctx, user,
+// Filled rank-up template photo for a user (avatar fetched live).
+export async function rankUpCardFor(user,
   { oldRank = '', rank, level = 0, xp = 0 } = {}) {
-  const ch = findRanksChannel(guild, ctx);
-  if (!ch || !user || !rank) return null;
   const rankLevel = RANKS.find(([, r]) => r === rank)?.[0] ?? 0;
   const next = nextRank(level);
   const xpInRank = Math.max(0, xp - xpForLevel(rankLevel));
@@ -78,8 +74,17 @@ export async function announceRankUp(guild, ctx, user,
     const res = await fetch(url);
     if (res.ok) avatar = Buffer.from(await res.arrayBuffer());
   } catch { /* empty circle stays */ }
-  const card = rankUpCardPng({ username: user.username, level, oldRank,
+  return rankUpCardPng({ username: user.username, level, oldRank,
     rank, xp: xpInRank, xpNext: xpSpan, avatar });
+}
+
+// Rank upgrade announcement (da, 2026-12-30): the ranks channel is
+// like the lvl channel, but for rank upgrades — @user mention, then
+// their filled rank-up template photo below it. Nothing else.
+export async function announceRankUp(guild, ctx, user, data = {}) {
+  const ch = findRanksChannel(guild, ctx);
+  if (!ch || !user || !data.rank) return null;
+  const card = await rankUpCardFor(user, data);
   return ch.send({ content: `<@${user.id}>`,
     allowedMentions: { parse: [], users: [user.id] },
     files: [{ attachment: card, name: 'rank-up.png' }] }).catch(() => null);

@@ -46,6 +46,21 @@ export const COMMANDS = [
     sub('set', 'Set a user XP total', [userOpt(), { name: 'amount', description: 'XP total', type: 4, required: true, min_value: 0, max_value: 10000000 }])] },
   { name: 'setlevel', description: 'Admin only: set a user level', options: [
     userOpt(), { name: 'level', description: 'Level (0-200)', type: 4, required: true, min_value: 0, max_value: 200 }] },
+  { name: 'level', description: 'Admin only: level set/add/remove/reset/reset-all/test', options: [
+    sub('set', 'Set a user level (roles + nickname sync)', [userOpt(),
+      { name: 'level', description: 'Level (0-200)', type: 4, required: true, min_value: 0, max_value: 200 }]),
+    sub('add', 'Add levels to a user (roles + nickname sync)', [userOpt(),
+      { name: 'levels', description: 'Levels to add (1-200)', type: 4, required: true, min_value: 1, max_value: 200 }]),
+    sub('remove', 'Remove levels from a user (roles + nickname sync)', [userOpt(),
+      { name: 'levels', description: 'Levels to remove (1-200)', type: 4, required: true, min_value: 1, max_value: 200 }]),
+    sub('reset', 'Reset one user to level 0 / Rank E', [userOpt()]),
+    sub('reset-all', 'Reset EVERYONE to level 0 / Rank E (roles + nicknames sync)', [
+      { name: 'confirm', description: 'Must be true — this resets every member', type: 5, required: true }]),
+    sub('test', 'Test the rank-up card (no XP/role change)', [
+      { name: 'user', description: 'Whose card to test (default: you)', type: 6, required: false },
+      { name: 'rank', description: 'Rank to show (default: next rank)', type: 3, required: false,
+        choices: ['E','D','C','B','A','S','SS'].map(r => ({ name: `Rank ${r}`, value: r })) },
+      { name: 'post', description: 'Post it in the ranks channel like a real rank-up', type: 5, required: false }])] },
   { name: 'partner', description: 'Looking for a partner role on/off', options: [
     sub('looking', 'Get the looking-for-partner role'),
     sub('found', 'Partner found / no longer looking: role off, partner posts closed')] },

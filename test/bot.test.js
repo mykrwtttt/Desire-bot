@@ -43,7 +43,7 @@ test('commands defined',()=>{
   assert.deepEqual(COMMANDS.map(c=>c.name),
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
-     'profile','leaderboard','xp','setlevel','partner','report','streak','supporter',
+     'profile','leaderboard','xp','setlevel','level','partner','report','streak','supporter',
      'nowplaying','loop','shuffle','translate','Translate to English','warnings','embed','quest','coins','guild','announce']);
 });
 test('music queue',()=>{
@@ -267,6 +267,10 @@ test('admin xp commands + settings',()=>{
   assert.deepEqual(xp.options.map(o=>o.name),['add','remove','set']);
   assert.equal(xp.default_member_permissions,'8');
   assert.equal(sl.default_member_permissions,'8');
+  const lvl=COMMANDS.find(c=>c.name==='level');
+  assert.deepEqual(lvl.options.map(o=>o.name),
+    ['set','add','remove','reset','reset-all','test']);
+  assert.equal(lvl.default_member_permissions,'8');
   assert.equal(COMMANDS.find(c=>c.name==='setup'),undefined); // removed, hardcoded defaults
   for (const n of ['welcome-test','leave-test','partner-test','support-test','test'])
     assert.equal(COMMANDS.find(x=>x.name===n),undefined,n+' removed');
@@ -1671,4 +1675,43 @@ test('rank-up card + announcement: mention, filled template photo',async()=>{
     const src=readFileSync(new URL('../'+f,import.meta.url),'utf8');
     assert.match(src,/announceRankUp/,f);
   }
+});
+
+import {resetAllLevels,testRankData} from '../src/modules/levels.js';
+test('level reset-all: XP 0, reward roles off, Rank E, nickname sync',async()=>{
+  assert.deepEqual(testRankData(0),{oldRank:'E',rank:'D',level:5,xp:1390});
+  assert.equal(testRankData(5,'S').oldRank,'A');
+  const roles={lvl5:{id:'r5',name:'lvl 5'},lvl10:{id:'r10',name:'lvl 10'}};
+  const rankRoles=['E','D','C','B','A','S','SS'].map(r=>({id:'rank'+r,name:'rank '+r}));
+  const mkMember=(id,name,held)=>{ const m={id,displayName:name,nickname:name+' [D Rank]',
+    user:{id,bot:false,tag:name+'#1'},
+    guild:null,
+    roles:{cache:new Map(held.map(r=>[r.id,r])),
+      add:async(r)=>{m.roles.cache.set(r.id,r);},
+      remove:async(r)=>{m.roles.cache.delete(r.id);}},
+    setNickname:async(n)=>{m.nickname=n; m.displayName=n;}};
+    return m; };
+  const a=mkMember('u1','alpha',[roles.lvl5,rankRoles[1]]);
+  const b=mkMember('u2','beta',[roles.lvl5,roles.lvl10,rankRoles[2]]);
+  const roleCache=new Map(rankRoles.map(r=>[r.id,r]));
+  roleCache.find=(fn)=>[...roleCache.values()].find(fn); // discord.js Collection
+  const guild={id:'g1',ownerId:'owner',
+    roles:{cache:roleCache},
+    members:{cache:new Map([['u1',a],['u2',b]]),
+      fetch:async()=>guild.members.cache}};
+  a.guild=guild; b.guild=guild;
+  const db={users:{u1:{xp:2000,seededFromRole:5},u2:{xp:9000},ghost:{xp:500}}};
+  const ctx={getDb:()=>db,save:()=>{},log:async()=>{},
+    roleOf:(g,k)=>roles[k]||null,
+    user:(id)=>db.users[id]??={xp:0}};
+  const r=await resetAllLevels(guild,ctx,'da#1');
+  assert.equal(r.members,2);
+  assert.equal(db.users.u1.xp,0); assert.equal(db.users.u2.xp,0);
+  assert.equal(db.users.ghost.xp,0);
+  assert.equal(db.users.u1.seededFromRole,undefined);
+  assert.ok(!a.roles.cache.has('r5') && !b.roles.cache.has('r10'));
+  assert.ok(a.roles.cache.has('rankE') && !a.roles.cache.has('rankD'));
+  assert.ok(b.roles.cache.has('rankE') && !b.roles.cache.has('rankC'));
+  assert.equal(a.nickname,'alpha [E Rank]');
+  assert.equal(b.nickname,'beta [E Rank]');
 });

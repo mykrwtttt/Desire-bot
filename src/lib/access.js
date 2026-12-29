@@ -89,6 +89,7 @@ export const COMMAND_ACCESS = {
   // Admin / owner commands.
   xp: A(5, 'none', { target: true }),
   setlevel: A(5, 'none', { target: true }),
+  level: A(5, 'none', { target: true, subcommand: true }),
   embed: S(PERM.ManageGuild, 10, 'none'), // Mimu-style builder, staff + Manage Server
 };
 

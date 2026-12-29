@@ -95,6 +95,10 @@ export const HELP_PAGES = [
     id: 'admin', title: 'Admin', level: 2, emoji: '👑',
     intro: 'Admin and owner only.',
     lines: [
+      cmd('/level set|add|remove <user> <levels>', 'set/add/remove levels, roles + nickname sync'),
+      cmd('/level reset <user>', 'reset one member to level 0 / Rank E'),
+      cmd('/level reset-all confirm:true', 'reset everyone to level 0 / Rank E, roles + nicknames sync'),
+      cmd('/level test [user] [rank] [post]', 'test the rank-up card, no XP/role change'),
       cmd('/xp add|remove|set <user> <amount>', 'change a member\'s XP, level roles sync'),
       cmd('/setlevel <user> <level>', 'set a member\'s level directly'),
     ],
