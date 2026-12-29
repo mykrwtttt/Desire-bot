@@ -1,25 +1,34 @@
 // Solo Leveling system cards, clear words, smooth font (no pixel font).
 // Hunter card: empty aesthetic template (boxes/rank places kept) with
 // profile, name, level, rank, streak, XP overlaid per player.
-// Quest card: same system style, quest + reward overlaid.
+// Quest card: da's purple neon frame, round pfp top-center with a
+// rounded neon border, quest text inside the frame.
 import { createCanvas, Image, GlobalFonts } from '@napi-rs/canvas';
-import { HUNTER_TEMPLATE_B64, RANKUP_TEMPLATE_B64, FONT_BOLD_B64, FONT_REG_B64 } from './cardAssets.js';
+import { HUNTER_TEMPLATE_B64, RANKUP_TEMPLATE_B64, QUEST_FRAME_B64,
+  FONT_BOLD_B64, FONT_REG_B64, QUEST_FONT_DISPLAY_B64,
+  QUEST_FONT_BODY_B64 } from './cardAssets.js';
 
-let ready = false, template = null, rankUpTemplate = null;
+let ready = false, template = null, rankUpTemplate = null, questFrame = null;
 function setup() {
   if (ready) return;
   GlobalFonts.register(Buffer.from(FONT_BOLD_B64, 'base64'), 'DesireBold');
   GlobalFonts.register(Buffer.from(FONT_REG_B64, 'base64'), 'DesireSans');
+  // Quest card fonts (da, 2026-12-30): cleaner/premium than DejaVu.
+  GlobalFonts.register(Buffer.from(QUEST_FONT_DISPLAY_B64, 'base64'), 'QuestDisplay');
+  GlobalFonts.register(Buffer.from(QUEST_FONT_BODY_B64, 'base64'), 'QuestBody');
   template = new Image();
   template.src = Buffer.from(HUNTER_TEMPLATE_B64, 'base64');
   rankUpTemplate = new Image();
   rankUpTemplate.src = Buffer.from(RANKUP_TEMPLATE_B64, 'base64');
+  questFrame = new Image();
+  questFrame.src = Buffer.from(QUEST_FRAME_B64, 'base64');
   ready = true;
 }
 const clean = (v, max = 24) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max) || 'member';
-function text(ctx, str, x, y, size, { bold = true, color = '#f5faff', glow = true } = {}) {
+function text(ctx, str, x, y, size, { bold = true, color = '#f5faff', glow = true,
+  glowColor = 'rgba(60,160,255,0.9)' } = {}) {
   ctx.font = `${size}px ${bold ? 'DesireBold' : 'DesireSans'}`;
-  if (glow) { ctx.shadowColor = 'rgba(60,160,255,0.9)'; ctx.shadowBlur = 12; }
+  if (glow) { ctx.shadowColor = glowColor; ctx.shadowBlur = 12; }
   ctx.fillStyle = color;
   ctx.fillText(str, x, y);
   ctx.shadowBlur = 0;
@@ -120,32 +129,160 @@ export function rankUpCardPng({ username, level = 0, oldRank = '', rank = 'E',
   return cv.toBuffer('image/png');
 }
 
+// Quest message card (da design, 2026-12-30): purple neon frame,
+// the player's round pfp at top center with a rounded neon border,
+// quest + proof + reward inside the frame. The message itself is
+// just the @mention line above this image (see modules/game.js).
+// Fonts: Noto Sans Display ExtraBold (title/reward) + Noto Sans
+// SemiBold (body), DejaVu fallback for non-Latin usernames.
+// Alignment: every block is centered on the frame's exact center
+// (x = W/2) with middle-baseline text, balanced line wrapping (no
+// orphan word alone on a line) and even vertical spacing.
+// avatar: optional Buffer of the player's profile picture.
+// note: optional extra line (level up / new rank on completion).
 export function questCardPng({ username, quest = '', xp = 50, coins = 20,
-  rank = 'E', goal = '', done = false } = {}) {
+  rank = 'E', goal = '', done = false, avatar = null, note = '' } = {}) {
   setup();
-  const W = 1160, H = 544;
+  const W = 1470, H = 862, cx = W / 2; // frame is 735x431, rendered at 2x
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
-  ctx.drawImage(template, 0, 0, W, H);
-  // Dark panel over the stat area so quest text stays clear.
-  ctx.fillStyle = 'rgba(3,8,24,0.97)';
-  ctx.beginPath(); ctx.roundRect(400, 60, 720, 424, 18); ctx.fill();
-  ctx.strokeStyle = 'rgba(96,200,255,0.8)'; ctx.lineWidth = 2; ctx.stroke();
-  text(ctx, 'NOTIFICATION', 440, 120, 24, { color: '#96c8f0' });
-  text(ctx, done ? 'QUEST COMPLETE' : 'DAILY QUEST', 440, 185, 52);
-  text(ctx, clean(username, 20), 440, 235, 30, { bold: false, color: '#cfe6ff' });
-  // Wrap quest text, smooth font.
-  const words = clean(quest, 180).split(' ');
-  const lines = []; let line = '';
-  ctx.font = '34px DesireSans';
-  for (const w of words) {
-    if (ctx.measureText(line + ' ' + w).width > 640 && line) { lines.push(line); line = w; }
-    else line = line ? line + ' ' + w : w;
+  ctx.drawImage(questFrame, 0, 0, W, H);
+  // Soft dark panel inside the frame, exactly centered (176..1294),
+  // so text stays readable over the frame art; neon bars stay visible.
+  ctx.fillStyle = 'rgba(8,0,26,0.55)';
+  ctx.beginPath(); ctx.roundRect(176, 152, 1118, 556, 26); ctx.fill();
+  ctx.strokeStyle = 'rgba(192,132,252,0.35)'; ctx.lineWidth = 2; ctx.stroke();
+
+  const purple = 'rgba(168,85,247,0.95)';
+  const DISPLAY = 'QuestDisplay, DesireBold', BODY = 'QuestBody, DesireSans';
+  // Centered text with middle baseline: y is the optical center.
+  const center = (str, y, size, { font = BODY, color = '#ffffff',
+    glow = false, spacing = 0 } = {}) => {
+    ctx.font = `${size}px ${font}`;
+    try { ctx.letterSpacing = `${spacing}px`; } catch {}
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (glow) { ctx.shadowColor = purple; ctx.shadowBlur = 16; }
+    ctx.fillStyle = color;
+    // letterSpacing adds space after the last glyph; shift half of
+    // it back so the visible text stays exactly centered.
+    ctx.fillText(str, cx + spacing / 2, y);
+    ctx.shadowBlur = 0;
+    try { ctx.letterSpacing = '0px'; } catch {}
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  };
+  // Balanced wrap: wrap at maxW, then narrow the width as far as
+  // possible without adding a line, so lines end up even lengths.
+  const wrap = (str, size, font, maxW, maxLines) => {
+    ctx.font = `${size}px ${font}`;
+    const at = (w) => {
+      const out = []; let line = '';
+      for (const word of str.split(' ')) {
+        if (line && ctx.measureText(`${line} ${word}`).width > w) {
+          out.push(line); line = word;
+        } else line = line ? `${line} ${word}` : word;
+      }
+      if (line) out.push(line);
+      return out;
+    };
+    let lines = at(maxW);
+    if (lines.length > 1 && lines.length <= maxLines) {
+      let lo = maxW / 2, hi = maxW;
+      for (let i = 0; i < 12; i++) {
+        const mid = (lo + hi) / 2;
+        if (at(mid).length === lines.length) hi = mid; else lo = mid;
+      }
+      lines = at(hi);
+    }
+    if (lines.length > maxLines) {
+      lines = lines.slice(0, maxLines);
+      lines[maxLines - 1] = lines[maxLines - 1].replace(/\s+\S+$/, '') + '…';
+    }
+    return lines;
+  };
+
+  // Round pfp, exactly top-center, overlapping the top neon bar.
+  const pfpY = 200, pfpR = 84;
+  ctx.save();
+  ctx.shadowColor = purple; ctx.shadowBlur = 34;
+  ctx.beginPath(); ctx.arc(cx, pfpY, pfpR + 7, 0, Math.PI * 2);
+  ctx.fillStyle = '#160733'; ctx.fill();
+  ctx.restore();
+  let drewAvatar = false;
+  if (avatar) {
+    try {
+      const img = new Image(); img.src = avatar;
+      // Center-crop cover, so a non-square avatar stays centered.
+      const side = Math.min(img.width, img.height);
+      ctx.save();
+      ctx.beginPath(); ctx.arc(cx, pfpY, pfpR, 0, Math.PI * 2); ctx.clip();
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2,
+        side, side, cx - pfpR, pfpY - pfpR, pfpR * 2, pfpR * 2);
+      ctx.restore();
+      drewAvatar = true;
+    } catch { /* placeholder below */ }
   }
-  if (line) lines.push(line);
-  lines.slice(0, 4).forEach((l, i) =>
-    text(ctx, l, 440, 300 + i * 46, 34, { bold: false, glow: false }));
-  text(ctx, done ? 'New quest tomorrow.' : `Reward: +${xp} XP   +${coins} coins`,
-    440, 455, 30, { color: '#8fd0ff' });
+  if (!drewAvatar) {
+    const grad = ctx.createLinearGradient(cx - pfpR, pfpY - pfpR, cx + pfpR, pfpY + pfpR);
+    grad.addColorStop(0, '#7c3aed'); grad.addColorStop(1, '#2e1065');
+    ctx.beginPath(); ctx.arc(cx, pfpY, pfpR, 0, Math.PI * 2);
+    ctx.fillStyle = grad; ctx.fill();
+    center(clean(username, 1).toUpperCase(), pfpY + 2, 80,
+      { font: DISPLAY, color: '#f5f3ff' });
+  }
+  // Rounded border: bright neon ring + thin light inner ring.
+  ctx.beginPath(); ctx.arc(cx, pfpY, pfpR + 4, 0, Math.PI * 2);
+  ctx.strokeStyle = '#c084fc'; ctx.lineWidth = 7;
+  ctx.shadowColor = purple; ctx.shadowBlur = 22; ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.beginPath(); ctx.arc(cx, pfpY, pfpR - 2, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(245,243,255,0.85)'; ctx.lineWidth = 3; ctx.stroke();
+
+  // Title block: title, sub line, small centered divider.
+  center(done ? 'QUEST COMPLETE' : 'DAILY QUEST', 350, 54,
+    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
+  const goalWord = goal ? goal[0].toUpperCase() + goal.slice(1) : '';
+  const sub = [clean(username, 20), rank ? `Rank ${clean(rank, 4)}` : '', goalWord]
+    .filter(Boolean).join('  ·  ');
+  center(sub, 396, 30, { color: '#d8b4fe' });
+  const div = ctx.createLinearGradient(cx - 110, 0, cx + 110, 0);
+  div.addColorStop(0, 'rgba(192,132,252,0)');
+  div.addColorStop(0.5, 'rgba(192,132,252,0.85)');
+  div.addColorStop(1, 'rgba(192,132,252,0)');
+  ctx.fillStyle = div; ctx.fillRect(cx - 110, 426, 220, 2);
+
+  // Quest task: balanced lines, block centered at y=498.
+  const raw = clean(quest, 220);
+  const splitAt = raw.indexOf(' Proof: ');
+  const task = splitAt > 0 ? raw.slice(0, splitAt + 1) : raw;
+  const proof = splitAt > 0 ? raw.slice(splitAt + 1) : '';
+  const taskLines = wrap(task, 44, BODY, 1020, 3);
+  taskLines.forEach((l, i) => center(l,
+    498 + (i - (taskLines.length - 1) / 2) * 56, 44));
+
+  // Proof / note line: balanced, block centered at y=588.
+  let foot = done
+    ? (note ? clean(note, 80) : 'New quest tomorrow.')
+    : [proof, 'Finish today. Proof is checked automatically.']
+        .filter(Boolean).join('  ');
+  let footLines = wrap(foot, 28, BODY, 1040, 2);
+  if (!done && footLines.some(l => l.endsWith('…')))
+    footLines = wrap([proof, 'Finish today.'].filter(Boolean).join('  '),
+      28, BODY, 1040, 2);
+  footLines.forEach((l, i) => center(l,
+    588 + (i - (footLines.length - 1) / 2) * 37, 28,
+    { color: '#c4b5fd' }));
+
+  // Reward pill: width from measured text + even padding, text
+  // optically centered inside the pill, pill centered on the frame.
+  const reward = done ? `Reward earned: +${xp} XP  ·  +${coins} coins`
+    : `Reward: +${xp} XP  ·  +${coins} coins`;
+  ctx.font = `34px ${DISPLAY}`;
+  const pillW = Math.ceil(ctx.measureText(reward).width) + 88;
+  const pillH = 60, pillY = 662 - pillH / 2;
+  ctx.fillStyle = 'rgba(88,28,175,0.55)';
+  ctx.beginPath(); ctx.roundRect(cx - pillW / 2, pillY, pillW, pillH, pillH / 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
+  center(reward, 663, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
   return cv.toBuffer('image/png');
 }
 

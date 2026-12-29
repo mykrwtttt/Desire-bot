@@ -56,18 +56,25 @@ export const QUEST_TYPES = [
   { id: 'plan', xp: 20, coins: 20, proof: 'plan-message',
     text: (g, t) => `Write tomorrow's one small ${GOAL_WORD[g] || 'work'} task${t ? ` for ${t}` : ''} in #quest.` },
 ];
-// Deterministic per user+day so the quest never changes mid-day.
-export function questFor(userId, dateStr, rec = {}) {
+// Up to 4 quests per member per IST day (da, 2026-12-30), each with
+// its own reward. Slots rotate proof types, so the 4 quests always
+// need 4 different proofs — one action can never pay twice.
+export const QUEST_DAILY_CAP = 4;
+// Deterministic per user+day+slot so quests never change mid-day.
+export function questFor(userId, dateStr, rec = {}, slot = 0) {
   const seed = [...`${userId}:${dateStr}`].reduce((a, c) => a + c.charCodeAt(0), 0);
-  const type = QUEST_TYPES[seed % QUEST_TYPES.length];
+  const type = QUEST_TYPES[(seed + slot) % QUEST_TYPES.length];
   const goal = GOALS.includes(rec.game?.goal) ? rec.game.goal : 'habits';
   const rank = rankForLevel(levelFromXp(rec.xp || 0));
   const pool = QUEST_DB[goal][rank] || QUEST_DB[goal].E;
-  const task = pool[seed % pool.length];
-  return { date: dateStr, type: type.id, xp: type.xp, coins: type.coins,
+  const task = pool[(seed + slot) % pool.length];
+  return { date: dateStr, slot, type: type.id, xp: type.xp, coins: type.coins,
     proof: type.proof, goal, rank,
     text: `${task}. Proof: ${type.text(goal, rec.game?.task || '')}` };
 }
+export const questsFor = (userId, dateStr, rec = {}) =>
+  Array.from({ length: QUEST_DAILY_CAP }, (_, slot) =>
+    questFor(userId, dateStr, rec, slot));
 export const TIPS = [
   'Tip: /profile shows your hunter card.',
   'Tip: /quest shows today\'s quest again.',
@@ -78,28 +85,61 @@ export const TIPS = [
 export const tipForDay = (dateStr) =>
   TIPS[[...String(dateStr)].reduce((a, c) => a + c.charCodeAt(0), 0) % TIPS.length];
 export const ensureGame = (rec) => (rec.game ??= { coins: 0, questsDone: 0,
-  goal: null, task: '', quest: null, guild: null, card: {}, lastCoinAt: {} });
+  goal: null, task: '', quests: [], guild: null, card: {}, lastCoinAt: {} });
 
-// One quest per day, one reward. Returns {ok, reason} — proof checked
-// by caller against quest.proof before calling completeQuest.
-export function completeQuest(rec, dateStr) {
+// Stored quests for a day, migrating the old single g.quest record.
+export function storedQuests(rec) {
   const g = ensureGame(rec);
-  if (!g.quest || g.quest.date !== dateStr) return { ok: false, reason: 'no-quest' };
-  if (g.quest.done) return { ok: false, reason: 'already-done' };
-  g.quest.done = true; g.questsDone++;
-  rec.xp = (rec.xp || 0) + g.quest.xp;
-  g.coins += g.quest.coins;
-  return { ok: true, xp: g.quest.xp, coins: g.quest.coins,
+  if (!Array.isArray(g.quests)) g.quests = [];
+  if (g.quest && !g.quests.some(q => q.date === g.quest.date &&
+      (q.slot ?? 0) === (g.quest.slot ?? 0)))
+    g.quests.push({ slot: 0, ...g.quest });
+  delete g.quest;
+  return g.quests;
+}
+// Today's 4 quests: keep finished ones, fill missing slots. A goal
+// change regenerates only unfinished slots, so rewards stay capped
+// at 4 per day however often the goal is switched.
+export function ensureQuests(rec, userId, dateStr, { regenerate = false } = {}) {
+  const g = ensureGame(rec);
+  const today = storedQuests(rec).filter(q => q.date === dateStr)
+    .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
+  const out = [];
+  for (let slot = 0; slot < QUEST_DAILY_CAP; slot++) {
+    const old = today.find(q => (q.slot ?? 0) === slot);
+    out.push(old && (old.done || !regenerate)
+      ? old : questFor(userId, dateStr, rec, slot));
+  }
+  g.quests = out;
+  return out;
+}
+// Complete the first unfinished quest matching the verified proof
+// (no proof = first unfinished). Each of the 4 pays once. Quest XP
+// is not limited by the progress-photo level-up rule.
+export function completeQuest(rec, dateStr, proof = null) {
+  const g = ensureGame(rec);
+  const today = storedQuests(rec).filter(q => q.date === dateStr);
+  if (!today.length) return { ok: false, reason: 'no-quest' };
+  const q = today.find(x => !x.done && (!proof || x.proof === proof));
+  if (!q) return { ok: false,
+    reason: today.every(x => x.done) ? 'all-done' : 'no-matching-quest' };
+  q.done = true; g.questsDone = (g.questsDone || 0) + 1;
+  rec.xp = (rec.xp || 0) + q.xp;
+  g.coins = (g.coins || 0) + q.coins;
+  const doneCount = today.filter(x => x.done).length;
+  return { ok: true, quest: q, xp: q.xp, coins: q.coins, doneCount,
+    total: today.length, remaining: today.length - doneCount,
     level: levelFromXp(rec.xp), rank: rankForLevel(levelFromXp(rec.xp)) };
 }
-// Missed yesterday's quest: -20 XP once, never below 0, no shame.
+// Missed a whole day of quests (none of them done): -20 XP once,
+// never below 0, no shame. Doing even one quest avoids it.
 export function applyPenalty(rec, todayStr) {
-  const g = ensureGame(rec);
-  if (!g.quest || g.quest.done || g.quest.date >= todayStr || g.quest.penalized)
+  const past = storedQuests(rec).filter(q => q.date < todayStr);
+  if (!past.length || past.some(q => q.done || q.penalized))
     return { ok: false };
-  g.quest.penalized = true;
+  past.forEach(q => { q.penalized = true; });
   rec.xp = Math.max(0, (rec.xp || 0) - 20);
-  return { ok: true, xp: -20, missedDate: g.quest.date };
+  return { ok: true, xp: -20, missedDate: past[0].date };
 }
 
 // Coins from bump/vote, cooldown so spam cannot farm them.

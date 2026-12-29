@@ -90,6 +90,7 @@ export const COMMAND_ACCESS = {
   xp: A(5, 'none', { target: true }),
   setlevel: A(5, 'none', { target: true }),
   level: A(5, 'none', { target: true, subcommand: true }),
+  'quest-test': A(5),
   embed: S(PERM.ManageGuild, 10, 'none'), // Mimu-style builder, staff + Manage Server
 };
 

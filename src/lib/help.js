@@ -20,7 +20,7 @@ export const HELP_PAGES = [
     intro: 'Your level, profile and place in Desire.',
     lines: [
       cmd('/profile [user]', 'hunter card: rank, level, streak, coins, guild'),
-      cmd('/quest', 'pick your goal, get a daily quest'),
+      cmd('/quest', 'pick your goal, get up to 4 daily quests'),
       cmd('/coins shop', 'spend coins on card perks'),
       cmd('/guild create', 'make a group with friends'),
       cmd('/leaderboard', 'top members by XP'),
@@ -99,6 +99,7 @@ export const HELP_PAGES = [
       cmd('/level reset <user>', 'reset one member to level 0 / Rank E'),
       cmd('/level reset-all confirm:true', 'reset everyone to level 0 / Rank E, roles + nicknames sync'),
       cmd('/level test [user] [rank] [post]', 'test the rank-up card, no XP/role change'),
+      cmd('/quest-test', 'preview the quest card, no XP/coins or quest change'),
       cmd('/xp add|remove|set <user> <amount>', 'change a member\'s XP, level roles sync'),
       cmd('/setlevel <user> <level>', 'set a member\'s level directly'),
     ],

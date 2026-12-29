@@ -31,7 +31,7 @@ export const STRUCTURE = [
       topic: 'Ask for advice and second opinions. Be specific, be kind. No links — links only in #promotion.',
       guidelines: 'Ask for advice and second opinions on study, fitness, habits and life decisions. Be specific about your situation and what you have tried. Be kind. No links here — links are allowed only in #promotion. For medical, legal or emergency problems, contact a qualified professional or emergency service.',
       tags: ['study', 'fitness', 'habits', 'life', 'second opinion'], perms: forum },
-    { name: 'quest', type: 'text', topic: 'Your daily quest comes here with your name. Do it with proof, get XP and coins. /quest in #cmds to start.', slowmode: 5, perms: post },
+    { name: 'quest', type: 'text', topic: 'Your daily quests (up to 4) come here with your name. Do them with proof, get XP and coins. /quest in #cmds to start.', slowmode: 5, perms: post },
     { name: 'guilds', type: 'text', topic: 'Guilds: make a group with friends and level up together. /guild create, /guild join.', slowmode: 5, perms: post },
     { name: 'progress', type: 'text', topic: 'Post a progress photo here — only photos count for the streak. No links.', slowmode: 5, perms: post },
     { name: 'help', type: 'forum', topic: 'Dedicated channel for help, advice, and second opinions. Others will help you and guide you.',

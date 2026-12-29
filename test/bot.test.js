@@ -44,7 +44,7 @@ test('commands defined',()=>{
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
      'profile','leaderboard','xp','setlevel','level','partner','report','streak','supporter',
-     'nowplaying','loop','shuffle','translate','Translate to English','warnings','embed','quest','coins','guild','announce']);
+     'nowplaying','loop','shuffle','translate','Translate to English','warnings','embed','quest','quest-test','coins','guild','announce']);
 });
 test('music queue',()=>{
   const q=new GuildQueue(3), t=n=>({title:n,url:'https://youtu.be/'+n});

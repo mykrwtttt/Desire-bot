@@ -85,7 +85,10 @@ export const COMMANDS = [
     { name: 'type', description: 'Which message to edit', type: 3, required: true,
       choices: [{ name: 'welcome', value: 'welcome' }, { name: 'leave', value: 'leave' },
         { name: 'greet', value: 'greet' }] }] },
-  { name: 'quest', description: 'Pick your goal with buttons, get your daily quest' },
+  { name: 'quest', description: 'Pick your goal with buttons, get up to 4 daily quests' },
+  // Separate command, not /quest test: a subcommand would remove plain
+  // /quest for members, and this stays hidden from non-admins.
+  { name: 'quest-test', description: 'Admin only: preview the quest card (no XP/coins, no quest change)' },
   { name: 'coins', description: 'Coins: earn from quest, bump, vote; spend on card perks', options: [
     sub('balance', 'Your coins'),
     sub('shop', 'Card perks you can buy'),

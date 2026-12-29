@@ -1,5 +1,5 @@
 import { Events } from 'discord.js';
-import { xpGain, canGainXp, levelFromXp, levelProgress, xpForLevel, xpToNextLevel, LEVEL_REWARDS, rewardSync, isProgressXpPost, XP_DAILY_GAIN_CAP } from '../lib/xp.js';
+import { xpGain, canGainXp, levelFromXp, levelProgress, xpForLevel, xpToNextLevel, LEVEL_REWARDS, rewardSync, isProgressXpPost, XP_DAILY_GAIN_CAP, applyProgressXp, progressXpCapped } from '../lib/xp.js';
 import { progressBar, pct, UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 import { contentHash, dailyCap } from '../lib/anticheat.js';
 import { syncRankRole } from './game.js';
@@ -166,15 +166,20 @@ export default {
     // text and text-only or video/file progress posts give no XP.
     const attachments = [...(msg.attachments?.values?.() || [])];
     if (!isProgressXpPost({ inProgress: inChan('progress'), attachments })) return true;
+    // Already levelled up from a progress photo today (IST): no more
+    // progress XP today. Checked first so it burns no cooldown/cap;
+    // the streak module still counts the photo.
+    if (progressXpCapped(rec, istDateString())) return true;
     if (!canGainXp(rec.lastXpAt, now, config.xpCooldownSec * 1000)) return true;
     const hash = contentHash(msg.content) ||
       attachments.map(a => `${a.name || ''}:${a.size || ''}`).join(',');
     if (hash && hash === rec.lastXpHash) return true; // same photo reposted
     if (!dailyCap(rec, 'xpDay', istDateString(), XP_DAILY_GAIN_CAP)) return true;
     rec.lastXpHash = hash;
-    const before = levelFromXp(rec.xp);
-    rec.xp += xpGain(Math.random, config.xpMin, config.xpMax); rec.lastXpAt = now; save();
-    const after = levelFromXp(rec.xp);
+    const gain = applyProgressXp(rec, istDateString(),
+      xpGain(Math.random, config.xpMin, config.xpMax));
+    const before = gain.levelBefore, after = gain.level;
+    rec.lastXpAt = now; save();
     if (after > before) {
       const { added } = await syncRewardRoles(msg.member, after, ctx);
       const newRank = await syncRankRole(msg.member, ctx).catch(() => null);
@@ -195,6 +200,7 @@ export default {
           `» ${p.xp} XP total · ${p.neededForNext} XP to level ${after + 1}\n\n` +
           (added.length ? `» New role unlocked: **@${added.join(', @')}**\n\n` : '') +
           (newRank ? `» New hunter rank: **Rank ${newRank}**\n\n` : '') +
+          `» Progress photos give no more XP today — one progress level-up per day. Quests still pay XP, and your streak still counts.\n\n` +
           `» keep going. get a little better every day.\n\n${SEP}`,
           { thumbnail: msg.author.displayAvatarURL() })],
         components: ctx.buttons ? ctx.buttons([

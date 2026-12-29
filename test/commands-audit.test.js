@@ -6,6 +6,7 @@ import { MODULES } from '../src/modules/index.js';
 import game from '../src/modules/game.js';
 import { questCardPng, hunterCardPng } from '../src/lib/playerCard.js';
 import { readFileSync } from 'node:fs';
+import { istDateString } from '../src/lib/social.js';
 
 test('every slash command has access + a handler module', () => {
   const handled = new Set(MODULES.flatMap(m => m.commands || []));
@@ -55,6 +56,43 @@ test('/quest works with no subcommand (real workflow)', async () => {
   reply = null;
   await game.onCommand(interaction, ctx);
   assert.ok(reply.files?.[0]?.attachment?.length > 1000, 'quest card on /quest');
+});
+
+test('/quest-test: admin-only ephemeral preview, no state/reward change', async () => {
+  const today = istDateString();
+  const db = { users: { u1: { xp: 120, game: { goal: 'study', coins: 40,
+    questsDone: 2, quests: [{ date: today, slot: 0, done: false, xp: 50,
+      coins: 20, rank: 'E', goal: 'study', proof: 'progress-photo',
+      text: 'Study today. Proof: post a progress photo in #progress.' }] } } },
+    guilds: {} };
+  const before = structuredClone(db);
+  let saves = 0;
+  const ctx = {
+    getDb: () => db, save: () => { saves++; },
+    user: (id) => (db.users[id] ??= { xp: 0 }),
+    embed: (title, description) => ({ title, description }),
+    isAdmin: (member) => !!member?.admin,
+  };
+  const run = async (admin) => {
+    let reply = null;
+    await game.onCommand({ commandName: 'quest-test',
+      user: { id: 'u1', username: 'da' }, member: { admin },
+      options: { getSubcommand: () => null },
+      reply: async (p) => { reply = p; } }, ctx);
+    return reply;
+  };
+  const denied = await run(false);
+  assert.equal(denied.flags, 64);
+  assert.equal(denied.files, undefined, 'no card for non-admin');
+  const reply = await run(true);
+  assert.equal(reply.flags, 64, 'ephemeral');
+  assert.match(reply.content, /Quest test preview/);
+  assert.ok(reply.files?.[0]?.attachment?.length > 1000, 'quest card image');
+  assert.equal(saves, 0, 'nothing saved');
+  assert.deepEqual(db, before, 'XP/coins/quest state untouched');
+  const cmd = COMMANDS.find(c => c.name === 'quest-test');
+  assert.equal(cmd.default_member_permissions, '8', 'hidden from non-admins');
+  assert.equal(COMMAND_ACCESS['quest-test'].tier, 'admin');
 });
 
 test('cards render smooth template overlay PNGs', () => {

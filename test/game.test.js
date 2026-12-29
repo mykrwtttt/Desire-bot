@@ -223,3 +223,57 @@ test('progress-photo XP + ranks card + header-reuse pagination', async () => {
   assert.equal(findRanksChannel({ channels: { cache: new Map() } },
     { channelOf: () => null }), null);
 });
+
+// 2026-12-30 (da): up to 4 quests/day, each pays; progress photos
+// level up only once per IST day, then give no XP (streak/quests
+// unaffected). One merged block.
+import { QUEST_DAILY_CAP, questsFor, ensureQuests } from '../src/lib/game.js';
+import { applyProgressXp, progressXpCapped, xpForLevel } from '../src/lib/xp.js';
+test('4 quests a day each pay once; progress level-up once a day', () => {
+  assert.equal(QUEST_DAILY_CAP, 4);
+  const rec = { xp: 0, game: { goal: 'study', coins: 0, questsDone: 0 } };
+  const quests = ensureQuests(rec, 'u1', '2026-12-30');
+  assert.equal(quests.length, 4);
+  assert.equal(new Set(quests.map(q => q.proof)).size, 4); // distinct proofs
+  assert.deepEqual(questsFor('u1', '2026-12-30', rec).map(q => q.proof),
+    quests.map(q => q.proof)); // stable all day
+  let paid = 0;
+  for (const q of [...quests]) {
+    const r = completeQuest(rec, '2026-12-30', q.proof);
+    assert.equal(r.ok, true); paid += r.xp;
+    assert.equal(completeQuest(rec, '2026-12-30', q.proof).ok, false);
+  }
+  assert.equal(rec.xp, paid);
+  assert.equal(rec.game.coins, 80); // 4 quests x 20 coins
+  assert.equal(completeQuest(rec, '2026-12-30').reason, 'all-done');
+  // Goal switch cannot farm a 5th reward: done quests are kept.
+  rec.game.goal = 'chess';
+  assert.ok(ensureQuests(rec, 'u1', '2026-12-30', { regenerate: true })
+    .every(q => q.done));
+  // Penalty: only when none of the day's quests were done.
+  const lazy = { xp: 100, game: { goal: 'habits', coins: 0 } };
+  ensureQuests(lazy, 'u2', '2026-12-29');
+  assert.equal(applyPenalty(lazy, '2026-12-30').ok, true);
+  assert.equal(lazy.xp, 80);
+  const partial = { xp: 100, game: { goal: 'habits', coins: 0 } };
+  const pq = ensureQuests(partial, 'u3', '2026-12-29');
+  completeQuest(partial, '2026-12-29', pq[0].proof);
+  assert.equal(applyPenalty(partial, '2026-12-30').ok, false);
+
+  // Progress XP: pays until the first progress level-up of the day.
+  const p = { xp: xpForLevel(1) - 10 }; // 10 XP below level 1
+  const g1 = applyProgressXp(p, '2026-12-30', 25);
+  assert.equal(g1.ok, true); assert.equal(g1.levelledUp, true);
+  assert.equal(p.xp, xpForLevel(1) + 15); // levelling gain pays in full
+  assert.equal(progressXpCapped(p, '2026-12-30'), true);
+  const g2 = applyProgressXp(p, '2026-12-30', 25);
+  assert.equal(g2.ok, false); assert.equal(p.xp, xpForLevel(1) + 15);
+  // Quest XP still pays and can level up again the same day.
+  p.game = { goal: 'study', coins: 0, questsDone: 0 };
+  const qq = ensureQuests(p, 'u4', '2026-12-30');
+  assert.equal(completeQuest(p, '2026-12-30', qq[0].proof).ok, true);
+  assert.ok(p.xp > xpForLevel(1) + 15);
+  // Next IST day: progress XP works again.
+  assert.equal(progressXpCapped(p, '2026-12-31'), false);
+  assert.equal(applyProgressXp(p, '2026-12-31', 20).ok, true);
+});

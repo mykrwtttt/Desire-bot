@@ -9,7 +9,25 @@ export const canGainXp=(last,now,cd=60_000)=>!last||now-last>=cd;
 // photo attachment in #progress earns message XP (15-25, 60s cooldown,
 // 40 gains/IST day). Quest rewards still give XP + coins, and streaks
 // are unchanged. Photo definition matches streak/quest proof exactly.
+// Level-up rule (da, 2026-12-30): progress photos can level you up
+// only ONCE per IST day. The gain that levels you up pays in full;
+// after that, progress photos give no XP until the next IST day
+// (streak still counts, quests still pay XP + coins). A level-up
+// from quest XP does not use up the progress level-up.
 export const XP_DAILY_GAIN_CAP = 40;
+export const progressXpCapped = (rec, dateStr) =>
+  rec.progressLevelUpDay === dateStr;
+export function applyProgressXp(rec, dateStr, gain) {
+  if (progressXpCapped(rec, dateStr))
+    return { ok: false, reason: 'levelled-up-today', xp: 0,
+      level: levelFromXp(rec.xp || 0) };
+  const before = levelFromXp(rec.xp || 0);
+  rec.xp = (rec.xp || 0) + gain;
+  const after = levelFromXp(rec.xp);
+  if (after > before) rec.progressLevelUpDay = dateStr;
+  return { ok: true, xp: gain, levelBefore: before, level: after,
+    levelledUp: after > before };
+}
 export const isProgressXpPost = ({ inProgress = false, attachments = [] } = {}) =>
   !!inProgress && [...attachments].some(isProgressPhoto);
 // Level reward roles (config role keys). mod/admin are manual staff

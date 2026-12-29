@@ -4,7 +4,7 @@ import { levelFromXp, levelProgress } from '../lib/xp.js';
 import { hasProgressPhoto } from '../lib/streak.js';
 import { progressBar, pct } from '../lib/ui.js';
 import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, questFor,
-  ensureGame, completeQuest, applyPenalty, awardCoins, SHOP, buyPerk,
+  questsFor, ensureGame, ensureQuests, completeQuest, applyPenalty, QUEST_DAILY_CAP, awardCoins, SHOP, buyPerk,
   createGuild, joinGuild, leaveGuild, guildXp, helpProofOk, replyProofOk,
   focusProofOk, GOAL_BUTTONS, tipForDay } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
@@ -41,22 +41,53 @@ export async function syncRankRole(member, ctx) {
   return added;
 }
 
-function todaysQuest(rec, userId, today) {
-  const g = ensureGame(rec);
+// Today's up-to-4 quests (penalty for a fully missed day first).
+function todaysQuests(rec, userId, today, opts) {
   applyPenalty(rec, today);
-  if (!g.quest || g.quest.date !== today) g.quest = questFor(userId, today, rec);
-  return g.quest;
+  return ensureQuests(rec, userId, today, opts);
+}
+const nextQuest = (quests) => quests.find(q => !q.done) || quests.at(-1);
+const questNote = (quests) => {
+  const done = quests.filter(q => q.done).length;
+  return done >= quests.length
+    ? `All ${quests.length} quests done today. New quests tomorrow.`
+    : `Quest ${done + 1}/${quests.length} today`;
+};
+
+// Quest message (da design): first line is only the @mention, then
+// the purple-frame quest card image with the round pfp top-center.
+// ping=true for channel posts; interaction replies show the mention
+// without pinging the player themselves.
+async function questPayload(user, q, { goal = '', done = false, note = '',
+  ping = false } = {}) {
+  let avatar = null;
+  try {
+    const url = user?.displayAvatarURL?.({ extension: 'png', size: 256 });
+    if (url) {
+      const res = await fetch(url);
+      if (res.ok) avatar = Buffer.from(await res.arrayBuffer());
+    }
+  } catch { /* placeholder initial on the card */ }
+  return {
+    content: `<@${user.id}>`,
+    allowedMentions: ping ? { parse: [], users: [user.id] } : { parse: [] },
+    files: [{ attachment: questCardPng({ username: user.username,
+      quest: q.text, xp: q.xp, coins: q.coins, rank: q.rank,
+      goal: goal || q.goal || '', done, note, avatar }),
+      name: 'quest-card.png' }],
+  };
 }
 
 async function finishQuest(msg, ctx, proof) {
   const today = istDateString(msg.createdAt || new Date());
   const rec = ctx.user(msg.author.id);
-  const q = todaysQuest(rec, msg.author.id, today);
-  if (q.done || q.proof !== proof) return false;
+  const quests = todaysQuests(rec, msg.author.id, today);
+  if (!quests.some(q => !q.done && q.proof === proof)) return false;
   const before = levelFromXp(rec.xp || 0);
   const rankBefore = rankForLevel(before);
-  const r = completeQuest(rec, today);
+  const r = completeQuest(rec, today, proof);
   if (!r.ok) return false;
+  const q = r.quest;
   ctx.save();
   const newRank = await syncRankRole(msg.member, ctx);
   if (RANKS.findIndex(([, x]) => x === r.rank) >
@@ -65,30 +96,34 @@ async function finishQuest(msg, ctx, proof) {
       { oldRank: rankBefore, rank: r.rank, level: r.level, xp: rec.xp })
       .catch(() => null);
   const ch = ctx.channelOf(msg.guild, 'quest');
-  const text = `⚔️ Quest complete, <@${msg.author.id}> — **+${r.xp} XP**, **+${r.coins} coins**` +
-    (r.level > before ? `\n⭐ Level up: **level ${r.level}**` : '') +
-    (newRank ? `\n🏆 New rank: **Rank ${newRank}**` : '');
+  const note = [`Quest ${r.doneCount}/${r.total} done`,
+    r.level > before ? `Level up: level ${r.level}` : '',
+    newRank ? `New rank: Rank ${newRank}` : '',
+    r.remaining ? `${r.remaining} left: /quest`
+      : 'All quests done today'].filter(Boolean).join('  ·  ');
   if (ch?.isTextBased())
-    await ch.send({ content: text, allowedMentions: { parse: [], users: [msg.author.id] } }).catch(() => {});
+    await ch.send(await questPayload(msg.author,
+      { ...q, xp: r.xp, coins: r.coins }, { done: true, note, ping: true }))
+      .catch(() => {});
   return true;
 }
 
 const GUIDE = [
   '**How Desire works**',
-  '1. `/quest` in #cmds — tap a goal button. Your daily quest is made from it.',
-  '2. Every day your quest comes in this channel with your name.',
-  '3. Do the quest with proof (photo, help, reply, focus). You get XP + coins.',
-  'Chat gives no XP. A progress photo in #progress earns 15-25 XP; quest rewards also give XP + coins.',
+  '1. `/quest` in #cmds — tap a goal button. Your daily quests are made from it.',
+  '2. Every day you get up to 4 quests. Your first quest comes in this channel with your name; `/quest` shows the next one.',
+  '3. Do each quest with proof (photo, help, reply, focus, plan). Every quest pays its own XP + coins.',
+  'Chat gives no XP. A progress photo in #progress earns 15-25 XP, but progress photos can level you up only once a day — after that they give no XP until tomorrow (your streak still counts). Quests still pay XP all day.',
   '4. XP makes your level grow slowly. Level makes your rank grow: E → D → C → B → A → S and above.',
   '5. `/profile` — your hunter card. Flex it, share it.',
   '6. Coins: quest +20, bump +10, vote +15. Spend in `/coins shop` on card bio, title, colour, photo.',
   '7. `/guild create` — make a group with friends and level up together.',
-  'Miss a quest: -20 XP, streak restarts, new quest tomorrow. No shame.',
+  'Miss every quest in a day: -20 XP once. Doing even one quest avoids it. New quests tomorrow. No shame.',
 ].join('\n');
 
 export default {
   name: 'game',
-  commands: ['quest', 'coins', 'guild'],
+  commands: ['quest', 'quest-test', 'coins', 'guild'],
   register(ctx) {
     // Daily personal quest mentions in #quest, once per IST day from 8 AM.
     const tick = async () => {
@@ -107,11 +142,15 @@ export default {
           embeds: [ctx.embed('daily quests', GUIDE + '\n\n' + tipForDay(today))] }).catch(() => {});
         for (const [id, rec] of Object.entries(db.users)) {
           if (!rec.game?.goal) continue; // only set-up players get a quest ping
-          const q = todaysQuest(rec, id, today);
+          const quests = todaysQuests(rec, id, today);
+          const q = nextQuest(quests);
           if (q.done) continue;
-          await ch.send({ allowedMentions: { parse: [], users: [id] },
-            content: `⚔️ <@${id}> **Your quest today:** ${q.text}\nReward: **+${q.xp} XP · +${q.coins} coins**` })
-            .catch(() => {});
+          const user = guild.members.cache.get(id)?.user
+            || ctx.client.users.cache.get(id)
+            || await ctx.client.users.fetch(id).catch(() => null)
+            || { id, username: 'member' };
+          await ch.send(await questPayload(user, q,
+            { goal: rec.game.goal, ping: true, note: questNote(quests) })).catch(() => {});
         }
         ctx.save();
       } catch (e) { logger.error('quest-daily', e.message); }
@@ -212,13 +251,12 @@ export default {
     const rec = ctx.user(interaction.user.id);
     const g = ensureGame(rec);
     g.goal = goal;
-    g.quest = questFor(interaction.user.id, istDateString(), rec);
+    const quests = todaysQuests(rec, interaction.user.id,
+      istDateString(), { regenerate: true });
     ctx.save();
-    await interaction.editReply({ allowedMentions: { parse: [] },
-      content: `Goal saved: **${goal}**. Do it with proof and the reward comes automatically.\n` + tipForDay(istDateString()),
-      files: [{ attachment: questCardPng({ username: interaction.user.username,
-        quest: g.quest.text, xp: g.quest.xp, coins: g.quest.coins, rank: g.quest.rank, goal }),
-        name: 'quest-card.png' }] });
+    await interaction.editReply(await questPayload(interaction.user,
+      nextQuest(quests), { goal, done: quests.every(q => q.done),
+        note: questNote(quests) }));
     syncRankRole(interaction.member, ctx).catch(() => {});
     return true;
   },
@@ -243,6 +281,36 @@ export default {
   },
   async onCommand(interaction, ctx) {
     const db = ctx.getDb();
+    // /quest-test — admin/owner only (access table + this gate, like
+    // /level test). Ephemeral preview of the caller's quest card with
+    // their real pfp/data. Read-only: no record is created, no quest
+    // state is ensured/penalised/completed, nothing is saved, and no
+    // XP, coins or rewards are granted.
+    if (interaction.commandName === 'quest-test') {
+      const isAdmin = ctx.isAdmin ? ctx.isAdmin(interaction.member)
+        : !!ctx.canUse?.('quest-test', interaction.member);
+      if (!isAdmin)
+        return interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
+          embeds: [ctx.embed('admin only',
+            'Only admins can preview the quest card.')] });
+      const today = istDateString();
+      const existing = db.users?.[interaction.user.id] || {};
+      const stored = (Array.isArray(existing.game?.quests)
+        ? existing.game.quests
+        : existing.game?.quest ? [{ slot: 0, ...existing.game.quest }] : [])
+        .filter(q => q.date === today)
+        .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
+      // No quests stored for today yet: pure sample set from the
+      // caller's goal/rank, never written back.
+      const quests = stored.length ? stored
+        : questsFor(interaction.user.id, today, existing);
+      const payload = await questPayload(interaction.user, nextQuest(quests),
+        { goal: existing.game?.goal || '', done: quests.every(q => q.done),
+          note: questNote(quests) });
+      return interaction.reply({ ...payload, flags: 64,
+        content: `<@${interaction.user.id}> · Quest test preview — ` +
+          'no XP, coins or quest progress changed.' });
+    }
     const rec = ctx.user(interaction.user.id);
     const g = ensureGame(rec);
     const today = istDateString();
@@ -253,12 +321,11 @@ export default {
     if (interaction.commandName === 'quest') {
       // No form (da): goal buttons only. Already picked? Show today's quest.
       if (g.goal && !interaction.options?.getSubcommand?.(false)) {
-        const q = todaysQuest(rec, interaction.user.id, today); ctx.save();
-        return interaction.reply({ allowedMentions: { parse: [] },
-          content: (q.done ? 'Done for today.\n' : 'Proof is checked automatically — just do the action.\n') + tipForDay(today),
-          files: [{ attachment: questCardPng({ username: interaction.user.username,
-            quest: q.text, xp: q.xp, coins: q.coins, rank: q.rank, goal: g.goal, done: q.done }),
-            name: 'quest-card.png' }] });
+        const quests = todaysQuests(rec, interaction.user.id, today);
+        ctx.save();
+        return interaction.reply(await questPayload(interaction.user,
+          nextQuest(quests), { goal: g.goal,
+            done: quests.every(q => q.done), note: questNote(quests) }));
       }
       const rows = [];
       for (let k = 0; k < GOAL_BUTTONS.length; k += 4)
@@ -266,7 +333,7 @@ export default {
           .map(b => actionButton(`quest:goal:${b.id}`, b.label)));
       return interaction.reply({ allowedMentions: { parse: [] },
         embeds: [ctx.embed('pick your goal',
-          'Tap one button. Your daily quest will be made from it.\n\n' + tipForDay(today))],
+          'Tap one button. Your daily quests (up to 4) will be made from it.\n\n' + tipForDay(today))],
         components: ctx.buttons(...rows) });
     }
 
