@@ -16,6 +16,7 @@ import { applyPresence, applyAppDescription } from './lib/presence.js';
 import { NO_MENTIONS, accessFor, denialText, cooldownText } from './lib/access.js';
 import { ButtonGuard } from './lib/buttonGuard.js';
 import { logger } from './lib/logger.js';
+import { startOwnerApi } from './lib/ownerApi.js';
 const buttonGuard = new ButtonGuard();
 
 const client = new Client({ intents: [
@@ -48,6 +49,7 @@ client.once(Events.ClientReady, async (c) => {
   applyAppDescription(c); // bot bio
   const guilds = [c.guilds.cache.get(config.guildId)].filter(Boolean);
   for (const g of guilds) await registerCommands(g);
+  startOwnerApi(client, config, ctx); // Brew-only owner DM/send route (BREW_API_KEY)
 });
 client.on(Events.GuildCreate, (g) => { if (g.id === config.guildId) registerCommands(g); });
 
