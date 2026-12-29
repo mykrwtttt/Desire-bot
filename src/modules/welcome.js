@@ -12,8 +12,8 @@ import { grantAutoRoles } from '../lib/autorole.js';
 // Admin /welcome-test and /leave-test simulate the same messages for the
 // invoker (or a chosen member) without roles or real join/leave logs.
 let sendWelcomeFn, sendLeaveFn, isAdminFn;
-// Server welcome design: variant A for now, preview selection pending.
-export const WELCOME_VARIANT = 'A';
+// Server welcome design: the current embed, kept as-is.
+export const WELCOME_VARIANT = 'current';
 // Catch-up module reuses the exact same welcome for missed joins.
 export const welcomeApi = { send: (member) => sendWelcomeFn?.(member) };
 export default {
@@ -30,15 +30,13 @@ export default {
       const g = member.guild;
       const ch = channelOf(g, 'welcome');
       if (ch?.isTextBased()) {
-        // Variant A (preview selection pending): one embed, single
-        // outside mention, no duplicate inside, footer Desire + logo.
+        // Current embed kept: mention outside first, title first inside,
+        // no author at the top — Desire + logo live in the footer only.
+        // No member-number or intro line; the button below covers intro.
         const m = await ch.send({ content: `${member}`, allowedMentions: { parse: [], users: [member.id] },
-          embeds: [embed('Hey, welcome to the server',
-            cleanWelcomeText(config.welcomeText) ||
-            `${SEP}
-
-Good to have you here.`,
-            { thumbnail: member.user.displayAvatarURL(), footer: 'Desire' })],
+          embeds: [embed('Welcome to the server',
+            cleanWelcomeText(config.welcomeText) || SEP,
+            { author: false, thumbnail: member.user.displayAvatarURL(), footer: 'Desire' })],
           components: ctx.buttons && ctx.channelButtons
             ? ctx.buttons(ctx.channelButtons(g, [['Introduce yourself', 'intro'], ['Read rules', 'rules']])) : [],
         }).catch(() => null);
