@@ -26,39 +26,76 @@ export function startControlApi(client, config) {
   const port = Number(process.env.PORT || process.env.BREW_API_PORT || 3031);
   const guild = () => client.guilds.cache.get(config.guildId);
 
-  // Smart instant signal (da, 2026-12-29): sirf #chat automatic.
-  // Har message pe Brew ko jagana token waste hai, isliye bot khud
-  // sasta filter lagata hai — signal tabhi badhta hai jab reply banta
-  // hai: sawaal, hi/hello, help mangna, bot ko mention, ya chat ruk
-  // gayi ho aur koi akela bol raha ho. Humans aapas me flow me baat
-  // kar rahe hon to signal ni. Logo ko @mention likhna zaroori ni.
-  // /latest public hai par sirf seq+time+reason deta hai, content ni.
+  // Smart conditions signal (da, 2026-12-29): token bachana hai, par
+  // server active bhi rahe. Bot khud conditions check karta hai —
+  // Brew ko signal tabhi jata hai jab sach me reply chahiye:
+  //  1. bot ko mention        -> turant
+  //  2. help manga            -> 1 min me koi human na bole to
+  //  3. sawaal bina jawab     -> 3 min akela rahe to
+  //  4. hi/hello              -> 5 min me kisi ne reply ni kiya to
+  //  5. naya banda akela      -> pehla message, 3 min koi na bole to
+  //  6. baat ruk gayi         -> quiet chat me akela message, 5 min
+  //  7. progress photo        -> 10 min koi react/reply ni to
+  // Jo condition match na ho, signal hi ni jata. Humans aapas me
+  // flow me baat kar rahe hon to sab pending cancel. @mention zaroori ni.
+  // bump/lvl/intro/news/rules/cmds automatic ni, sirf #chat (+progress photo).
+  // /latest public hai par sirf seq+time+reason, content ni.
   const signal = { seq: 0, at: null, reason: null };
-  let recent = []; // {t, authorId} #chat human messages, last 3 min
   let lastSignalAt = 0;
-  const HELP = /\b(help|madad|stuck|samajh ni|samajh nahi|kaise|how do|how to|kya karu|kya karun|advice|suggest)\b/i;
+  const fire = (reason) => {
+    const now = Date.now();
+    if (now - lastSignalAt < 120000 && reason !== 'help' && reason !== 'mention') return;
+    lastSignalAt = now;
+    signal.seq += 1; signal.at = new Date(now).toISOString(); signal.reason = reason;
+  };
+  const HELP = /\b(help|madad|stuck|samajh ni|samajh nahi|kaise|how do|how to|kya karu|kya karun|advice|suggest|koi hai|anyone)\b/i;
   const GREET = /^(hi+|hello+|hey+|yo+|hii+|namaste|good (morning|evening|night)|gm|gn)\b/i;
+  const seenAuthors = new Set();
+  let pending = []; // {authorId, channel, reason, fireAt}
+  let recent = [];
+  const arm = (m, reason, delayMs) => {
+    pending = pending.filter((p) => !(p.authorId === m.author.id && p.channel === m.channel.name));
+    pending.push({ authorId: m.author.id, channel: m.channel.name, reason, fireAt: Date.now() + delayMs });
+  };
+  setInterval(() => {
+    const now = Date.now();
+    const due = pending.filter((p) => p.fireAt <= now);
+    pending = pending.filter((p) => p.fireAt > now);
+    if (due.length) fire(due[0].reason);
+  }, 30000).unref?.();
   client.on('messageCreate', (m) => {
     try {
       if (m.author.bot || !m.guild || m.guildId !== config.guildId) return;
-      if (m.channel?.name !== 'chat') return; // bump/lvl/intro/news/rules/cmds automatic ni
+      const ch = m.channel?.name;
+      if (ch !== 'chat' && ch !== 'progress') return;
       const now = Date.now();
+      // Kisi aur human ne bol diya = purane pending cancel (jawab mil gaya)
+      pending = pending.filter((p) => p.authorId === m.author.id || p.channel !== ch);
+      if (ch === 'progress') {
+        if (m.attachments.size > 0) arm(m, 'progress-photo', 600000);
+        return;
+      }
       recent = recent.filter((r) => now - r.t < 180000);
       const others = new Set(recent.filter((r) => r.authorId !== m.author.id).map((r) => r.authorId));
-      const flowing = others.size >= 2; // humans aapas me baat kar rahe hain
+      const flowing = others.size >= 2;
+      const isNew = !seenAuthors.has(m.author.id);
+      seenAuthors.add(m.author.id);
       const text = (m.content || '').trim();
-      let reason = null;
-      if (m.mentions.has(client.user)) reason = 'mention';
-      else if (HELP.test(text)) reason = 'help';
-      else if (text.includes('?')) reason = 'question';
-      else if (GREET.test(text) && !flowing) reason = 'greeting';
-      else if (!flowing && recent.length === 0) reason = 'quiet-chat'; // baat ruki hui, akela banda
+      if (m.mentions.has(client.user)) fire('mention');
+      else if (HELP.test(text)) arm(m, 'help', 60000);
+      else if (text.includes('?')) arm(m, 'question-unanswered', 180000);
+      else if (GREET.test(text)) arm(m, 'greeting-unanswered', 300000);
+      else if (isNew && !flowing) arm(m, 'new-member-alone', 180000);
+      else if (!flowing && recent.length === 0) arm(m, 'quiet-chat', 300000);
       recent.push({ t: now, authorId: m.author.id });
-      if (!reason) return;
-      if (now - lastSignalAt < 120000 && reason !== 'help' && reason !== 'mention') return; // batch/cooldown
-      lastSignalAt = now;
-      signal.seq += 1; signal.at = new Date(now).toISOString(); signal.reason = reason;
     } catch { /* signal kabhi bot na giraye */ }
+  });
+  client.on('messageReactionAdd', (r, user) => {
+    try {
+      if (user.bot) return;
+      if (r.message.channel?.name === 'progress')
+        pending = pending.filter((p) => p.reason !== 'progress-photo');
+    } catch { /* ignore */ }
   });
 
   const server = http.createServer(async (req, res) => {
