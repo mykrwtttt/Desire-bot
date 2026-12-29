@@ -1,10 +1,10 @@
 import { Events, PermissionFlagsBits } from 'discord.js';
-import { WELCOME_DELETE_MS, cleanWelcomeText } from '../lib/welcomeText.js';
+
 import { grantAutoRoles } from '../lib/autorole.js';
 
-// Welcome: exactly ONE channel message — one embed in #chat with a single
-// outside mention for the ping (auto-delete 30 minutes), no plain duplicate
-// and no repeated mention inside the embed. Plus exactly ONE DM guide embed
+// Welcome: exactly ONE channel message — plain "welcome to the server"
+// with a mention, no embed, no buttons, never auto-deleted (da, 2026-12-29).
+// Plus exactly ONE DM guide embed
 // explaining the major features (not a duplicate of the channel message).
 // Leave: DM embed only, never in #chat. Autorole + join/leave log.
 // No plain-text message beside the embed, no title emoji, no timestamp.
@@ -12,8 +12,6 @@ import { grantAutoRoles } from '../lib/autorole.js';
 // Admin /welcome-test and /leave-test simulate the same messages for the
 // invoker (or a chosen member) without roles or real join/leave logs.
 let sendWelcomeFn, sendLeaveFn, isAdminFn;
-// Server welcome design: the current embed, kept as-is.
-export const WELCOME_VARIANT = 'current';
 // Catch-up module reuses the exact same welcome for missed joins.
 export const welcomeApi = { send: (member) => sendWelcomeFn?.(member) };
 export default {
@@ -30,49 +28,30 @@ export default {
       const g = member.guild;
       const ch = channelOf(g, 'welcome');
       if (ch?.isTextBased()) {
-        // Current embed kept: mention outside first, title first inside,
-        // no author at the top — Desire + logo live in the footer only.
-        // No member-number or intro line; the button below covers intro.
-        const m = await ch.send({ content: `${member}`, allowedMentions: { parse: [], users: [member.id] },
-          embeds: [embed('Welcome to the server',
-            cleanWelcomeText(config.welcomeText) || SEP,
-            { author: false, thumbnail: member.user.displayAvatarURL(), footer: 'Desire' })],
-          components: ctx.buttons && ctx.channelButtons
-            ? ctx.buttons(ctx.channelButtons(g, [['Introduce yourself', 'intro'], ['Read rules', 'rules']])) : [],
-        }).catch(() => null);
-        if (m) setTimeout(() => m.delete().catch(() => {}), WELCOME_DELETE_MS);
+        // Server: plain message only — no embed, no buttons, no auto-delete.
+        await ch.send({ content: `${member} welcome to the server`,
+          allowedMentions: { parse: [], users: [member.id] } }).catch(() => null);
       }
-      // DM guide: short and different on purpose — no noise, proof
-      // over talk, help that finds you.
+      // DM: one short guide embed — major features, scannable, no mention.
       await member.send({ allowedMentions: { parse: [] }, embeds: [embed('Welcome to Desire',
         `${SEP}\n\n` +
-        `Most servers are noise. This one is not.\n\n` +
-        `No link spam. No clutter. A small place where people actually notice when you show up — and when you stop.\n\n${SEP}\n\n` +
-        `📸 **Proof, not promises** — one photo a day in ${mention(g, 'progress')} builds your streak. Text does not count. Your photo does.\n\n` +
-        `💡 **Advice** — stuck on a decision? Post in ${mention(g, 'advice')} and get honest second opinions.\n\n` +
-        `🆘 **Help finds you** — post in ${mention(g, 'help')}. If it is still unsolved after 2 days, the bot asks, and real helpers get mentioned for you.\n\n` +
-        `🤝 **A partner who checks on you** — post in ${mention(g, 'partner')} and get matched with someone working on the same thing.\n\n` +
-        `📚 **Resources** — free guides and courses shared in ${mention(g, 'resources')}.\n\n` +
-        `📣 **Promotion stays separate** — links live only in ${mention(g, 'promotion')}, one post every 24 hours, so the rest of the server stays clean.\n\n` +
-        `⭐ **Ranks and roles** — earn XP, climb with \`/rank\`, and unlock helper and supporter roles by actually helping and bumping.\n\n` +
-        `🎫 **Private when it matters** — \`/report\` opens a private ticket with staff. Only you and staff see it.\n\n${SEP}\n\n` +
-        `Start with your intro. Then post today's proof.`,
-        { thumbnail: member.user.displayAvatarURL(), footer: 'Desire' })],
-        components: ctx.buttons && ctx.channelButtons
-          ? ctx.buttons(ctx.channelButtons(g, [['Read rules', 'rules']])) : [],
-      }).catch(() => {}); // DMs may be closed
+        `🔔 **Daily goals** — set one small goal in ${mention(g, 'daily')} and report back at night.\n\n` +
+        `🎧 **Silent focus** — sit in the focus voice channel and work quietly together.\n\n` +
+        `📸 **Progress** — post your daily win in ${mention(g, 'progress')} to build your streak.\n\n` +
+        `🆘 **Help** — ask in ${mention(g, 'help')} for help, advice and second opinions.\n\n` +
+        `📚 **Resources** — free guides and courses in ${mention(g, 'resources')}.\n\n` +
+        `🤝 **Partner** — find an accountability partner in ${mention(g, 'partner')}.\n\n` +
+        `⭐ **Levels** — stay active, earn XP and unlock roles. Check with \`/rank\`.\n\n${SEP}`,
+        { thumbnail: member.user.displayAvatarURL() })] }).catch(() => {}); // DMs may be closed
     }
 
     async function sendLeave(member) {
       // DM only — nothing is posted in #chat when someone leaves.
-      // No text link: the Join again button below is the way back.
       await member.send({ allowedMentions: { parse: [] }, embeds: [embed('See you again',
-        `${SEP}\n\n` +
-        `You left Desire.\n\n` +
-        `Your streak, your progress photos, your rank and the people who noticed you showing up — they stay here, waiting.\n\n` +
-        `Most people quit quietly and call it a break. A few come back and finish what they started.\n\n${SEP}\n\n` +
-        `🌱 Whenever you are ready to get a little better again, the door is open.`,
-        { thumbnail: member.user.displayAvatarURL(), footer: 'Desire' })],
+        `${SEP}\n\nSad to see you go. The door stays open.\n\n` +
+        `🌱 Whenever you are ready to get a little better again, come back.\n\n${SEP}\n\n` +
+        `${config.invite ? `[Click here to join again](${config.invite})` : 'The door stays open.'}`,
+        { thumbnail: member.user.displayAvatarURL() })],
         components: ctx.buttons && config.invite
           ? ctx.buttons([{ kind: 'link', label: 'Join again', url: config.invite }]) : [],
       }).catch(() => {}); // DMs may be closed
@@ -138,7 +117,7 @@ export default {
     return interaction.editReply({ allowedMentions: { parse: [] }, embeds: [embed('test sent',
       `${isWelcome ? 'Welcome' : 'Leave'} test sent for **${target.user.username}**. ` +
       (isWelcome
-        ? 'The welcome message (deletes itself in 30 minutes) and DM guide were sent.'
+        ? 'The plain welcome message and DM guide were sent.'
         : 'The leave message goes to DM only.'))] });
   },
 };
