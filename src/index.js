@@ -7,17 +7,16 @@ requireToken(); // bot startup only — tests import config without a token
 import * as store from './store.js';
 import { COMMANDS } from './lib/commands.js';
 import { validateCommands } from './lib/anticheat.js';
+const cmdErrors = validateCommands(COMMANDS);
+if (cmdErrors.length) console.error('command validation:', cmdErrors.join('; '));
 import { makeContext } from './core/helpers.js';
 import { enabledModules } from './modules/index.js';
 import { loadSettings, persistSettings } from './settings.js';
 import { applyPresence, applyAppDescription } from './lib/presence.js';
-import { logger } from './lib/logger.js';
 import { NO_MENTIONS, accessFor, denialText, cooldownText } from './lib/access.js';
 import { ButtonGuard } from './lib/buttonGuard.js';
+import { startControlApi } from './lib/controlApi.js';
 const buttonGuard = new ButtonGuard();
-logger.banner();
-const cmdErrors = validateCommands(COMMANDS);
-if (cmdErrors.length) logger.error('commands', 'command validation failed', cmdErrors.join('; '));
 
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers,
@@ -32,19 +31,20 @@ for (const m of modules) {
   m.register?.(ctx);
   for (const name of m.commands ?? []) byCommand.set(name, m);
 }
-logger.info('features', modules.map(m => m.name).join(', '));
+console.log('features:', modules.map(m => m.name).join(', '));
 
 async function registerCommands(guild) {
   try {
     const rest = new REST().setToken(config.token);
     const appId = config.clientId || client.user.id; // no hardcoded app/guild IDs
     await rest.put(Routes.applicationGuildCommands(appId, guild.id), { body: COMMANDS });
-    logger.success('commands', `slash commands registered in ${guild.name}`);
-  } catch (e) { logger.error('command-register-failed', 'command register failed', e.message);
+    console.log(`slash commands registered in ${guild.name}`);
+  } catch (e) { console.error('command register failed:', e.message);
     setTimeout(() => registerCommands(guild).catch(()=>{}), 30_000); }
 }
 client.once(Events.ClientReady, async (c) => {
-  logger.success('online', `Desire bot online as ${c.user.tag}`);
+  console.log(`Desire bot online as ${c.user.tag}`);
+  startControlApi(client, config); // Brew control API (BREW_API_KEY env)
   applyPresence(c); // streaming badge + custom status
   applyAppDescription(c); // bot bio
   const guilds = [c.guilds.cache.get(config.guildId)].filter(Boolean);
@@ -57,21 +57,21 @@ client.on(Events.MessageCreate, async (msg) => {
   for (const m of modules) {
     if (!m.onMessage || !ctx.isEnabled(m.name)) continue;
     try { if (await m.onMessage(msg, ctx) === false) break; }
-    catch (e) { logger.error('bot', `${m.name} onMessage:`, e.message); }
+    catch (e) { console.error(`${m.name} onMessage:`, e.message); }
   }
 });
 client.on(Events.ThreadCreate, async (thread) => {
   for (const m of modules) {
     if (!ctx.isEnabled(m.name)) continue;
     try { await m.onThreadCreate?.(thread, ctx); }
-    catch (e) { logger.error('bot', `${m.name} onThreadCreate:`, e.message); }
+    catch (e) { console.error(`${m.name} onThreadCreate:`, e.message); }
   }
 });
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
   for (const m of modules) {
     if (!ctx.isEnabled(m.name)) continue;
     try { await m.onVoiceState?.(oldState, newState, ctx); }
-    catch (e) { logger.error('bot', `${m.name} onVoiceState:`, e.message); }
+    catch (e) { console.error(`${m.name} onVoiceState:`, e.message); }
   }
 });
 
@@ -112,11 +112,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
         }
       }
       return;
-    }
-    if (interaction.isModalSubmit()) {
-      for (const m of modules)
-        if (ctx.isEnabled(m.name) && await m.onModal?.(interaction, ctx)) return;
-      return deny('ticket', 'That form is no longer available.');
     }
     if (interaction.isAutocomplete()) {
       const mod = byCommand.get(interaction.commandName);
@@ -163,7 +158,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (wait) return deny('slow down', cooldownText(command, wait));
     await mod.onCommand(interaction, ctx);
   } catch (e) {
-    logger.error('interaction-error', 'interaction error', e);
+    console.error('interaction error:', e);
     if (interaction.guild) ctx.log(interaction.guild, 'command error',
       `» **Command:** /${interaction.commandName || 'button'}\n\n» **By:** ${interaction.user?.tag}\n\n» **Error:** ${e.message}`, 'bot').catch(() => {});
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred)
@@ -173,7 +168,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
   }
 });
 
-process.on('unhandledRejection', (e) => logger.error('unhandled', 'unhandled', e?.message || e));
+process.on('unhandledRejection', (e) => console.error('unhandled:', e?.message || e));
 for (const sig of ['SIGTERM', 'SIGINT'])
   process.on(sig, async () => { await store.flushStore().catch(() => {}); process.exit(0); });
 client.login(config.token);
