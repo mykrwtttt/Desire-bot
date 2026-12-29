@@ -1,15 +1,18 @@
 import { Events } from 'discord.js';
-import { xpGain, canGainXp, levelFromXp, levelProgress, xpForLevel, LEVEL_REWARDS, rewardSync } from '../lib/xp.js';
+import { xpGain, canGainXp, levelFromXp, levelProgress, xpForLevel, LEVEL_REWARDS, rewardSync, isProgressXpPost, XP_DAILY_GAIN_CAP } from '../lib/xp.js';
 import { progressBar, pct, UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
-import { isMeaningful, contentHash, dailyCap } from '../lib/anticheat.js';
+import { contentHash, dailyCap } from '../lib/anticheat.js';
+import { syncRankRole } from './game.js';
 import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
-import { leaderboardPayload } from '../lib/systemPages.js';
+import { leaderboardPayload, reuseHeader } from '../lib/systemPages.js';
 
 // XP levels continuing from Lurkr, NOT scratch: on boot, members holding
 // lvl 5 / lvl 10 / mod(lvl 25) roles are seeded to that level's XP if
 // their record is below it. Existing higher XP is never downgraded.
-// Level-ups in #lvl, role rewards, /level /rank /leaderboard.
+// Level-ups in #lvl, role rewards, /leaderboard. Chat gives NO XP:
+// only a photo attachment in #progress earns message XP. Quest
+// rewards still give XP + coins; streaks are separate/unchanged.
 const REWARDS = LEVEL_REWARDS;
 
 // Make held reward roles exactly match the member's level: grant earned
@@ -89,21 +92,23 @@ export default {
     const rec = user(msg.author.id), now = Date.now();
     if (msg.webhookId || msg.system || msg.content.startsWith('!')) return true;
     const inChan = (key) => { const id = channelId(msg.guild, key);
-      return msg.channel.id === id || msg.channel.parentId === id; };
-    const excluded = config.xpExcludeIds.includes(msg.channel.id) ||
-      config.xpExcludeIds.includes(msg.channel.parentId) ||
-      inChan('lvl') || inChan('cmds') || inChan('bump');
-    if (excluded || !canGainXp(rec.lastXpAt, now, config.xpCooldownSec * 1000)) return true;
-    if (!isMeaningful(msg.content, { minWords: 2, hasAttachment: (msg.attachments?.size||0)>0, allowAttachment: inChan('progress') })) return true;
-    const hash = contentHash(msg.content);
-    if (hash && hash === rec.lastXpHash) return true; // repeat-message farming
-    if (!dailyCap(rec, 'xpDay', istDateString(), 40)) return true; // ~40 gains/day cap
+      return !!id && (msg.channel.id === id || msg.channel.parentId === id); };
+    // Progress photos only: chat/intro/help/resources/partner/quest
+    // text and text-only or video/file progress posts give no XP.
+    const attachments = [...(msg.attachments?.values?.() || [])];
+    if (!isProgressXpPost({ inProgress: inChan('progress'), attachments })) return true;
+    if (!canGainXp(rec.lastXpAt, now, config.xpCooldownSec * 1000)) return true;
+    const hash = contentHash(msg.content) ||
+      attachments.map(a => `${a.name || ''}:${a.size || ''}`).join(',');
+    if (hash && hash === rec.lastXpHash) return true; // same photo reposted
+    if (!dailyCap(rec, 'xpDay', istDateString(), XP_DAILY_GAIN_CAP)) return true;
     rec.lastXpHash = hash;
     const before = levelFromXp(rec.xp);
     rec.xp += xpGain(Math.random, config.xpMin, config.xpMax); rec.lastXpAt = now; save();
     const after = levelFromXp(rec.xp);
     if (after > before) {
       const { added } = await syncRewardRoles(msg.member, after, ctx);
+      const newRank = await syncRankRole(msg.member, ctx).catch(() => null);
       const p = levelProgress(rec.xp);
       const ch = channelOf(msg.guild, 'lvl');
       if (ch?.isTextBased()) await ch.send({ allowedMentions: { parse: [], users: [msg.author.id] },
@@ -113,6 +118,7 @@ export default {
           `${progressBar(p.intoLevel, p.intoLevel + p.neededForNext)} ${pct(p.intoLevel, p.intoLevel + p.neededForNext)}%\n\n` +
           `» ${p.xp} XP total · ${p.neededForNext} XP to level ${after + 1}\n\n` +
           (added.length ? `» New role unlocked: **@${added.join(', @')}**\n\n` : '') +
+          (newRank ? `» New hunter rank: **Rank ${newRank}**\n\n` : '') +
           `» keep going. get a little better every day.\n\n${SEP}`,
           { thumbnail: msg.author.displayAvatarURL() })],
         components: ctx.buttons ? ctx.buttons([
@@ -127,7 +133,8 @@ export default {
     if (!m) return false;
     await interaction.deferUpdate();
     await interaction.editReply(
-      await leaderboardPayload(ctx, ctx.getDb(), interaction.user.id, Number(m[1])));
+      await leaderboardPayload(ctx, ctx.getDb(), interaction.user.id, Number(m[1]),
+        { reuseHeader: reuseHeader(interaction.message) }));
     return true;
   },
   async onCommand(interaction, ctx) {

@@ -10,11 +10,12 @@ const PURPOSE = {
   news: 'server updates',
   intro: 'introduce yourself — name, goal, current problem',
   lvl: 'level ups land here',
+  ranks: 'how XP, levels and hunter ranks work',
   bump: 'bump the server and help Desire grow',
   chat: 'talk here — daily goals, wins, random thoughts',
   cmds: 'bot commands live here — try /help',
   advice: 'advice and second opinions — create a post',
-  progress: 'post a progress photo — only photos count for the streak',
+  progress: 'post a progress photo — photos earn XP and count for the streak',
   help: 'help, advice and second opinions',
   resources: 'free resources, courses and guides — no links, links only in #promotion',
   partner: 'find your accountability partner',
@@ -58,7 +59,7 @@ export function guideText(mention, SEP) {
     `💡 **Advice** — create a post in ${mention('advice')} for advice and second opinions on study, fitness, habits or life. Be specific and kind. No links there — links only in #promotion.\n\n` +
     `📣 **Promotion** — share your server, social or project link in ${mention('promotion')} only. One post every 24 hours, no repeat spam, no scams. Links in every other channel are removed.\n\n` +
     `🔥 **Streak** — \`/streak show\` is your streak, \`/streak leaderboard\` is the top streaks. Only a photo in ${mention('progress')} on consecutive days counts. Text messages do not count, and neither do chat, help, resources or partner.\n\n` +
-    `⭐ **Levels** — stay active to earn XP. \`/profile\` shows your level, XP and server position; \`/leaderboard\` shows the top members. \`/profile\` shows your level, streak, supporter progress, helper roles and bumps. Level ups land in ${mention('lvl')}.\n\n` +
+    `⭐ **Levels** — chat gives no XP. A progress photo in ${mention('progress')} earns 15–25 XP, and quest rewards give XP + coins. \`/profile\` shows your hunter card, level, rank, streak, coins and guild; \`/leaderboard\` shows the top members. Level ups land in ${mention('lvl')}.\n\n` +
     `🎧 **Music** — paused for now. \`/play\` in ${mention('cmds')} (for ${mention('lounge')}) will say it is being worked on.\n\n` +
     `🌐 **Translate** — do not understand a message? Right-click it → Apps → **Translate to English**, or use \`/translate\` with any text. Only you see the result, nothing in chat changes.\n\n` +
     `🆘 **Report** — \`/report\` opens a private support ticket with the staff. Use it for problems, reports or anything private. Inside the ticket, do not ping staff — support will reach out as fast as they can.\n\n` +
@@ -66,11 +67,11 @@ export function guideText(mention, SEP) {
     `${SEP}\n\n` +
     `**what posting earns you**\n\n` +
     `📸 ${mention('progress')} — post a progress photo: that day counts for your **streak**, and you earn XP. Text-only posts do not count for the streak.\n\n` +
-    `🆘 ${mention('help')} — reply and help others: **10 helpful replies** earn the **@help helper** role. Helping earns XP, and 50 help replies go toward supporter.\n\n` +
+    `🆘 ${mention('help')} — reply and help others: **10 helpful replies** earn the **@help helper** role. 50 help replies go toward supporter.\n\n` +
     `📚 ${mention('resources')} — share free guides and courses by name and details (no links — links only in ${mention('promotion')}): **10 shares** earn the **@resources helper** role, and 3 posts go toward supporter.\n\n` +
     `🤝 ${mention('partner')} — post what you are working on and support others: **10 contributions** earn the **@partner helper** role.\n\n` +
     `🚀 ${mention('bump')} — **5 successful bumps** earn the **@supporter** role.\n\n` +
-    `💬 ${mention('chat')} and ${mention('intro')} — talking and introducing yourself earn XP toward your levels. ${mention('advice')} is for discussion and second opinions — it does not count for the streak.\n\n` +
+    `💬 ${mention('chat')} and ${mention('intro')} — talking and introducing yourself give no XP. XP comes from progress photos and quest rewards only. ${mention('advice')} is for discussion and second opinions — it does not count for the streak.\n\n` +
     `${SEP}\n\n` +
     `**roles & perks**\n\n` +
     `🌱 **@member** — given automatically when you join.\n\n` +

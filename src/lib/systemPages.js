@@ -12,7 +12,30 @@ export const pageCount = (n) => Math.max(1, Math.ceil(n / PAGE_SIZE));
 export const clampPage = (page, n) =>
   Math.max(0, Math.min(pageCount(n) - 1, Number(page) || 0));
 
-function payload(ctx, { title, sub, rows, footer, buttons }) {
+// Header reuse on page change (da, 2026-12-29): the fixed top image
+// must not reload. On an edit, keep the existing header attachment by
+// id (embed still attachment://header.png, same file); only page.png is new
+// attachment, so only the part below the header changes. First render
+// (no reuseHeader) uploads header + page as before.
+export function reuseHeader(message) {
+  const atts = message?.attachments;
+  const list = typeof atts?.values === 'function' ? [...atts.values()]
+    : Array.isArray(atts) ? atts : [];
+  const header = list.find(a => a?.name === 'header.png' && a?.id && a?.url);
+  return header ? { id: header.id, url: header.url } : null;
+}
+function payload(ctx, { title, sub, rows, footer, buttons, reuse = null }) {
+  const page = { attachment: pageCardPng({ rows, footer }), name: 'page.png' };
+  if (reuse?.id && reuse?.url) return {
+    allowedMentions: { parse: [] },
+    embeds: [
+      ctx.embed('', '', { author: false, image: 'attachment://header.png' }),
+      ctx.embed('', '', { author: false, image: 'attachment://page.png' }),
+    ],
+    attachments: [{ id: reuse.id }],
+    files: [page],
+    components: ctx.buttons(...buttons),
+  };
   return {
     allowedMentions: { parse: [] },
     embeds: [
@@ -21,7 +44,7 @@ function payload(ctx, { title, sub, rows, footer, buttons }) {
     ],
     files: [
       { attachment: headerCardPng(title, sub), name: 'header.png' },
-      { attachment: pageCardPng({ rows, footer }), name: 'page.png' },
+      page,
     ],
     components: ctx.buttons(...buttons),
   };
@@ -32,7 +55,7 @@ const arrows = (kind, page, pages) => [
   actionButton(`${kind}:page:${page + 1}`, '▶', 'Secondary', page >= pages - 1),
 ];
 
-export async function leaderboardPayload(ctx, db, userId, page = 0) {
+export async function leaderboardPayload(ctx, db, userId, page = 0, { reuseHeader: reuse = null } = {}) {
   const sorted = Object.entries(db.users || {})
     .map(([uid, r]) => ({ uid, xp: r.xp || 0 })).sort((a, b) => b.xp - a.xp);
   const p = clampPage(page, sorted.length);
@@ -48,24 +71,24 @@ export async function leaderboardPayload(ctx, db, userId, page = 0) {
   }));
   const pos = sorted.findIndex(x => x.uid === userId) + 1;
   return payload(ctx, { title: 'Leaderboard', sub: 'Top players by XP',
-    rows, footer: pos ? `Your position: #${pos}` : 'Chat and do quests to earn XP.',
+    rows, footer: pos ? `Your position: #${pos}` : 'Post a progress photo or do quests to earn XP.', reuse,
     buttons: [arrows('lb', p, pageCount(sorted.length))] });
 }
 
-export function shopPayload(ctx, coins, page = 0) {
+export function shopPayload(ctx, coins, page = 0, { reuseHeader: reuse = null } = {}) {
   const p = clampPage(page, SHOP.length);
   const items = SHOP.slice(p * PAGE_SIZE, p * PAGE_SIZE + PAGE_SIZE);
   const rows = items.map(item => ({ icon: item.icon, title: item.name,
     sub: item.use, value: `${item.price} coins` }));
   return payload(ctx, { title: 'Shop', sub: `Your coins: ${coins}`,
-    rows, footer: 'Press purchase, then write your value.',
+    rows, footer: 'Press purchase, then write your value.', reuse,
     buttons: [
       items.map(item => actionButton(`shop:buy:${item.id}`, `Purchase ${item.name}`, 'Primary')),
       arrows('shop', p, pageCount(SHOP.length)),
     ] });
 }
 
-export async function guildPayload(ctx, db, guild, page = 0) {
+export async function guildPayload(ctx, db, guild, page = 0, { reuseHeader: reuse = null } = {}) {
   const members = guild?.members || [];
   const p = clampPage(page, members.length);
   const slice = members.slice(p * PAGE_SIZE, p * PAGE_SIZE + PAGE_SIZE);
@@ -80,6 +103,6 @@ export async function guildPayload(ctx, db, guild, page = 0) {
   }));
   return payload(ctx, { title: guild?.name || 'Guild',
     sub: `${members.length} member${members.length === 1 ? '' : 's'} · Guild XP ${guildXp(db, guild)}`,
-    rows, footer: 'Level up together.',
+    rows, footer: 'Level up together.', reuse,
     buttons: [arrows('guild', p, pageCount(members.length))] });
 }

@@ -9,14 +9,14 @@ import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, q
   focusProofOk, GOAL_BUTTONS, tipForDay } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
 import { questCardPng } from '../lib/playerCard.js';
-import { shopPayload, guildPayload } from '../lib/systemPages.js';
+import { shopPayload, guildPayload, reuseHeader } from '../lib/systemPages.js';
 import { logger } from '../lib/logger.js';
 
 // Guided game: personalized daily quest, slow ranks, coins, guilds,
 // hunter card. Rewards only from verified proof — never from a claim.
 const focusSince = new Map(); // userId -> joined focus voice at (ms)
 
-async function syncRankRole(member, ctx) {
+export async function syncRankRole(member, ctx) {
   if (!member) return null;
   const level = levelFromXp(ctx.getDb().users[member.id]?.xp || 0);
   const want = rankRoleName(rankForLevel(level));
@@ -71,6 +71,7 @@ const GUIDE = [
   '1. `/quest` in #cmds — tap a goal button. Your daily quest is made from it.',
   '2. Every day your quest comes in this channel with your name.',
   '3. Do the quest with proof (photo, help, reply, focus). You get XP + coins.',
+  'Chat gives no XP. A progress photo in #progress earns 15-25 XP; quest rewards also give XP + coins.',
   '4. XP makes your level grow slowly. Level makes your rank grow: E → D → C → B → A → S and above.',
   '5. `/profile` — your hunter card. Flex it, share it.',
   '6. Coins: quest +20, bump +10, vote +15. Spend in `/coins shop` on card bio, title, colour, photo.',
@@ -171,11 +172,13 @@ export default {
       await interaction.deferUpdate();
       const db = ctx.getDb(), rec = ctx.user(interaction.user.id), g = ensureGame(rec);
       if (page[1] === 'shop')
-        await interaction.editReply(shopPayload(ctx, g.coins, Number(page[2])));
+        await interaction.editReply(shopPayload(ctx, g.coins, Number(page[2]),
+          { reuseHeader: reuseHeader(interaction.message) }));
       else {
         const guild = g.guild && db.guilds?.[g.guild];
         if (guild) await interaction.editReply(
-          await guildPayload(ctx, db, guild, Number(page[2])));
+          await guildPayload(ctx, db, guild, Number(page[2]),
+            { reuseHeader: reuseHeader(interaction.message) }));
       }
       return true;
     }
