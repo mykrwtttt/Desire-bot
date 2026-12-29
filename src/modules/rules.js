@@ -1,6 +1,6 @@
 import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { ENTRANCE_BANNER_B64 } from '../lib/rulesBanner.js';
-import { RULES_BUTTONS, serverMapText, guideText } from '../lib/rulesGuide.js';
+import { RULES_BUTTONS, serverMapText, guideText, splitEmbedText } from '../lib/rulesGuide.js';
 import { normalizeName } from '../lib/structure.js';
 import { logger } from '../lib/logger.js';
 
@@ -172,10 +172,16 @@ export default {
       return ch ? `<#${ch.id}>` : `#${key}`;
     };
     const isMap = interaction.customId === RULES_BUTTONS.map;
+    const text = isMap ? serverMapText(mention, ctx.SEP)
+      : guideText(mention, ctx.SEP);
+    // Guide is over Discord's 4096-char embed limit with real
+    // mentions — split it across embeds in the same reply.
+    const chunks = splitEmbedText(text, ctx.SEP);
     await interaction.reply({ allowedMentions: { parse: [] },
       flags: 64,
-      embeds: [ctx.embed(isMap ? 'Server map' : 'Guide',
-        isMap ? serverMapText(mention, ctx.SEP) : guideText(mention, ctx.SEP))],
+      embeds: chunks.map((chunk, i) => ctx.embed(
+        i === 0 ? (isMap ? 'Server map' : 'Guide') : '',
+        chunk, i === 0 ? {} : { author: false })),
     });
     return true;
   },

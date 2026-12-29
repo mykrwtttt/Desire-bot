@@ -3,15 +3,17 @@
 // profile, name, level, rank, streak, XP overlaid per player.
 // Quest card: same system style, quest + reward overlaid.
 import { createCanvas, Image, GlobalFonts } from '@napi-rs/canvas';
-import { HUNTER_TEMPLATE_B64, FONT_BOLD_B64, FONT_REG_B64 } from './cardAssets.js';
+import { HUNTER_TEMPLATE_B64, RANKUP_TEMPLATE_B64, FONT_BOLD_B64, FONT_REG_B64 } from './cardAssets.js';
 
-let ready = false, template = null;
+let ready = false, template = null, rankUpTemplate = null;
 function setup() {
   if (ready) return;
   GlobalFonts.register(Buffer.from(FONT_BOLD_B64, 'base64'), 'DesireBold');
   GlobalFonts.register(Buffer.from(FONT_REG_B64, 'base64'), 'DesireSans');
   template = new Image();
   template.src = Buffer.from(HUNTER_TEMPLATE_B64, 'base64');
+  rankUpTemplate = new Image();
+  rankUpTemplate.src = Buffer.from(RANKUP_TEMPLATE_B64, 'base64');
   ready = true;
 }
 const clean = (v, max = 24) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max) || 'member';
@@ -62,6 +64,54 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
     ctx.beginPath(); ctx.roundRect(868 * S, 700 * S, bw, 48 * S, 10 * S); ctx.fill();
   }
   text(ctx, clean(guild || 'Desire', 18), 1115 * S, 912 * S, 48 * S);
+  return cv.toBuffer('image/png');
+}
+
+// Rank-up card (da template, 2026-12-30): LEVEL UP template with the
+// player's avatar in the circle, name + level under the heading,
+// old → new rank in the RANK box, and the XP bar filled with their
+// progress through the new rank (xp / xpNext within the rank span).
+export function rankUpCardPng({ username, level = 0, oldRank = '', rank = 'E',
+  xp = 0, xpNext = 1000, avatar = null } = {}) {
+  setup();
+  const W = 1600, H = 622, S = W / 2304;
+  const cv = createCanvas(W, H), ctx = cv.getContext('2d');
+  ctx.drawImage(rankUpTemplate, 0, 0, W, H);
+  if (avatar) {
+    try {
+      const img = new Image(); img.src = avatar;
+      ctx.save();
+      ctx.beginPath(); ctx.arc(280 * S, 362 * S, 202 * S, 0, Math.PI * 2); ctx.clip();
+      ctx.drawImage(img, 78 * S, 160 * S, 404 * S, 404 * S);
+      ctx.restore();
+    } catch { /* empty circle stays */ }
+  }
+  const name = clean(username, 20);
+  text(ctx, name, 565 * S, 408 * S, fit(ctx, name, 1000 * S, 88 * S));
+  text(ctx, `Level ${level}`, 568 * S, 472 * S, 42 * S,
+    { bold: false, color: '#8fd0ff' });
+  const rankText = oldRank && oldRank !== rank ? `${oldRank} → ${rank}` : clean(rank, 4);
+  text(ctx, rankText, 765 * S, 588 * S, 62 * S, { color: '#aae1ff' });
+  const pct = xpNext > 0 ? Math.max(0, Math.min(1, xp / xpNext)) : 1;
+  if (pct > 0) {
+    const grad = ctx.createLinearGradient(640 * S, 0, 2020 * S, 0);
+    grad.addColorStop(0, 'rgba(20,110,255,0.95)');
+    grad.addColorStop(1, 'rgba(90,200,255,0.95)');
+    ctx.fillStyle = grad;
+    ctx.shadowColor = 'rgba(60,160,255,0.9)'; ctx.shadowBlur = 16 * S;
+    ctx.beginPath();
+    ctx.roundRect(644 * S, 682 * S, Math.max(36 * S, 1372 * S * pct), 52 * S, 14 * S);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+  // Replace the template's placeholder "0 / 1000" with real numbers.
+  const cover = ctx.createLinearGradient(2038 * S, 660 * S, 2290 * S, 752 * S);
+  cover.addColorStop(0, '#071c42'); cover.addColorStop(1, '#04122e');
+  ctx.fillStyle = cover;
+  ctx.beginPath(); ctx.roundRect(2038 * S, 660 * S, 252 * S, 92 * S, 12 * S); ctx.fill();
+  const nums = xpNext > 0 ? `${xp} / ${xpNext}` : 'MAX';
+  text(ctx, nums, 2052 * S, 724 * S, fit(ctx, nums, 228 * S, 44 * S),
+    { color: '#cfe6ff' });
   return cv.toBuffer('image/png');
 }
 

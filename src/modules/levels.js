@@ -3,6 +3,8 @@ import { xpGain, canGainXp, levelFromXp, levelProgress, xpForLevel, LEVEL_REWARD
 import { progressBar, pct, UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 import { contentHash, dailyCap } from '../lib/anticheat.js';
 import { syncRankRole } from './game.js';
+import { announceRankUp } from './ranks.js';
+import { RANKS, rankForLevel } from '../lib/game.js';
 import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
 import { leaderboardPayload, reuseHeader } from '../lib/systemPages.js';
@@ -109,6 +111,13 @@ export default {
     if (after > before) {
       const { added } = await syncRewardRoles(msg.member, after, ctx);
       const newRank = await syncRankRole(msg.member, ctx).catch(() => null);
+      // Rank upgrade -> ﹒ranks announcement card (mention + photo).
+      const rankBefore = rankForLevel(before), rankAfter = rankForLevel(after);
+      if (RANKS.findIndex(([, r]) => r === rankAfter) >
+          RANKS.findIndex(([, r]) => r === rankBefore))
+        await announceRankUp(msg.guild, ctx, msg.author,
+          { oldRank: rankBefore, rank: rankAfter, level: after, xp: rec.xp })
+          .catch(() => null);
       const p = levelProgress(rec.xp);
       const ch = channelOf(msg.guild, 'lvl');
       if (ch?.isTextBased()) await ch.send({ allowedMentions: { parse: [], users: [msg.author.id] },
@@ -156,6 +165,14 @@ export default {
       ctx.save();
       const member = await interaction.guild.members.fetch(target.id).catch(() => null);
       const sync = await syncRewardRoles(member, levelFromXp(rec.xp), ctx);
+      await syncRankRole(member, ctx).catch(() => null);
+      const rankBefore = rankForLevel(levelFromXp(before));
+      const rankAfter = rankForLevel(levelFromXp(rec.xp));
+      if (RANKS.findIndex(([, r]) => r === rankAfter) >
+          RANKS.findIndex(([, r]) => r === rankBefore))
+        await announceRankUp(interaction.guild, ctx, target,
+          { oldRank: rankBefore, rank: rankAfter,
+            level: levelFromXp(rec.xp), xp: rec.xp }).catch(() => null);
       await ctx.log(interaction.guild, 'XP changed by admin',
         `» **Member:** ${target.tag}\n\n» **XP:** ${before} → ${rec.xp} · level ${levelFromXp(rec.xp)}\n\n» **By:** ${interaction.user.tag}` +
         (sync.added.length ? `\n\n» roles added: @${sync.added.join(', @')}` : '') +

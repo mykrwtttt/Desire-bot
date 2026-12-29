@@ -1,8 +1,8 @@
 import { Events } from 'discord.js';
 import { UI_BUTTONS, actionButton } from '../lib/ui.js';
 import { xpForLevel, XP_DAILY_GAIN_CAP } from '../lib/xp.js';
-import { RANKS } from '../lib/game.js';
-import { headerCardPng } from '../lib/playerCard.js';
+import { RANKS, nextRank } from '../lib/game.js';
+import { headerCardPng, rankUpCardPng } from '../lib/playerCard.js';
 import { logger } from '../lib/logger.js';
 
 // Ranks card: one fixed message in the ranks channel, same theme as
@@ -33,7 +33,7 @@ export function ranksText(mention, SEP, config = {}) {
     `» Reposting the same photo does not count again. Real progress only — fake progress helps no one.\n\n` +
     `${SEP}\n\n` +
     `🏆 **Hunter ranks**\n\n${table}\n\n` +
-    `» Your rank role and the rank in your nickname update automatically. Level ups are announced in ${mention('lvl')}.\n\n` +
+    `» Your rank role and the rank in your nickname update automatically. Level ups are announced in ${mention('lvl')}; rank upgrades are announced here, with your rank-up card.\n\n` +
     `» **@lvl 5** — external emojis and stickers, attach files, embed links, threads, stream and soundboard.\n\n` +
     `» **@lvl 10** — everything from lvl 5, plus private threads, change your nickname and priority speaker in voice.\n\n` +
     `» Staff roles are never earned by XP.\n\n` +
@@ -59,6 +59,30 @@ export function findRanksChannel(guild, ctx) {
   const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   return [...(guild?.channels?.cache?.values?.() || [])]
     .find(c => norm(c.name) === 'ranks' && c.isTextBased?.()) || null;
+}
+
+// Rank upgrade announcement (da, 2026-12-30): the ranks channel is
+// like the lvl channel, but for rank upgrades — @user mention, then
+// their filled rank-up template photo below it. Nothing else.
+export async function announceRankUp(guild, ctx, user,
+  { oldRank = '', rank, level = 0, xp = 0 } = {}) {
+  const ch = findRanksChannel(guild, ctx);
+  if (!ch || !user || !rank) return null;
+  const rankLevel = RANKS.find(([, r]) => r === rank)?.[0] ?? 0;
+  const next = nextRank(level);
+  const xpInRank = Math.max(0, xp - xpForLevel(rankLevel));
+  const xpSpan = next ? xpForLevel(next[0]) - xpForLevel(rankLevel) : 0;
+  let avatar = null;
+  try {
+    const url = user.displayAvatarURL({ extension: 'png', size: 256 });
+    const res = await fetch(url);
+    if (res.ok) avatar = Buffer.from(await res.arrayBuffer());
+  } catch { /* empty circle stays */ }
+  const card = rankUpCardPng({ username: user.username, level, oldRank,
+    rank, xp: xpInRank, xpNext: xpSpan, avatar });
+  return ch.send({ content: `<@${user.id}>`,
+    allowedMentions: { parse: [], users: [user.id] },
+    files: [{ attachment: card, name: 'rank-up.png' }] }).catch(() => null);
 }
 
 const isOwnRanksCard = (m, botId) =>

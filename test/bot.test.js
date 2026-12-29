@@ -371,7 +371,7 @@ test('plain welcome, DM guide, leave DM only, join button',()=>{
   assert.equal(cleanWelcomeText('Stay consistent.\n\nGive us your intro in <#123>.'),'Stay consistent.');
 });
 
-import {RULES_BUTTONS,serverMapText,guideText} from '../src/lib/rulesGuide.js';
+import {RULES_BUTTONS,serverMapText,guideText,splitEmbedText} from '../src/lib/rulesGuide.js';
 test('rules map/guide buttons open accurate ephemeral content',()=>{
   const mention=(k)=>`<#${k}>`;
   const map=serverMapText(mention,'---');
@@ -390,7 +390,12 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     assert.ok(guide.includes(r),r);
   for(const ch of ['progress','help','resources','partner','promotion','advice','bump','chat','intro','cmds','lounge','lvl'])
     assert.match(guide,new RegExp(`<#${ch}>`));
-  assert.ok(guide.length<4096,'guide fits one embed');
+  // With real channel mentions the guide passes Discord's 4096
+  // embed limit, so it must split into chunks that each fit.
+  const realGuide=guideText(()=>'<#1586045686862970973>','━'.repeat(12));
+  const chunks=splitEmbedText(realGuide,'━'.repeat(12));
+  assert.ok(chunks.length>=2,'guide splits');
+  for(const c of chunks) assert.ok(c.length<=4096,'chunk fits embed');
   assert.doesNotMatch(guide,/Start here|Silent focus/); // map explains channels, guide explains features
   const src=readFileSync(new URL('../src/modules/rules.js',import.meta.url),'utf8');
   assert.match(src,/setCustomId\(RULES_BUTTONS\.map\)/);
@@ -1638,4 +1643,32 @@ test('streak card: valid PNG, milestones, name sanitising',()=>{
   const mod=readFileSync(new URL('../src/modules/streak.js',import.meta.url),'utf8');
   assert.match(mod,/streakCardPng/);
   assert.match(mod,/attachment:\/\/streak-card\.png/);
+});
+
+import {rankUpCardPng} from '../src/lib/playerCard.js';
+import {announceRankUp} from '../src/modules/ranks.js';
+test('rank-up card + announcement: mention, filled template photo',async()=>{
+  const png=rankUpCardPng({username:'mykrwt',level:5,oldRank:'E',rank:'D',xp:240,xpNext:5880});
+  assert.deepEqual([...png.subarray(0,8)],[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
+  assert.equal(png.readUInt32BE(16),1600);
+  assert.equal(png.readUInt32BE(20),622);
+  assert.ok(rankUpCardPng({}).length>1000); // odd input still renders
+  let sent=null;
+  const ch={name:'﹒ranks',isTextBased:()=>true,send:async(p)=>{sent=p;return{id:'m1'};}};
+  const guild={id:'g1',channels:{cache:new Map([['c1',ch]])}};
+  const ctx={channelOf:()=>ch};
+  const user={id:'u1',username:'mykrwt',
+    displayAvatarURL:()=>'https://invalid.example/avatar.png'};
+  const msg=await announceRankUp(guild,ctx,user,
+    {oldRank:'E',rank:'D',level:5,xp:1390});
+  assert.equal(msg.id,'m1');
+  assert.equal(sent.content,'<@u1>'); // mention only, photo below
+  assert.deepEqual(sent.allowedMentions,{parse:[],users:['u1']});
+  assert.equal(sent.files[0].name,'rank-up.png');
+  assert.ok(Buffer.isBuffer(sent.files[0].attachment));
+  // Triggers wired: progress XP, quest reward, admin XP.
+  for(const f of ['src/modules/levels.js','src/modules/game.js']){
+    const src=readFileSync(new URL('../'+f,import.meta.url),'utf8');
+    assert.match(src,/announceRankUp/,f);
+  }
 });

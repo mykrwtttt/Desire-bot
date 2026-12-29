@@ -36,6 +36,22 @@ export function serverMapText(mention, SEP) {
   return `${SEP}\n\n${lines}\n\n${SEP}`;
 }
 
+// Discord caps one embed description at 4096 chars; with real
+// channel mentions the guide is longer, so it rides as two embeds
+// in the same ephemeral reply, split on section dividers.
+export function splitEmbedText(text, SEP, limit = 3800) {
+  const parts = String(text).split(`\n\n${SEP}\n\n`);
+  const chunks = [];
+  let cur = '';
+  for (const part of parts) {
+    const next = cur ? `${cur}\n\n${SEP}\n\n${part}` : part;
+    if (next.length > limit && cur) { chunks.push(cur); cur = part; }
+    else cur = next;
+  }
+  if (cur) chunks.push(cur);
+  return chunks.length ? chunks : [String(text)];
+}
+
 // Guide = features/commands + what posting in each channel earns.
 // Same visual style as the server map: bold heading, blank-line spacing,
 // divider between sections. (The map already explains the channels.)

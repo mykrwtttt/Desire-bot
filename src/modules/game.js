@@ -9,6 +9,7 @@ import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, q
   focusProofOk, GOAL_BUTTONS, tipForDay } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
 import { questCardPng } from '../lib/playerCard.js';
+import { announceRankUp } from './ranks.js';
 import { shopPayload, guildPayload, reuseHeader } from '../lib/systemPages.js';
 import { logger } from '../lib/logger.js';
 
@@ -53,10 +54,16 @@ async function finishQuest(msg, ctx, proof) {
   const q = todaysQuest(rec, msg.author.id, today);
   if (q.done || q.proof !== proof) return false;
   const before = levelFromXp(rec.xp || 0);
+  const rankBefore = rankForLevel(before);
   const r = completeQuest(rec, today);
   if (!r.ok) return false;
   ctx.save();
   const newRank = await syncRankRole(msg.member, ctx);
+  if (RANKS.findIndex(([, x]) => x === r.rank) >
+      RANKS.findIndex(([, x]) => x === rankBefore))
+    await announceRankUp(msg.guild, ctx, msg.author,
+      { oldRank: rankBefore, rank: r.rank, level: r.level, xp: rec.xp })
+      .catch(() => null);
   const ch = ctx.channelOf(msg.guild, 'quest');
   const text = `⚔️ Quest complete, <@${msg.author.id}> — **+${r.xp} XP**, **+${r.coins} coins**` +
     (r.level > before ? `\n⭐ Level up: **level ${r.level}**` : '') +
@@ -172,7 +179,7 @@ export default {
       await interaction.deferUpdate();
       const db = ctx.getDb(), rec = ctx.user(interaction.user.id), g = ensureGame(rec);
       if (page[1] === 'shop')
-        await interaction.editReply(shopPayload(ctx, g.coins, Number(page[2]),
+        await interaction.editReply(await shopPayload(ctx, g.coins, Number(page[2]),
           { reuseHeader: reuseHeader(interaction.message) }));
       else {
         const guild = g.guild && db.guilds?.[g.guild];
@@ -264,7 +271,7 @@ export default {
     }
 
     if (interaction.commandName === 'coins') {
-      if (sub === 'shop') return interaction.reply(shopPayload(ctx, g.coins, 0));
+      if (sub === 'shop') return interaction.reply(await shopPayload(ctx, g.coins, 0));
       if (sub === 'buy') {
         const r = buyPerk(rec, interaction.options.getString('perk', true),
           interaction.options.getString('value', true));
