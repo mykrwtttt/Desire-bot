@@ -37,8 +37,22 @@ export function startControlApi(client, config) {
   // 3) Kisi ka hi/hello bina reply reh jaye (5 min) -> signal.
   // 4) Koi "brew"/"desire" likhe, bot ko @mention kare, ya bot ke
   //    message ko reply kare -> turant signal, bina limit.
-  // /latest sirf seq+time+reason deta hai, content ni.
-  const signal = { seq: 0, at: null, reason: null, userId: null };
+  // /latest sirf seq+time+reason deta hai, content ni (public hai).
+  // Speed (2026-12-29): Brew ko signal ke baad messages+user alag-alag
+  // padhna padta tha — wahi delay+token tha. Ab authenticated GET
+  // /context ek hi call me sab deta hai: signal, #chat ke last 8
+  // message (slim), bande ki short memory, dead-chat pe mention
+  // suggestion. Recent chat memory me rakha hai, Discord fetch ni.
+  const signal = { seq: 0, at: null, reason: null, userId: null, messageId: null, channelId: null };
+  const recentChat = []; // {id, author, authorId, bot, content, at}
+  const botMsgIds = new Set(); // reply-to-bot check bina Discord fetch ke
+  let chatCh = null;
+  const chatChannel = () => {
+    if (chatCh) return chatCh;
+    chatCh = [...(guild()?.channels.cache.values() ?? [])]
+      .find((c) => c.name === 'chat' && c.isTextBased()) ?? null;
+    return chatCh;
+  };
   // Typing animation (da, 2026-12-29): signal trigger hote hi bot #chat
   // me typing dikhaye jab tak Brew reply na bheje, taaki 1-2 min ka wait
   // khaali na lage. Discord typing indicator 10 sec rehta hai; human
@@ -51,8 +65,7 @@ export function startControlApi(client, config) {
   let typingUntil = 0;
   const stopTyping = () => { clearTimeout(typingTimer); typingTimer = null; typingUntil = 0; };
   const startTyping = () => {
-    const ch = [...(guild()?.channels.cache.values() ?? [])]
-      .find((c) => c.name === 'chat' && c.isTextBased());
+    const ch = chatChannel();
     if (!ch?.sendTyping) return;
     typingUntil = Date.now() + 120000;
     if (typingTimer) return; // already chal raha hai, sirf time badha diya
@@ -66,9 +79,23 @@ export function startControlApi(client, config) {
     };
     tick();
   };
-  const fire = (reason, userId = null) => {
-    signal.seq += 1; signal.at = new Date().toISOString(); signal.reason = reason;
+  let lastFireAt = 0;
+  const fire = (reason, userId = null, msg = null) => {
+    // Burst coalesce: naya member tukdo me 4 message bheje to Brew
+    // 4 baar na jaage (token+race). 20 sec ke andar same bande ka
+    // new-member-chat sirf context update kare, seq na badhe.
+    // Trigger/mention/reply hamesha turant, bina limit (da rule).
+    const now = Date.now();
+    if (reason === 'new-member-chat' && signal.userId === userId && now - lastFireAt < 20000) {
+      if (msg) signal.messageId = msg.id;
+      startTyping();
+      return;
+    }
+    lastFireAt = now;
+    signal.seq += 1; signal.at = new Date(now).toISOString(); signal.reason = reason;
     signal.userId = userId; // Brew sirf isi bande ki user file padhe
+    signal.messageId = msg?.id ?? null;
+    signal.channelId = msg?.channelId ?? chatChannel()?.id ?? null;
     startTyping();
   };
   const GREET = /^(hi+|hello+|hey+|yo+|hii+|namaste|good (morning|evening|night)|gm|gn)\b/i;
@@ -98,7 +125,18 @@ export function startControlApi(client, config) {
   });
   client.on('messageCreate', async (m) => {
     try {
-      if (m.author.bot || !m.guild || m.guildId !== config.guildId) return;
+      if (!m.guild || m.guildId !== config.guildId) return;
+      if (m.channel?.name === 'chat') {
+        recentChat.push({ id: m.id, author: m.author.username, authorId: m.author.id,
+          bot: m.author.bot, content: (m.content || '').slice(0, 240),
+          at: m.createdAt.toISOString() });
+        if (recentChat.length > 8) recentChat.shift();
+        if (m.author.id === client.user.id) {
+          botMsgIds.add(m.id);
+          if (botMsgIds.size > 200) botMsgIds.delete(botMsgIds.values().next().value);
+        }
+      }
+      if (m.author.bot) return;
       userDb.recordMessage(m); // short memory update, message text save ni hota
       if (m.channel?.name !== 'chat') return;
       lastChatAt = Date.now();
@@ -107,13 +145,18 @@ export function startControlApi(client, config) {
       const text = (m.content || '').trim();
       let replyToBot = false;
       if (m.reference?.messageId) {
-        const ref = await m.channel.messages.fetch(m.reference.messageId).catch(() => null);
-        replyToBot = ref?.author?.id === client.user.id;
+        // Cache pehle — Discord fetch signal ko dhire karta tha.
+        // Unknown id (restart se pehle ka bot message) tabhi fetch.
+        replyToBot = botMsgIds.has(m.reference.messageId);
+        if (!replyToBot) {
+          const ref = await m.channel.messages.fetch(m.reference.messageId).catch(() => null);
+          replyToBot = ref?.author?.id === client.user.id;
+        }
       }
-      if (TRIGGER.test(text)) fire('trigger-word', m.author.id);
-      else if (m.mentions.has(client.user)) fire('mention', m.author.id);
-      else if (replyToBot) fire('reply-to-bot', m.author.id);
-      else if (newMembers.has(m.author.id)) fire('new-member-chat', m.author.id);
+      if (TRIGGER.test(text)) fire('trigger-word', m.author.id, m);
+      else if (m.mentions.has(client.user)) fire('mention', m.author.id, m);
+      else if (replyToBot) fire('reply-to-bot', m.author.id, m);
+      else if (newMembers.has(m.author.id)) fire('new-member-chat', m.author.id, m);
       else if (GREET.test(text)) {
         pendingHi = pendingHi.filter((p) => p.authorId !== m.author.id);
         pendingHi.push({ authorId: m.author.id, fireAt: Date.now() + 300000 });
@@ -125,12 +168,34 @@ export function startControlApi(client, config) {
     try {
       const url = new URL(req.url, 'http://x');
       if (url.pathname === '/health') return json(res, 200, { ok: true, bot: client.user?.tag ?? null });
-      if (url.pathname === '/latest') return json(res, 200, signal);
+      if (url.pathname === '/latest') {
+        // Public hai — sirf seq/time/reason, content/memory ni.
+        return json(res, 200, { seq: signal.seq, at: signal.at,
+          reason: signal.reason, userId: signal.userId });
+      }
       if (req.headers.authorization !== `Bearer ${key}`) return json(res, 401, { error: 'unauthorized' });
       const g = client.guilds.cache.get(url.searchParams.get('guild')) || guild();
       if (!g) return json(res, 503, { error: 'guild not ready' });
       const body = req.method === 'POST' ? await readBody(req) : {};
 
+      if (req.method === 'GET' && url.pathname === '/context') {
+        // Ek call me poora signal context — Brew ko /messages + /user
+        // alag-alag ni padhna, yahi sabse bada delay+token bacha.
+        let suggestMention = null;
+        if (signal.reason === 'dead-chat') {
+          // Goal wala, haal me active banda — /members fetch ni chahiye.
+          const cands = userDb.listUsers().filter((u) => u.goal && u.lastSeenAt)
+            .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+          if (cands[0]) suggestMention = { id: cands[0].id,
+            name: cands[0].displayName || cands[0].username, goal: cands[0].goal };
+        }
+        return json(res, 200, {
+          signal, channelId: signal.channelId || chatChannel()?.id || null,
+          messages: recentChat,
+          user: signal.userId ? userDb.getUser(signal.userId) : null,
+          suggestMention,
+        });
+      }
       if (req.method === 'GET' && url.pathname === '/users') {
         return json(res, 200, userDb.listUsers());
       }
@@ -178,6 +243,19 @@ export function startControlApi(client, config) {
           const target = await ch.messages.fetch(body.messageId);
           sent = await target.reply(payload);
         } else sent = await ch.send(payload);
+        // contents: tukdo me 2-3 chhote message ek hi call me
+        // (human style), alag-alag exec ni.
+        if (Array.isArray(body.contents)) {
+          for (const c of body.contents.slice(0, 3)) {
+            if (!String(c).trim()) continue;
+            await new Promise((r) => setTimeout(r, 900));
+            sent = await ch.send({ content: String(c).slice(0, 2000),
+              allowedMentions: payload.allowedMentions });
+          }
+        }
+        // note reply ke saath hi save — alag POST /user call ni.
+        if (body.note && (body.noteUserId || signal.userId))
+          userDb.updateUser(body.noteUserId || signal.userId, { note: body.note });
         if (ch.name === 'chat') stopTyping(); // reply gaya, typing band
         return json(res, 200, msgView(sent));
       }
