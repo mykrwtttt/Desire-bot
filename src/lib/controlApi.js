@@ -3,6 +3,8 @@
 // opening Discord or using da's account. Enabled only when BREW_API_KEY
 // is set in the environment (.env on the host). Never log the key.
 import http from 'node:http';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { writeFile, rename, mkdir } from 'node:fs/promises';
 import { EmbedBuilder } from 'discord.js';
 import * as userDb from './userDb.js';
 
@@ -36,8 +38,17 @@ export function startControlApi(client, config) {
   //    lage to Brew ok bolke chhod de (skill rule).
   // 2) Server inactive/dead ho (#chat me 45 min koi human message
   //    ni, din me 8 AM-11 PM IST) -> signal, Brew aakar kisi ko
-  //    mention karke baat shuru kare. Dead signal 2 ghante me ek
-  //    baar se zyada ni, warna khaali chat me spam hoga.
+  //    mention karke baat shuru kare. Revive brain (da, 2026-12-29):
+  //    chat dead rahe to baar-baar message ni — din me max 2 revive
+  //    try. Pehli 45 min dead pe, dusri pehli ke kam-se-kam 4 ghante
+  //    baad (tab bhi dead ho tabhi, dusra banda/angle), fir us din
+  //    poori chup. Human baat shuru ho jaye tab bhi din ka count
+  //    reset ni hota — cap din ka hai, dead-spell ka ni.
+  //    Revive ke 3 ghante ke andar koi reply kare to Brew usse baat
+  //    kare jitna ho sake (session, 2 ghante chuppi pe khatam); wo
+  //    jaaye to jaane de. Reply na aaye to shant — agle din ki try
+  //    agle din. Dusra human flow me aa jaye to session band, Brew
+  //    beech me ni ghusta.
   // Trigger word / mention / reply-to-bot / hi-unanswered — sab gaya.
   // /latest sirf seq+time+reason deta hai, content ni (public hai).
   // Speed (2026-12-29): Brew ko signal ke baad messages+user alag-alag
@@ -97,13 +108,38 @@ export function startControlApi(client, config) {
   // 2 ghante ki chuppi pe khatam hota hai, har message pe refresh.
   const testSessions = new Map(); // memberId -> expiresAt
   let lastChatAt = Date.now();
-  let lastDeadFireAt = 0;
+  // Revive state host pe persist — restart pe count reset hoke din me
+  // 2 se zyada revive na ho jayein. data/ tarball se delete ni hota.
+  const REVIVE_FILE = process.env.REVIVE_FILE || 'data/revive.json';
+  const istDay = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+  let revive = { day: istDay(), count: 0, lastAt: 0 };
+  try {
+    mkdirSync('data', { recursive: true });
+    const saved = JSON.parse(readFileSync(REVIVE_FILE, 'utf8'));
+    if (saved?.day === revive.day) revive = { day: saved.day,
+      count: Math.min(Number(saved.count) || 0, 2), lastAt: Number(saved.lastAt) || 0 };
+  } catch { /* pehli baar / kharab file — fresh count */ }
+  let reviveSession = null; // {userId, expiresAt} — revive pe reply karne wala
+  const saveRevive = async () => {
+    try {
+      await mkdir('data', { recursive: true });
+      await writeFile(REVIVE_FILE + '.tmp', JSON.stringify(revive));
+      await rename(REVIVE_FILE + '.tmp', REVIVE_FILE);
+    } catch { /* revive state save fail bot na giraye */ }
+  };
   setInterval(() => {
     const now = Date.now();
     const h = (new Date().getUTCHours() + 5.5) % 24;
-    if (h >= 8 && h < 23 && now - lastChatAt > 45 * 60000 && now - lastDeadFireAt > 2 * 3600000) {
-      lastDeadFireAt = now; fire('dead-chat');
+    if (revive.day !== istDay()) { revive = { day: istDay(), count: 0, lastAt: 0 }; saveRevive(); }
+    // Dusri try pehli se bahut zyada gap (4 ghante) ke baad hi;
+    // 2 ho gayi to us din chup, chat kitni bhi dead rahe.
+    const gap = revive.count === 0 ? 0 : 4 * 3600000;
+    if (h >= 8 && h < 23 && now - lastChatAt > 45 * 60000 &&
+        revive.count < 2 && now - revive.lastAt > gap) {
+      revive.count += 1; revive.lastAt = now; saveRevive();
+      fire('dead-chat');
     }
+    if (reviveSession && now > reviveSession.expiresAt) reviveSession = null;
     for (const [id, t] of newMembers) if (now - t > 2 * 3600000) newMembers.delete(id);
     for (const [id, t] of testSessions) if (now > t) testSessions.delete(id);
   }, 10000).unref?.();
@@ -152,7 +188,19 @@ export function startControlApi(client, config) {
       } else if (newMembers.has(m.author.id)) {
         newMembers.set(m.author.id, Date.now()); // session refresh
         fire('new-member-chat', m.author.id, m);
+      } else if (reviveSession && reviveSession.userId === m.author.id &&
+          Date.now() <= reviveSession.expiresAt) {
+        reviveSession.expiresAt = Date.now() + 2 * 3600000; // baat chalti rahe
+        fire('revive-reply', m.author.id, m);
+      } else if (reviveSession && reviveSession.userId !== m.author.id) {
+        reviveSession = null; // dusra human flow me — Brew nikal jaye
+      } else if (revive.count > 0 && revive.day === istDay() &&
+          Date.now() - revive.lastAt <= 3 * 3600000) {
+        // Revive ke 3 ghante ke andar pehla reply — session shuru.
+        reviveSession = { userId: m.author.id, expiresAt: Date.now() + 2 * 3600000 };
+        fire('revive-reply', m.author.id, m);
       }
+      // Reply na aaye to kuch ni — shant, agle din ki try agle din.
     } catch { /* signal kabhi bot na giraye */ }
   });
 
@@ -178,14 +226,19 @@ export function startControlApi(client, config) {
           // Goal wala, haal me active banda — /members fetch ni chahiye.
           const cands = userDb.listUsers().filter((u) => u.goal && u.lastSeenAt)
             .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
-          if (cands[0]) suggestMention = { id: cands[0].id,
-            name: cands[0].displayName || cands[0].username, goal: cands[0].goal };
+          // Dusri revive try pe dusra banda — wahi bande ko din me
+          // do baar mention karke peeche ni padna.
+          const pick = cands[Math.min(revive.count - 1, cands.length - 1)] || cands[0];
+          if (pick) suggestMention = { id: pick.id,
+            name: pick.displayName || pick.username, goal: pick.goal };
         }
         return json(res, 200, {
           signal, channelId: signal.channelId || chatChannel()?.id || null,
           messages: recentChat,
           user: signal.userId ? userDb.getUser(signal.userId) : null,
           suggestMention,
+          revive: signal.reason === 'dead-chat'
+            ? { attempt: revive.count, maxPerDay: 2 } : null,
         });
       }
       if (req.method === 'GET' && url.pathname === '/users') {
