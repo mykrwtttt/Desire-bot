@@ -30,7 +30,8 @@ export function startControlApi(client, config) {
   // server active bhi rahe. Bot khud conditions check karta hai —
   // Brew ko signal tabhi jata hai jab sach me reply chahiye.
   // Professional system, teen hisse: turant / wait-karke / kabhi-ni.
-  // TURANT: bot mention, lamba vent, spam/fight (moderation ke liye).
+  // TURANT: trigger word "brew"/"desire" (bina wait/cooldown/limit),
+  //   bot mention, lamba vent, spam/fight (moderation ke liye).
   // WAIT: help 1m, sawaal 3m, hi 5m, naya banda 3m, quiet chat 5m,
   //   third-joiner 2m (2 log flow me, teesra ignore ho raha ho —
   //   baaki bolte rahein to bhi cancel ni, sirf usko jawab mile to),
@@ -46,7 +47,7 @@ export function startControlApi(client, config) {
   let lastSignalAt = 0;
   const fire = (reason) => {
     const now = Date.now();
-    if (now - lastSignalAt < 120000 && reason !== 'help' && reason !== 'mention') return;
+    if (now - lastSignalAt < 120000 && reason !== 'help' && reason !== 'mention' && reason !== 'trigger-word') return;
     lastSignalAt = now;
     signal.seq += 1; signal.at = new Date(now).toISOString(); signal.reason = reason;
   };
@@ -55,6 +56,7 @@ export function startControlApi(client, config) {
   const VENT = /\b(tired|thak|give up|haar|rona|crying|depressed|anxiety|akela|alone|worthless|fail ho|nahi ho raha|ni ho rha|demotivat|lost|pareshan)\b/i;
   const GOAL = /\b(goal|streak|day \d+|done|completed|finished|aaj kiya|workout|studied|padha|target)\b/i;
   const FIGHT = /\b(stfu|shut up|idiot|stupid|bewakoof|chup kar|bakwaas band)\b/i;
+  const TRIGGER = /\b(brew+|desire)\b/i; // da ka trigger word — turant, bina limit
   const nightIST = () => { const h = (new Date().getUTCHours() + 5.5) % 24; return h >= 23 || h < 6; };
   const seenAuthors = new Set();
   const aloneCount = new Map(); // authorId -> kitni baar akela reh gaya
@@ -97,7 +99,8 @@ export function startControlApi(client, config) {
       seenAuthors.add(m.author.id);
       const text = (m.content || '').trim();
       const flood = recent.filter((r) => r.authorId === m.author.id).length >= 6;
-      if (flood || FIGHT.test(text)) { pending = []; fire('moderation-check'); }
+      if (TRIGGER.test(text)) fire('trigger-word');
+      else if (flood || FIGHT.test(text)) { pending = []; fire('moderation-check'); }
       else if (m.mentions.has(client.user)) fire('mention');
       else if (text.length > 280 && VENT.test(text)) fire('vent');
       else if (HELP.test(text)) arm(m, 'help', 60000);
