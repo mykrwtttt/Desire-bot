@@ -15,14 +15,26 @@ const timers = new Map();
 const safe = (s) => String(s || 'user').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 32) || 'user';
 const fileFor = (r) => join(DIR, `${r.id}-${safe(r.username)}.json`);
 
+// Memory cleanup (da, 2026-12-29): sirf durable cheezein rakho —
+// class, goal, problem, pasand, aadat. Roz ki mood/emoji/chhoti
+// baat faltu hai: "shaam ko 😭 bhejke chala gaya" type line 4 din
+// baad bekaar. Memory likhte/load karte time aisi line khud saaf.
+const EPHEMERAL = /(emoji|sticker|gif bheja|mood (kharab|off|low|theek ni)|ro raha|rona|uddas tha|bore ho raha|thaka hua tha|chup(chaap)? (chala|gaya|baitha)|aaj (aaya|bola|kiya)|kal (aaya|bola|kiya)|parso|shaam ko aaya|raat ko aaya|hi bola|hello bola|bye bola|online aaya|offline|last seen)/i;
+export function cleanMemory(text) {
+  const s = String(text || '').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ');
+  const keep = s.split(/(?<=[.!?])\s+|\n+/)
+    .map((x) => x.trim()).filter((x) => x.length > 8 && !EPHEMERAL.test(x));
+  return keep.join(' ').replace(/\s+/g, ' ').trim().slice(0, 400);
+}
+
 // Purani file (recent messages wali) ko short memory me badlo.
 function slim(r) {
   return {
     id: r.id, username: r.username, displayName: r.displayName ?? null,
     class: r.class ?? null, goal: r.goal ?? null, problem: r.problem ?? null,
-    memory: typeof r.memory === 'string' ? r.memory.slice(0, 600)
+    memory: cleanMemory(typeof r.memory === 'string' ? r.memory
       : (r.notes || []).map((n) => (typeof n === 'string' ? n : n.text))
-        .filter(Boolean).join('. ').slice(0, 600),
+        .filter(Boolean).join('. ')),
     aloneCount: r.aloneCount || 0, messageCount: r.messageCount || 0,
     joinedAt: r.joinedAt ?? null, lastSeenAt: r.lastSeenAt ?? null,
   };
@@ -120,11 +132,11 @@ export function updateUser(id, patch) {
   if (typeof patch.problem === 'string') r.problem = patch.problem.slice(0, 120);
   // memory: short AI-generated summary, Brew background me update
   // karta hai reply ke baad — reply slow ni hota.
-  if (typeof patch.memory === 'string') r.memory = patch.memory.trim().slice(0, 600);
+  if (typeof patch.memory === 'string') r.memory = cleanMemory(patch.memory);
   if (typeof patch.note === 'string' && patch.note.trim()) {
-    const note = patch.note.trim().slice(0, 200);
-    if (!r.memory.includes(note)) r.memory = (r.memory ? r.memory + ' ' : '') + note;
-    r.memory = r.memory.slice(-600);
+    const note = cleanMemory(patch.note);
+    if (note && !r.memory.includes(note))
+      r.memory = cleanMemory((r.memory ? r.memory + ' ' : '') + note);
   }
   persist(r);
   return r;
