@@ -122,8 +122,8 @@ async function setupGuild(guild, ctx) {
       });
       if (!ch) continue;
       ordered.push(ch);
-      if (cat && ch.parentId !== cat.id)
-        await step(`move #${spec.name}`, async () => { await ch.setParent(cat.id, { lockPermissions: false }); done.push(`#${spec.name} moved to ${styledCategory(group.category)}`); });
+      // Existing channels keep da's order and category: setup only
+      // creates missing channels, it never moves or reorders them.
       const topic = spec.guidelines || spec.topic;
       if (topic && 'topic' in ch && ch.topic !== topic)
         await step(`topic #${spec.name}`, async () => { await ch.setTopic(topic); done.push(`#${spec.name} topic set`); });
@@ -217,12 +217,7 @@ async function setupGuild(guild, ctx) {
     }
   });
 
-  // 3. Order managed categories/channels as in STRUCTURE
-  await step('channel order', async () => {
-    const current = [...ordered].sort((a, b) => a.position - b.position);
-    if (current.some((c, i) => c.id !== ordered[i].id))
-      await guild.channels.setPositions(ordered.map((channel, position) => ({ channel, position })));
-  });
+  // Channel order is da's: setup never reorders existing channels.
 
   logger.success('setup', `${guild.name}: ${done.length} change${done.length === 1 ? '' : 's'}`, done, errors);
   const logs = byName('bot-logs');

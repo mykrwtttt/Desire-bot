@@ -12,11 +12,12 @@ export const embed = (title, description, opts = {}) => {
   if (desc) e.setDescription(desc);
   if (opts.author !== false)
     e.setAuthor({ name: opts.author || AUTHOR, iconURL: opts.authorIcon || undefined });
-  // Footer only when useful, never the bot name (author already says it).
-  // One exception: help position "X of Y • Desire".
+  // Footer only when explicitly asked. Welcome/leave ask for
+  // "Desire" + logo; help asks for "X of Y • Desire".
   if (opts.footer && opts.footer !== true &&
-      (!/desire/i.test(opts.footer) || /^\d+ of \d+ • Desire$/.test(opts.footer)))
-    e.setFooter({ text: /^\d+ of \d+ • Desire$/.test(opts.footer) ? opts.footer : cleanTitle(opts.footer) });
+      (!/desire/i.test(opts.footer) || opts.footer === 'Desire' ||
+       /^\d+ of \d+ • Desire$/.test(opts.footer)))
+    e.setFooter({ text: cleanTitle(opts.footer), iconURL: opts.footerIcon || undefined });
   if (title) e.setTitle(cleanTitle(title));
   if (opts.thumbnail) e.setThumbnail(opts.thumbnail);
   if (opts.image) e.setImage(opts.image);
@@ -52,7 +53,7 @@ export function makeContext(client, config, store, extra = {}) {
   const channelId = (guild, key) => channelOf(guild, key)?.id || config.channels[key]?.id || '';
   // ctx.embed carries the bot logo automatically.
   const ctxEmbed = (title, description, opts = {}) =>
-    embed(title, description, { authorIcon: client.user?.displayAvatarURL?.(), ...opts });
+    embed(title, description, { authorIcon: client.user?.displayAvatarURL?.(), footerIcon: client.user?.displayAvatarURL?.(), ...opts });
   // Button rows from pure specs (lib/ui.js). Link buttons need a real
   // URL; action buttons need a handler. Empty rows are dropped.
   const buttons = (...rows) => rows

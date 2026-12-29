@@ -154,7 +154,7 @@ export default {
         permissionOverwrites: catOverwrites, reason: 'Desire bot: ticket category',
       }).catch(() => null);
     }
-    const reason = cleanTicketReason(interaction.options.getString('reason'));
+    const reason = cleanTicketReason(interaction.options?.getString?.('reason') ?? interaction._ticketReason);
     const ch = await guild.channels.create({
       name: `ticket-${interaction.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 90),
       type: ChannelType.GuildText,
@@ -179,6 +179,26 @@ export default {
         `${SEP}\n\n» Staff will reply soon in <#${ch.id}>.\n\n» Please do not ping staff inside the ticket.\n\n${SEP}`)],
       components: ctx.buttons ? ctx.buttons([linkButton('Open ticket',
         `https://discord.com/channels/${guild.id}/${ch.id}`)]) : [] });
+  },
+  async onModal(interaction, ctx) {
+    if (interaction.customId !== 'ticket:create') return false;
+    const wait = ctx.checkCooldown?.('report', { userId: interaction.user.id });
+    if (wait) {
+      await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
+        embeds: [ctx.embed('ticket', 'Please wait a little before opening another ticket.')] });
+      return true;
+    }
+    interaction._ticketReason = interaction.fields.getTextInputValue('reason');
+    this.creating ??= new Set();
+    if (this.creating.has(interaction.user.id)) {
+      await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
+        embeds: [ctx.embed('ticket', 'One second, your ticket is being created…')] });
+      return true;
+    }
+    this.creating.add(interaction.user.id);
+    try { await this.createTicket(interaction, ctx); }
+    finally { this.creating.delete(interaction.user.id); }
+    return true;
   },
   async onButton(interaction, ctx) {
     if (!['ticket_close', 'ticket_claim'].includes(interaction.customId)) return false;
