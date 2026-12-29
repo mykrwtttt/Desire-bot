@@ -32,6 +32,8 @@ export function startControlApi(client, config) {
   // Professional system, teen hisse: turant / wait-karke / kabhi-ni.
   // TURANT: bot mention, lamba vent, spam/fight (moderation ke liye).
   // WAIT: help 1m, sawaal 3m, hi 5m, naya banda 3m, quiet chat 5m,
+  //   third-joiner 2m (2 log flow me, teesra ignore ho raha ho —
+  //   baaki bolte rahein to bhi cancel ni, sirf usko jawab mile to),
   //   progress photo 10m, goal/streak share 5m, dusre ko tag jawab
   //   na mile 5m, forum naya post 10m, join ke baad intro na aaye 30m,
   //   same banda baar-baar akela (3rd time) 2m.
@@ -58,10 +60,10 @@ export function startControlApi(client, config) {
   const aloneCount = new Map(); // authorId -> kitni baar akela reh gaya
   let pending = []; // {authorId, channel, reason, fireAt}
   let recent = [];
-  const arm = (m, reason, delayMs) => {
+  const arm = (m, reason, delayMs, sticky = false) => {
     const d = nightIST() ? delayMs * 2 : delayMs; // raat ko slow reply
     pending = pending.filter((p) => !(p.authorId === m.author.id && p.channel === m.channel.name));
-    pending.push({ authorId: m.author.id, channel: m.channel.name, reason, fireAt: Date.now() + d });
+    pending.push({ authorId: m.author.id, channel: m.channel.name, reason, sticky, fireAt: Date.now() + d });
   };
   setInterval(() => {
     const now = Date.now();
@@ -80,7 +82,10 @@ export function startControlApi(client, config) {
       if (ch !== 'chat' && ch !== 'progress') return;
       const now = Date.now();
       // Kisi aur human ne bol diya = purane pending cancel (jawab mil gaya)
-      pending = pending.filter((p) => p.authorId === m.author.id || p.channel !== ch);
+      // Sticky (third-joiner) sirf tab cancel jab us bande ko mention/reply mile —
+      // baaki log aapas me bolte rahein to wahi ignore hona hai.
+      pending = pending.filter((p) => p.authorId === m.author.id || p.channel !== ch
+        || (p.sticky && !m.mentions.users.has(p.authorId)));
       if (ch === 'progress') {
         if (m.attachments.size > 0) arm(m, 'progress-photo', 600000);
         return;
@@ -96,6 +101,7 @@ export function startControlApi(client, config) {
       else if (m.mentions.has(client.user)) fire('mention');
       else if (text.length > 280 && VENT.test(text)) fire('vent');
       else if (HELP.test(text)) arm(m, 'help', 60000);
+      else if (flowing && !recent.some((r) => r.authorId === m.author.id)) arm(m, 'third-joiner', 120000, true);
       else if ((aloneCount.get(m.author.id) || 0) >= 2 && !flowing) arm(m, 'repeat-alone', 120000);
       else if (m.mentions.users.size > 0) arm(m, 'tag-unanswered', 300000);
       else if (text.includes('?')) arm(m, 'question-unanswered', 180000);
