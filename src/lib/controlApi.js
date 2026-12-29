@@ -26,15 +26,55 @@ export function startControlApi(client, config) {
   const port = Number(process.env.PORT || process.env.BREW_API_PORT || 3031);
   const guild = () => client.guilds.cache.get(config.guildId);
 
+  // Smart instant signal (da, 2026-12-29): sirf #chat automatic.
+  // Har message pe Brew ko jagana token waste hai, isliye bot khud
+  // sasta filter lagata hai — signal tabhi badhta hai jab reply banta
+  // hai: sawaal, hi/hello, help mangna, bot ko mention, ya chat ruk
+  // gayi ho aur koi akela bol raha ho. Humans aapas me flow me baat
+  // kar rahe hon to signal ni. Logo ko @mention likhna zaroori ni.
+  // /latest public hai par sirf seq+time+reason deta hai, content ni.
+  const signal = { seq: 0, at: null, reason: null };
+  let recent = []; // {t, authorId} #chat human messages, last 3 min
+  let lastSignalAt = 0;
+  const HELP = /\b(help|madad|stuck|samajh ni|samajh nahi|kaise|how do|how to|kya karu|kya karun|advice|suggest)\b/i;
+  const GREET = /^(hi+|hello+|hey+|yo+|hii+|namaste|good (morning|evening|night)|gm|gn)\b/i;
+  client.on('messageCreate', (m) => {
+    try {
+      if (m.author.bot || !m.guild || m.guildId !== config.guildId) return;
+      if (m.channel?.name !== 'chat') return; // bump/lvl/intro/news/rules/cmds automatic ni
+      const now = Date.now();
+      recent = recent.filter((r) => now - r.t < 180000);
+      const others = new Set(recent.filter((r) => r.authorId !== m.author.id).map((r) => r.authorId));
+      const flowing = others.size >= 2; // humans aapas me baat kar rahe hain
+      const text = (m.content || '').trim();
+      let reason = null;
+      if (m.mentions.has(client.user)) reason = 'mention';
+      else if (HELP.test(text)) reason = 'help';
+      else if (text.includes('?')) reason = 'question';
+      else if (GREET.test(text) && !flowing) reason = 'greeting';
+      else if (!flowing && recent.length === 0) reason = 'quiet-chat'; // baat ruki hui, akela banda
+      recent.push({ t: now, authorId: m.author.id });
+      if (!reason) return;
+      if (now - lastSignalAt < 120000 && reason !== 'help' && reason !== 'mention') return; // batch/cooldown
+      lastSignalAt = now;
+      signal.seq += 1; signal.at = new Date(now).toISOString(); signal.reason = reason;
+    } catch { /* signal kabhi bot na giraye */ }
+  });
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://x');
       if (url.pathname === '/health') return json(res, 200, { ok: true, bot: client.user?.tag ?? null });
+      if (url.pathname === '/latest') return json(res, 200, signal);
       if (req.headers.authorization !== `Bearer ${key}`) return json(res, 401, { error: 'unauthorized' });
-      const g = guild();
+      const g = client.guilds.cache.get(url.searchParams.get('guild')) || guild();
       if (!g) return json(res, 503, { error: 'guild not ready' });
       const body = req.method === 'POST' ? await readBody(req) : {};
 
+      if (req.method === 'GET' && url.pathname === '/guilds') {
+        return json(res, 200, [...client.guilds.cache.values()].map((x) => ({
+          id: x.id, name: x.name, memberCount: x.memberCount })));
+      }
       if (req.method === 'GET' && url.pathname === '/channels') {
         return json(res, 200, [...g.channels.cache.values()].map((c) => ({
           id: c.id, name: c.name, type: c.type, parentId: c.parentId ?? null })));
@@ -50,7 +90,8 @@ export function startControlApi(client, config) {
         const ch = g.channels.cache.get(url.searchParams.get('channel'));
         if (!ch?.isTextBased()) return json(res, 404, { error: 'channel not found' });
         const limit = Math.min(Number(url.searchParams.get('limit') || 50), 100);
-        const msgs = await ch.messages.fetch({ limit });
+        const before = url.searchParams.get('before') || undefined;
+        const msgs = await ch.messages.fetch({ limit, before });
         return json(res, 200, [...msgs.values()].reverse().map(msgView));
       }
       if (req.method === 'POST' && (url.pathname === '/send' || url.pathname === '/reply')) {
