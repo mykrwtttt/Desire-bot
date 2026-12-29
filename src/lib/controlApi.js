@@ -4,6 +4,7 @@
 // is set in the environment (.env on the host). Never log the key.
 import http from 'node:http';
 import { EmbedBuilder } from 'discord.js';
+import * as userDb from './userDb.js';
 
 const json = (res, code, obj) => {
   res.writeHead(code, { 'content-type': 'application/json' });
@@ -37,9 +38,10 @@ export function startControlApi(client, config) {
   // 4) Koi "brew"/"desire" likhe, bot ko @mention kare, ya bot ke
   //    message ko reply kare -> turant signal, bina limit.
   // /latest sirf seq+time+reason deta hai, content ni.
-  const signal = { seq: 0, at: null, reason: null };
-  const fire = (reason) => {
+  const signal = { seq: 0, at: null, reason: null, userId: null };
+  const fire = (reason, userId = null) => {
     signal.seq += 1; signal.at = new Date().toISOString(); signal.reason = reason;
+    signal.userId = userId; // Brew sirf isi bande ki user file padhe
   };
   const GREET = /^(hi+|hello+|hey+|yo+|hii+|namaste|good (morning|evening|night)|gm|gn)\b/i;
   const TRIGGER = /\b(brew+|desire)\b/i;
@@ -51,7 +53,7 @@ export function startControlApi(client, config) {
     const now = Date.now();
     const due = pendingHi.filter((p) => p.fireAt <= now);
     pendingHi = pendingHi.filter((p) => p.fireAt > now);
-    if (due.length) fire('greeting-unanswered');
+    if (due.length) { due.forEach((p) => userDb.markAlone(p.authorId)); fire('greeting-unanswered', due[0].authorId); }
     const h = (new Date().getUTCHours() + 5.5) % 24;
     if (h >= 8 && h < 23 && now - lastChatAt > 3 * 3600000 && now - lastDeadFireAt > 3 * 3600000) {
       lastDeadFireAt = now; fire('dead-chat');
@@ -61,13 +63,15 @@ export function startControlApi(client, config) {
   client.on('guildMemberAdd', (mem) => {
     try {
       if (mem.guild.id !== config.guildId || mem.user.bot) return;
+      userDb.touchUser(mem.user, mem);
       newMembers.set(mem.id, Date.now());
-      fire('new-member-join');
+      fire('new-member-join', mem.id);
     } catch { /* signal kabhi bot na giraye */ }
   });
   client.on('messageCreate', async (m) => {
     try {
       if (m.author.bot || !m.guild || m.guildId !== config.guildId) return;
+      userDb.recordMessage(m); // har channel se user file update (goal #intro se)
       if (m.channel?.name !== 'chat') return;
       lastChatAt = Date.now();
       // Kisi aur ne bol diya = hi ka jawab mil gaya, pending cancel
@@ -78,10 +82,10 @@ export function startControlApi(client, config) {
         const ref = await m.channel.messages.fetch(m.reference.messageId).catch(() => null);
         replyToBot = ref?.author?.id === client.user.id;
       }
-      if (TRIGGER.test(text)) fire('trigger-word');
-      else if (m.mentions.has(client.user)) fire('mention');
-      else if (replyToBot) fire('reply-to-bot');
-      else if (newMembers.has(m.author.id)) fire('new-member-chat');
+      if (TRIGGER.test(text)) fire('trigger-word', m.author.id);
+      else if (m.mentions.has(client.user)) fire('mention', m.author.id);
+      else if (replyToBot) fire('reply-to-bot', m.author.id);
+      else if (newMembers.has(m.author.id)) fire('new-member-chat', m.author.id);
       else if (GREET.test(text)) {
         pendingHi = pendingHi.filter((p) => p.authorId !== m.author.id);
         pendingHi.push({ authorId: m.author.id, fireAt: Date.now() + 300000 });
@@ -99,6 +103,17 @@ export function startControlApi(client, config) {
       if (!g) return json(res, 503, { error: 'guild not ready' });
       const body = req.method === 'POST' ? await readBody(req) : {};
 
+      if (req.method === 'GET' && url.pathname === '/users') {
+        return json(res, 200, userDb.listUsers());
+      }
+      if (req.method === 'GET' && url.pathname === '/user') {
+        const r = userDb.getUser(url.searchParams.get('id') || url.searchParams.get('name'));
+        return r ? json(res, 200, r) : json(res, 404, { error: 'user not found' });
+      }
+      if (req.method === 'POST' && url.pathname === '/user') {
+        const r = userDb.updateUser(body.id || body.name, body);
+        return r ? json(res, 200, r) : json(res, 404, { error: 'user not found' });
+      }
       if (req.method === 'GET' && url.pathname === '/guilds') {
         return json(res, 200, [...client.guilds.cache.values()].map((x) => ({
           id: x.id, name: x.name, memberCount: x.memberCount })));
