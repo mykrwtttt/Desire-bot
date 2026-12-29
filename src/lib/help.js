@@ -20,7 +20,7 @@ export const HELP_PAGES = [
     intro: 'Your level, profile and place in Desire.',
     lines: [
       cmd('/profile [user]', 'hunter card: rank, level, streak, coins, guild'),
-      cmd('/quest', 'pick your goal, get up to 4 daily quests'),
+      cmd('/quest', 'pick your goal, get your daily quest list'),
       cmd('/coins shop', 'spend coins on card perks'),
       cmd('/guild create', 'make a group with friends'),
       cmd('/leaderboard', 'top members by XP'),

@@ -2,6 +2,7 @@
 // Solo Leveling style, clear words: personalized daily quest from the
 // member's own goal, slow ranks, coins, guilds, anti-cheat proof rules.
 import { levelFromXp } from './xp.js';
+import { buildQuestBank, pickBankTask } from './questBank.js';
 
 // Many ranks, slow climb. Role name = `rank ${name}` (bootsetup creates).
 export const RANKS = [
@@ -28,53 +29,95 @@ const GOAL_WORD = { body: 'body training', study: 'study', chess: 'chess',
   discipline: 'discipline', music: 'music practice', language: 'language practice',
   business: 'business work', art: 'art practice', exam: 'exam preparation',
   writing: 'writing', money: 'money skills', mindfulness: 'mindfulness' };
-// Pre-made quest database: goal x rank. Higher rank = harder quest.
-// 3 per cell, rotated by day so the daily quest keeps changing.
-const RANK_TASK = {
-  E: ['Do 15 minutes of {g} today', 'Do one small {g} session today', 'Start {g} for 10 minutes, no phone'],
-  D: ['Do 25 minutes of {g} today', 'Finish one full {g} session today', 'Do {g} twice today, 15 minutes each'],
-  C: ['Do 40 minutes of {g} today', 'Finish the hardest {g} task you have been avoiding', 'Do {g} for 30 minutes and write what you learned'],
-  B: ['Do 60 minutes of {g} today', 'Teach one {g} thing to someone in #help', 'Do {g} morning and evening, 30 minutes each'],
-  A: ['Do 90 minutes of deep {g} today', 'Finish a full {g} milestone today', 'Help two people with {g} and do your own session'],
-  S: ['Do 2 hours of {g} today, full focus', 'Lead by example: {g} session plus help in #help', 'Beat your best {g} day today'],
-  SS: ['Do 3 hours of {g} today', 'Do your hardest {g} challenge this week', 'Mentor a lower rank player in {g} today'],
-};
+// Quest task bank (questBank.js): goal x rank, 8 proper tasks per
+// cell, load scaled by rank — E about 1 hour of study, SS up to
+// 6 hours (da, 2026-12-30). Goal tasks only — never another
+// quest's action (help/mentor/reply). A task that names a
+// different channel than its proof reads as a mismatch on the
+// card, so each quest type below owns its full DO THIS list and
+// task + proof always match.
+export const QUEST_BANK = buildQuestBank(GOALS);
 export const QUEST_DB = Object.fromEntries(GOALS.map(g => [g,
-  Object.fromEntries(Object.entries(RANK_TASK).map(([rank, tasks]) =>
-    [rank, tasks.map(t => t.replace('{g}', GOAL_WORD[g]))]))]));
+  Object.fromEntries(Object.entries(QUEST_BANK[g]).map(([rank, tasks]) =>
+    [rank, tasks.map(t => t.text)]))]));
 
-// Quest types rotate by day; proof is an action the bot can verify.
-export const QUEST_TYPES = [
-  { id: 'photo', xp: 50, coins: 20, proof: 'progress-photo',
-    text: (g, t) => `Post a progress photo of your ${GOAL_WORD[g] || 'work'}${t ? ` (${t})` : ''} in #progress.` },
-  { id: 'help', xp: 30, coins: 20, proof: 'help-reply',
-    text: () => 'Help one person in #help. Write a real answer, not one word.' },
-  { id: 'reply', xp: 20, coins: 20, proof: 'progress-reply',
-    text: () => "Reply to someone's progress photo in #progress. Notice their work." },
-  { id: 'focus', xp: 30, coins: 20, proof: 'focus-25',
-    text: (g) => `Sit in silent focus for 25 minutes and do your ${GOAL_WORD[g] || 'work'}.` },
-  { id: 'plan', xp: 20, coins: 20, proof: 'plan-message',
-    text: (g, t) => `Write tomorrow's one small ${GOAL_WORD[g] || 'work'} task${t ? ` for ${t}` : ''} in #quest.` },
+// One quest per member per IST day (da, 2026-12-30): ONE card with
+// a DO THIS list of 4 real tasks — a body item, a goal/study item,
+// one server-activity item, and one more bank task from another
+// area (habits/discipline, rotating, never repeating
+// another item's area). Bank tasks come from the rank task bank,
+// load scaled by rank. Proof is NOT a list task: it is a small
+// note under the list. Reward is +50 XP and +20 coins TOTAL, paid
+// once when the whole list is done. Items are tracked internally;
+// each bank task needs its own proof photo in ﹒progress, the
+// server item needs its own verified action. No item can pay
+// twice, one action completes at most one item.
+export const QUEST_DAILY_CAP = 1;
+export const QUEST_XP = 50;
+export const QUEST_COINS = 20;
+export const QUEST_PROOF_NOTE =
+  'Note: post a proof photo in ﹒progress for each task — no proof, no XP';
+// Universal light areas for the 4th task: fits every goal, load
+// still scales by rank in the bank.
+export const EXTRA_GOALS = ['habits', 'discipline'];
+// Server-activity items rotate by day; proof is an action the bot
+// can verify (help answer, progress reply, guild create/join/invite).
+export const SERVER_ITEMS = [
+  { id: 'help', proof: 'help-reply',
+    text: 'Help one person in ﹒help — write a real answer, not one word' },
+  { id: 'guild', proof: 'guild',
+    text: 'Talk to someone and build a guild with them — /guild create, or join one together' },
+  { id: 'reply', proof: 'progress-reply',
+    text: "Reply to someone's progress photo in ﹒progress — say what you noticed in their work" },
 ];
-// Up to 4 quests per member per IST day (da, 2026-12-30), each with
-// its own reward. Slots rotate proof types, so the 4 quests always
-// need 4 different proofs — one action can never pay twice.
-export const QUEST_DAILY_CAP = 4;
-// Deterministic per user+day+slot so quests never change mid-day.
-export function questFor(userId, dateStr, rec = {}, slot = 0) {
-  const seed = [...`${userId}:${dateStr}`].reduce((a, c) => a + c.charCodeAt(0), 0);
-  const type = QUEST_TYPES[(seed + slot) % QUEST_TYPES.length];
+const seedOf = (userId, dateStr) =>
+  [...`${userId}:${dateStr}`].reduce((a, c) => a + c.charCodeAt(0), 0);
+// Deterministic per user+day so the list never changes mid-day.
+// Bank tasks avoid recently given ones (rec.game.recentTasks,
+// recorded by ensureQuests when a list is actually created) —
+// same rank for days, never the same task day after day; a task
+// only returns once its pool is used up. Pure: reads history,
+// never writes it, so previews stay read-only.
+export function questFor(userId, dateStr, rec = {}) {
+  const seed = seedOf(userId, dateStr);
   const goal = GOALS.includes(rec.game?.goal) ? rec.game.goal : 'habits';
   const rank = rankForLevel(levelFromXp(rec.xp || 0));
-  const pool = QUEST_DB[goal][rank] || QUEST_DB[goal].E;
-  const task = pool[(seed + slot) % pool.length];
-  return { date: dateStr, slot, type: type.id, xp: type.xp, coins: type.coins,
-    proof: type.proof, goal, rank,
-    text: `${task}. Proof: ${type.text(goal, rec.game?.task || '')}` };
+  const recent = rec.game?.recentTasks;
+  const pick = (g, off) => pickBankTask(
+    QUEST_BANK[g][rank] || QUEST_BANK[g].E, recent, seed + off);
+  // Mixed areas: body always on the list; the other bank item is
+  // the member's goal (study when the goal already is body).
+  const bodyGoal = goal === 'fitness' ? 'fitness' : 'body';
+  const otherGoal = ['body', 'fitness'].includes(goal) ? 'study' : goal;
+  const bodyTask = pick(bodyGoal, 0);
+  const otherTask = pick(otherGoal, 7);
+  const server = SERVER_ITEMS[seed % SERVER_ITEMS.length];
+  // 4th task: another area than the first two, rotating by day
+  // (hashed, so it does not move in lockstep with the server
+  // item). Its bank pick avoids recently given tasks like the
+  // others, so it never repeats itself day after day either.
+  const extraAreas = EXTRA_GOALS.filter(g => g !== bodyGoal && g !== otherGoal);
+  const extraHash = [...`${userId}:${dateStr}:extra`]
+    .reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const extraGoal = extraAreas[extraHash % extraAreas.length];
+  const extraTask = pick(extraGoal, 14);
+  const items = [
+    { kind: bodyGoal, proof: 'progress-photo', taskId: bodyTask.id,
+      text: bodyTask.text, done: false },
+    { kind: otherGoal, proof: 'progress-photo', taskId: otherTask.id,
+      text: otherTask.text, done: false },
+    { kind: 'server', proof: server.proof, text: server.text, done: false },
+    { kind: extraGoal, proof: 'progress-photo', taskId: extraTask.id,
+      text: extraTask.text, done: false },
+  ];
+  const lines = items.map(i => i.text);
+  return { date: dateStr, slot: 0, type: 'daily', xp: QUEST_XP,
+    coins: QUEST_COINS, goal, rank, items, lines,
+    proofNote: QUEST_PROOF_NOTE, done: false,
+    text: [...lines, QUEST_PROOF_NOTE].map(l => `${l}.`).join(' ') };
 }
 export const questsFor = (userId, dateStr, rec = {}) =>
-  Array.from({ length: QUEST_DAILY_CAP }, (_, slot) =>
-    questFor(userId, dateStr, rec, slot));
+  [questFor(userId, dateStr, rec)];
 export const TIPS = [
   'Tip: /profile shows your hunter card.',
   'Tip: /quest shows today\'s quest again.',
@@ -85,9 +128,10 @@ export const TIPS = [
 export const tipForDay = (dateStr) =>
   TIPS[[...String(dateStr)].reduce((a, c) => a + c.charCodeAt(0), 0) % TIPS.length];
 export const ensureGame = (rec) => (rec.game ??= { coins: 0, questsDone: 0,
-  goal: null, task: '', quests: [], guild: null, card: {}, lastCoinAt: {} });
+  goal: null, task: '', quests: [], recentTasks: [], guild: null, card: {},
+  lastCoinAt: {} });
 
-// Stored quests for a day, migrating the old single g.quest record.
+// Stored quests, migrating the old single g.quest record.
 export function storedQuests(rec) {
   const g = ensureGame(rec);
   if (!Array.isArray(g.quests)) g.quests = [];
@@ -97,45 +141,76 @@ export function storedQuests(rec) {
   delete g.quest;
   return g.quests;
 }
-// Today's 4 quests: keep finished ones, fill missing slots. A goal
-// change regenerates only unfinished slots, so rewards stay capped
-// at 4 per day however often the goal is switched.
+const itemsDone = (q) => Array.isArray(q?.items)
+  ? q.items.filter(i => i.done).length : q?.done ? 1 : 0;
+// Today's one quest list. A goal change regenerates it only while
+// nothing is done yet, so the reward can never be farmed by
+// switching goals. Old-format stored quests (the 4-card system)
+// convert: items already done under it stay done, and a fully
+// done old day stays done with no second reward.
 export function ensureQuests(rec, userId, dateStr, { regenerate = false } = {}) {
   const g = ensureGame(rec);
-  const today = storedQuests(rec).filter(q => q.date === dateStr)
-    .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
-  const out = [];
-  for (let slot = 0; slot < QUEST_DAILY_CAP; slot++) {
-    const old = today.find(q => (q.slot ?? 0) === slot);
-    out.push(old && (old.done || !regenerate)
-      ? old : questFor(userId, dateStr, rec, slot));
+  if (!Array.isArray(g.recentTasks)) g.recentTasks = [];
+  const today = storedQuests(rec).filter(q => q.date === dateStr);
+  const current = today.find(q => Array.isArray(q.items));
+  // A stored list from before the 4th real task (3 items, proof
+  // as a list line) upgrades to the 4-task list while nothing is
+  // done yet; a part-done list keeps its original items.
+  const outdated = current && current.items.length < 4 &&
+    !current.done && itemsDone(current) === 0;
+  if (current && !outdated &&
+      (!regenerate || current.done || itemsDone(current) > 0)) {
+    g.quests = [current];
+    return g.quests;
   }
-  g.quests = out;
-  return out;
+  const q = questFor(userId, dateStr, rec);
+  // Record bank tasks as given, so rotation avoids them until
+  // their pools are used up. A regenerated list's replaced tasks
+  // stay in history, so they cannot come straight back.
+  for (const item of q.items) {
+    if (item.taskId)
+      g.recentTasks = [...g.recentTasks.filter(id => id !== item.taskId),
+        item.taskId].slice(-32);
+  }
+  if (!current && today.length) {
+    const doneBefore = today.filter(x => x.done).length;
+    q.items.forEach((item, i) => { item.done = i < doneBefore; });
+    if (doneBefore >= q.items.length) q.done = true;
+  }
+  g.quests = [q];
+  return g.quests;
 }
-// Complete the first unfinished quest matching the verified proof
-// (no proof = first unfinished). Each of the 4 pays once. Quest XP
-// is not limited by the progress-photo level-up rule.
+// Complete the first unfinished item matching the verified proof
+// (no proof = first unfinished). The +50 XP / +20 coins reward
+// pays once, only when the whole list is done. Quest XP is not
+// limited by the progress-photo level-up rule.
 export function completeQuest(rec, dateStr, proof = null) {
   const g = ensureGame(rec);
-  const today = storedQuests(rec).filter(q => q.date === dateStr);
-  if (!today.length) return { ok: false, reason: 'no-quest' };
-  const q = today.find(x => !x.done && (!proof || x.proof === proof));
-  if (!q) return { ok: false,
-    reason: today.every(x => x.done) ? 'all-done' : 'no-matching-quest' };
-  q.done = true; g.questsDone = (g.questsDone || 0) + 1;
-  rec.xp = (rec.xp || 0) + q.xp;
-  g.coins = (g.coins || 0) + q.coins;
-  const doneCount = today.filter(x => x.done).length;
-  return { ok: true, quest: q, xp: q.xp, coins: q.coins, doneCount,
-    total: today.length, remaining: today.length - doneCount,
+  const q = storedQuests(rec).find(x => x.date === dateStr &&
+    Array.isArray(x.items));
+  if (!q) return { ok: false, reason: 'no-quest' };
+  const item = q.items.find(i => !i.done && (!proof || i.proof === proof));
+  if (!item) return { ok: false,
+    reason: q.items.every(i => i.done) ? 'all-done' : 'no-matching-item' };
+  item.done = true;
+  const doneCount = itemsDone(q);
+  const complete = doneCount === q.items.length;
+  let xp = 0, coins = 0;
+  if (complete && !q.done) {
+    q.done = true; g.questsDone = (g.questsDone || 0) + 1;
+    xp = q.xp; coins = q.coins;
+    rec.xp = (rec.xp || 0) + xp;
+    g.coins = (g.coins || 0) + coins;
+  }
+  return { ok: true, quest: q, item, complete, xp, coins, doneCount,
+    total: q.items.length, remaining: q.items.length - doneCount,
     level: levelFromXp(rec.xp), rank: rankForLevel(levelFromXp(rec.xp)) };
 }
-// Missed a whole day of quests (none of them done): -20 XP once,
-// never below 0, no shame. Doing even one quest avoids it.
+// Missed a whole day (no item done): -20 XP once, never below 0,
+// no shame. Doing even one item avoids it.
 export function applyPenalty(rec, todayStr) {
   const past = storedQuests(rec).filter(q => q.date < todayStr);
-  if (!past.length || past.some(q => q.done || q.penalized))
+  if (!past.length || past.some(q => q.penalized || itemsDone(q) > 0))
     return { ok: false };
   past.forEach(q => { q.penalized = true; });
   rec.xp = Math.max(0, (rec.xp || 0) - 20);

@@ -131,8 +131,10 @@ export function rankUpCardPng({ username, level = 0, oldRank = '', rank = 'E',
 
 // Quest message card (da design, 2026-12-30): purple neon frame,
 // the player's round pfp at top center with a rounded neon border,
-// quest + proof + reward inside the frame. The message itself is
-// just the @mention line above this image (see modules/game.js).
+// a DO THIS list of 4 real tasks, a small proof note under the
+// list (never a bulleted task) and the reward pill inside the
+// frame. The message itself is just the @mention
+// line above this image (see modules/game.js).
 // Fonts: Noto Sans Display ExtraBold (title/reward) + Noto Sans
 // SemiBold (body), DejaVu fallback for non-Latin usernames.
 // Alignment: every block is centered on the frame's exact center
@@ -140,16 +142,25 @@ export function rankUpCardPng({ username, level = 0, oldRank = '', rank = 'E',
 // orphan word alone on a line) and even vertical spacing.
 // avatar: optional Buffer of the player's profile picture.
 // note: optional extra line (level up / new rank on completion).
-export function questCardPng({ username, quest = '', xp = 50, coins = 20,
-  rank = 'E', goal = '', done = false, avatar = null, note = '' } = {}) {
+export function questCardPng({ username, quest = '', lines = [], xp = 50,
+  coins = 20, rank = 'E', done = false, avatar = null,
+  note = '', proofNote = '' } = {}) {
   setup();
-  const W = 1470, H = 862, cx = W / 2; // frame is 735x431, rendered at 2x
+  // Taller/wider horizontal version of the same purple frame
+  // (da, 2026-12-30): the 4-item DO THIS list needs the height.
+  // Frame art is slice-stretched — top/bottom neon bars keep
+  // their thickness, only the dark middle band grows.
+  const W = 1600, H = 1040, cx = W / 2;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
-  ctx.drawImage(questFrame, 0, 0, W, H);
-  // Soft dark panel inside the frame, exactly centered (176..1294),
-  // so text stays readable over the frame art; neon bars stay visible.
+  const fw = questFrame.width, fh = questFrame.height, bar = 100;
+  ctx.drawImage(questFrame, 0, 0, fw, bar, 0, 0, W, bar * 2);
+  ctx.drawImage(questFrame, 0, bar, fw, fh - bar * 2,
+    0, bar * 2, W, H - bar * 4);
+  ctx.drawImage(questFrame, 0, fh - bar, fw, bar, 0, H - bar * 2, W, bar * 2);
+  // Soft dark panel inside the frame, exactly centered, so text
+  // stays readable over the frame art; neon bars stay visible.
   ctx.fillStyle = 'rgba(8,0,26,0.55)';
-  ctx.beginPath(); ctx.roundRect(176, 152, 1118, 556, 26); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(176, 152, W - 352, H - 224, 26); ctx.fill();
   ctx.strokeStyle = 'rgba(192,132,252,0.35)'; ctx.lineWidth = 2; ctx.stroke();
 
   const purple = 'rgba(168,85,247,0.95)';
@@ -200,7 +211,7 @@ export function questCardPng({ username, quest = '', xp = 50, coins = 20,
   };
 
   // Round pfp, exactly top-center, overlapping the top neon bar.
-  const pfpY = 200, pfpR = 84;
+  const pfpY = 188, pfpR = 84;
   ctx.save();
   ctx.shadowColor = purple; ctx.shadowBlur = 34;
   ctx.beginPath(); ctx.arc(cx, pfpY, pfpR + 7, 0, Math.PI * 2);
@@ -236,53 +247,96 @@ export function questCardPng({ username, quest = '', xp = 50, coins = 20,
   ctx.beginPath(); ctx.arc(cx, pfpY, pfpR - 2, 0, Math.PI * 2);
   ctx.strokeStyle = 'rgba(245,243,255,0.85)'; ctx.lineWidth = 3; ctx.stroke();
 
-  // Title block: title, sub line, small centered divider.
-  center(done ? 'QUEST COMPLETE' : 'DAILY QUEST', 350, 54,
+  // Title block: title, sub line, small centered divider. The sub
+  // line carries the one small status line (quest count, or the
+  // completion note) so the list below stays clean.
+  center(done ? 'QUEST COMPLETE' : 'DAILY QUEST', 334, 54,
     { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
-  const goalWord = goal ? goal[0].toUpperCase() + goal.slice(1) : '';
-  const sub = [clean(username, 20), rank ? `Rank ${clean(rank, 4)}` : '', goalWord]
-    .filter(Boolean).join('  ·  ');
-  center(sub, 396, 30, { color: '#d8b4fe' });
+  // Sub line is name + rank only (da, 2026-12-30): the list mixes
+  // areas, so no goal label and no quest-count text.
+  const sub = done && note ? clean(note, 90)
+    : [clean(username, 20), rank ? `Rank ${clean(rank, 4)}` : '']
+        .filter(Boolean).join('  ·  ');
+  let subSize = 30;
+  ctx.font = `${subSize}px ${BODY}`;
+  while (ctx.measureText(sub).width > 1040 && subSize > 22) {
+    subSize -= 2; ctx.font = `${subSize}px ${BODY}`;
+  }
+  center(sub, 380, subSize, { color: '#d8b4fe' });
   const div = ctx.createLinearGradient(cx - 110, 0, cx + 110, 0);
   div.addColorStop(0, 'rgba(192,132,252,0)');
   div.addColorStop(0.5, 'rgba(192,132,252,0.85)');
   div.addColorStop(1, 'rgba(192,132,252,0)');
-  ctx.fillStyle = div; ctx.fillRect(cx - 110, 426, 220, 2);
+  ctx.fillStyle = div; ctx.fillRect(cx - 110, 406, 220, 2);
 
-  // Quest task: balanced lines, block centered at y=498.
-  const raw = clean(quest, 220);
+  // DO THIS list (da, 2026-12-30): 4 real tasks only, no
+  // paragraph clutter. Bullets left-aligned in a block centered
+  // as a whole; long lines wrap with hanging indent. Proof is a
+  // small note under the list, never a bulleted task — a proof
+  // line stored by an older list is pulled out into that note.
+  center('DO THIS', 436, 25,
+    { font: DISPLAY, color: '#c4b5fd', spacing: 5 });
+  const raw = clean(quest, 400);
   const splitAt = raw.indexOf(' Proof: ');
-  const task = splitAt > 0 ? raw.slice(0, splitAt + 1) : raw;
-  const proof = splitAt > 0 ? raw.slice(splitAt + 1) : '';
-  const taskLines = wrap(task, 44, BODY, 1020, 3);
-  taskLines.forEach((l, i) => center(l,
-    498 + (i - (taskLines.length - 1) / 2) * 56, 44));
+  // ﹒ (channel prefix) renders as a wide spaced dot in the card
+  // font; · sits tight against the channel name instead.
+  const allLines = (Array.isArray(lines) && lines.length
+    ? lines.filter(l => String(l || '').trim())
+        .map(l => clean(l, 170).replaceAll('﹒', '·'))
+    : splitAt > 0
+      ? [raw.slice(0, splitAt)]
+      : [raw]);
+  const proofLine = allLines.find(l => /^post a proof photo/i.test(l));
+  const list = allLines.filter(l => l !== proofLine).slice(0, 4);
+  const proofText = clean(proofNote, 120).replaceAll('﹒', '·') ||
+    (proofLine ? `Note: ${proofLine[0].toLowerCase()}${proofLine.slice(1)}`
+      .replace(/ for each task above$/, ' for each task') : '');
+  // Shrink until the whole list fits between DO THIS and the
+  // proof note — bank tasks are long, and a cut-off task cannot
+  // be done.
+  let listSize = 40, visual = [];
+  for (;;) {
+    visual = list.flatMap(l => wrap(l, listSize, BODY, 1160, 3)
+      .map((w, i) => ({ text: w, bullet: i === 0 })));
+    if (visual.length * (listSize + 13) <= 372 || listSize <= 24) break;
+    listSize -= 2;
+  }
+  const lh = listSize + 13;
+  ctx.font = `${listSize}px ${BODY}`;
+  const blockW = Math.max(...visual.map(v =>
+    ctx.measureText(v.text).width)) + 40;
+  const blockX = cx - blockW / 2;
+  visual.forEach((v, i) => {
+    const y = 650 + (i - (visual.length - 1) / 2) * lh;
+    ctx.font = `${listSize}px ${BODY}`;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    if (v.bullet) {
+      ctx.fillStyle = '#c084fc';
+      ctx.shadowColor = purple; ctx.shadowBlur = 10;
+      ctx.fillText('•', blockX, y);
+      ctx.shadowBlur = 0;
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(v.text, blockX + 40, y);
+    ctx.textBaseline = 'alphabetic';
+  });
 
-  // Proof / note line: balanced, block centered at y=588.
-  let foot = done
-    ? (note ? clean(note, 80) : 'New quest tomorrow.')
-    : [proof, 'Finish today. Proof is checked automatically.']
-        .filter(Boolean).join('  ');
-  let footLines = wrap(foot, 28, BODY, 1040, 2);
-  if (!done && footLines.some(l => l.endsWith('…')))
-    footLines = wrap([proof, 'Finish today.'].filter(Boolean).join('  '),
-      28, BODY, 1040, 2);
-  footLines.forEach((l, i) => center(l,
-    588 + (i - (footLines.length - 1) / 2) * 37, 28,
-    { color: '#c4b5fd' }));
+  // Proof note: small, muted, centered under the list — not a
+  // task, no bullet.
+  if (proofText)
+    center(proofText, 862, 25, { color: '#c4b5fd' });
 
   // Reward pill: width from measured text + even padding, text
   // optically centered inside the pill, pill centered on the frame.
-  const reward = done ? `Reward earned: +${xp} XP  ·  +${coins} coins`
-    : `Reward: +${xp} XP  ·  +${coins} coins`;
+  const reward = `+${xp} XP  ·  +${coins} coins`;
   ctx.font = `34px ${DISPLAY}`;
   const pillW = Math.ceil(ctx.measureText(reward).width) + 88;
-  const pillH = 60, pillY = 662 - pillH / 2;
+  const pillH = 60, pillY = 925 - pillH / 2;
   ctx.fillStyle = 'rgba(88,28,175,0.55)';
   ctx.beginPath(); ctx.roundRect(cx - pillW / 2, pillY, pillW, pillH, pillH / 2);
   ctx.fill();
   ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
-  center(reward, 663, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
+  center(reward, 926, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
   return cv.toBuffer('image/png');
 }
 

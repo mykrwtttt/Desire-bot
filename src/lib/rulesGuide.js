@@ -7,7 +7,7 @@ export const RULES_BUTTONS = { map: 'rules:map', guide: 'rules:guide', ticket: '
 // mention(key) -> '<#id>' or '#name' fallback (voice channels too).
 const PURPOSE = {
   entrance: 'start here — rules, server map and guide',
-  quest: 'your daily quests land here with your name',
+  quest: 'your daily quest list lands here with your name',
   guilds: 'make a group with friends and level up together',
   news: 'server updates',
   intro: 'introduce yourself — name, goal, current problem',
