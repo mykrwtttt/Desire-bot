@@ -1,6 +1,6 @@
 // Per-user short memory (da, 2026-12-29): har member ki alag file
 // data/users/<id>-<username>.json, par sirf short memory — naam,
-// class, goal, problem, chhote notes. Full messages save ni hote;
+// class, goal, problem, memory (short AI summary). Full messages save ni hote;
 // context ke liye Brew API se last thode messages hi check karega.
 // Files host pe rehti hain; bootstrap tarball extract data/ ko
 // delete ni karta (repo me data/users hai hi ni), isliye restart
@@ -20,8 +20,9 @@ function slim(r) {
   return {
     id: r.id, username: r.username, displayName: r.displayName ?? null,
     class: r.class ?? null, goal: r.goal ?? null, problem: r.problem ?? null,
-    notes: (r.notes || []).map((n) => (typeof n === 'string' ? n : n.text))
-      .filter(Boolean).map((n) => n.slice(0, 120)).slice(-10),
+    memory: typeof r.memory === 'string' ? r.memory.slice(0, 600)
+      : (r.notes || []).map((n) => (typeof n === 'string' ? n : n.text))
+        .filter(Boolean).join('. ').slice(0, 600),
     aloneCount: r.aloneCount || 0, messageCount: r.messageCount || 0,
     joinedAt: r.joinedAt ?? null, lastSeenAt: r.lastSeenAt ?? null,
   };
@@ -117,10 +118,13 @@ export function updateUser(id, patch) {
     r.class = String(patch.class).slice(0, 20);
   if (typeof patch.goal === 'string') r.goal = patch.goal.slice(0, 120);
   if (typeof patch.problem === 'string') r.problem = patch.problem.slice(0, 120);
+  // memory: short AI-generated summary, Brew background me update
+  // karta hai reply ke baad — reply slow ni hota.
+  if (typeof patch.memory === 'string') r.memory = patch.memory.trim().slice(0, 600);
   if (typeof patch.note === 'string' && patch.note.trim()) {
-    const note = patch.note.trim().slice(0, 120);
-    if (!r.notes.includes(note)) r.notes.push(note);
-    if (r.notes.length > 10) r.notes = r.notes.slice(-10);
+    const note = patch.note.trim().slice(0, 200);
+    if (!r.memory.includes(note)) r.memory = (r.memory ? r.memory + ' ' : '') + note;
+    r.memory = r.memory.slice(-600);
   }
   persist(r);
   return r;
