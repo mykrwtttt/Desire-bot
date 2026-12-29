@@ -8,13 +8,14 @@ import * as store from './store.js';
 import { COMMANDS } from './lib/commands.js';
 import { validateCommands } from './lib/anticheat.js';
 const cmdErrors = validateCommands(COMMANDS);
-if (cmdErrors.length) console.error('command validation:', cmdErrors.join('; '));
+if (cmdErrors.length) logger.error('commands', 'command validation', cmdErrors.join('; '));
 import { makeContext } from './core/helpers.js';
 import { enabledModules } from './modules/index.js';
 import { loadSettings, persistSettings } from './settings.js';
 import { applyPresence, applyAppDescription } from './lib/presence.js';
 import { NO_MENTIONS, accessFor, denialText, cooldownText } from './lib/access.js';
 import { ButtonGuard } from './lib/buttonGuard.js';
+import { logger } from './lib/logger.js';
 const buttonGuard = new ButtonGuard();
 
 const client = new Client({ intents: [
@@ -30,19 +31,19 @@ for (const m of modules) {
   m.register?.(ctx);
   for (const name of m.commands ?? []) byCommand.set(name, m);
 }
-console.log('features:', modules.map(m => m.name).join(', '));
+logger.info('features', modules.map(m => m.name).join(', '));
 
 async function registerCommands(guild) {
   try {
     const rest = new REST().setToken(config.token);
     const appId = config.clientId || client.user.id; // no hardcoded app/guild IDs
     await rest.put(Routes.applicationGuildCommands(appId, guild.id), { body: COMMANDS });
-    console.log(`slash commands registered in ${guild.name}`);
-  } catch (e) { console.error('command register failed:', e.message);
+    logger.success('commands', `slash commands registered in ${guild.name}`);
+  } catch (e) { logger.error('commands', 'command register failed', e.message);
     setTimeout(() => registerCommands(guild).catch(()=>{}), 30_000); }
 }
 client.once(Events.ClientReady, async (c) => {
-  console.log(`Desire bot online as ${c.user.tag}`);
+  logger.success('bot', `Desire bot online as ${c.user.tag}`);
   applyPresence(c); // streaming badge + custom status
   applyAppDescription(c); // bot bio
   const guilds = [c.guilds.cache.get(config.guildId)].filter(Boolean);
@@ -55,21 +56,21 @@ client.on(Events.MessageCreate, async (msg) => {
   for (const m of modules) {
     if (!m.onMessage || !ctx.isEnabled(m.name)) continue;
     try { if (await m.onMessage(msg, ctx) === false) break; }
-    catch (e) { console.error(`${m.name} onMessage:`, e.message); }
+    catch (e) { logger.error(m.name, 'onMessage', e.message); }
   }
 });
 client.on(Events.ThreadCreate, async (thread) => {
   for (const m of modules) {
     if (!ctx.isEnabled(m.name)) continue;
     try { await m.onThreadCreate?.(thread, ctx); }
-    catch (e) { console.error(`${m.name} onThreadCreate:`, e.message); }
+    catch (e) { logger.error(m.name, 'onThreadCreate', e.message); }
   }
 });
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
   for (const m of modules) {
     if (!ctx.isEnabled(m.name)) continue;
     try { await m.onVoiceState?.(oldState, newState, ctx); }
-    catch (e) { console.error(`${m.name} onVoiceState:`, e.message); }
+    catch (e) { logger.error(m.name, 'onVoiceState', e.message); }
   }
 });
 
@@ -156,7 +157,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (wait) return deny('slow down', cooldownText(command, wait));
     await mod.onCommand(interaction, ctx);
   } catch (e) {
-    console.error('interaction error:', e);
+    logger.error('interaction', 'interaction error', e);
     if (interaction.guild) ctx.log(interaction.guild, 'command error',
       `» **Command:** /${interaction.commandName || 'button'}\n\n» **By:** ${interaction.user?.tag}\n\n» **Error:** ${e.message}`, 'bot').catch(() => {});
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred)
@@ -166,7 +167,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
   }
 });
 
-process.on('unhandledRejection', (e) => console.error('unhandled:', e?.message || e));
+process.on('unhandledRejection', (e) => logger.error('bot', 'unhandled rejection', e?.message || e));
 for (const sig of ['SIGTERM', 'SIGINT'])
   process.on(sig, async () => { await store.flushStore().catch(() => {}); process.exit(0); });
 client.login(config.token);

@@ -349,40 +349,32 @@ test('forum roles + lifecycle', () => {
 
 import {WELCOME_DELETE_MS,cleanWelcomeText} from '../src/lib/welcomeText.js';
 import {readFileSync} from 'node:fs';
-test('welcome 30min, leave DM only, no tagline, join button only',()=>{
+test('plain welcome, DM guide, leave DM only, join button',()=>{
   assert.equal(WELCOME_DELETE_MS,30*60_000);
   assert.equal(cleanWelcomeText('Hi\n\nA small, real community. People here actually know each other.'),'Hi');
   assert.doesNotMatch(APP_DESCRIPTION,/small.*community|know each other/i);
   const src=readFileSync(new URL('../src/modules/welcome.js',import.meta.url),'utf8');
   assert.doesNotMatch(src,/A small, real community\. People here actually know each other/);
-  assert.doesNotMatch(src,/Click here to join again/);
   assert.match(src,/label: 'Join again'/);
-  assert.match(src,/footer: 'Desire'/);
   const leave=src.slice(src.indexOf('async function sendLeave'),src.indexOf('sendWelcomeFn'));
   assert.doesNotMatch(leave,/channelOf|ch\.send/); // DM only, never #chat
   assert.doesNotMatch(src,/Save this link/);
-  // Exactly one channel welcome embed (single outside mention, no plain
-  // duplicate, no inside repeat) + exactly one DM guide embed.
+  // Exactly one plain channel message (mention + welcome to the server,
+  // no embed, no buttons, never auto-deleted) + one DM guide embed.
   const welcome=src.slice(src.indexOf('async function sendWelcome'),src.indexOf('async function sendLeave'));
   assert.equal((welcome.match(/ch\.send\(/g)||[]).length,1);
   assert.equal((welcome.match(/member\.send\(/g)||[]).length,1);
-  assert.doesNotMatch(welcome,/Welcome \$\{member\}/);
-  assert.match(welcome,/content: `\$\{member\}`/);
+  assert.match(welcome,/content: `\$\{member\} welcome to the server`/);
+  const channelSend=welcome.slice(welcome.indexOf('ch.send('),welcome.indexOf('member.send('));
+  assert.doesNotMatch(channelSend,/embeds:|components:|setTimeout|\.delete\(/);
   assert.match(welcome,/Welcome to Desire/);
-  for(const f of ['Advice','progress','Resources','partner','Promotion','Ranks and roles','Proof, not promises','Help finds you'])
+  for(const f of ['Daily goals','Progress','Help','Resources','Partner','Levels'])
     assert.ok(welcome.includes(f),f);
+  // #daily was removed: the DM must never point at a dead channel.
+  assert.doesNotMatch(welcome,/mention\(g, 'daily'\)/);
+  assert.match(welcome,/mention\(g, 'chat'\)/);
   assert.match(welcome,/member\.send\(\{ allowedMentions: \{ parse: \[\] \}/);
-  assert.match(src,/Start with your intro/);
-  assert.doesNotMatch(welcome,/Silent focus/);
-  assert.match(welcome,/Introduce yourself/);
-  assert.match(welcome,/Read rules/);
-  // Current embed kept: title first inside, no author on top,
-  // Desire + logo in the footer, no member number / intro line.
-  assert.match(src,/WELCOME_VARIANT = 'current'/);
-  assert.match(welcome,/embed\('Welcome to the server'/);
-  assert.doesNotMatch(welcome,/Hey, welcome to the server|Good to have you here/);
-  assert.match(welcome,/author: false,[^}]*footer: 'Desire'/);
-  assert.doesNotMatch(welcome,/memberCount|Give us your intro|you are member/);
+  assert.doesNotMatch(welcome,/memberCount|you are member/);
   assert.equal(cleanWelcomeText('Welcome, you are member **#18**.\n\n👋 Give us your intro in <#123>.'),'');
   assert.equal(cleanWelcomeText('Stay consistent.\n\nGive us your intro in <#123>.'),'Stay consistent.');
 });
@@ -905,7 +897,7 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   assert.equal((sendWelcome.match(/ch\.send\(/g)||[]).length,1); // one channel message
   assert.equal((sendWelcome.match(/member\.send\(/g)||[]).length,1); // one DM guide
   assert.doesNotMatch(sendWelcome,/Welcome \$\{member\}/); // no inside repeat
-  assert.match(sendWelcome,/content: `\$\{member\}`/); // single outside ping
+  assert.match(sendWelcome,/content: `\$\{member\} welcome to the server`/); // plain welcome, single ping
   const streakSrc=readFileSync(new URL('../src/lib/streak.js',import.meta.url),'utf8');
   assert.doesNotMatch(streakSrc,/started.*\$\{author\}/);
   const indexSrc=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
@@ -1450,7 +1442,7 @@ test('strict links: every channel except promotion, photo-only streak',()=>{
   assert.match(auto,/Links are allowed only in #promotion/);
   assert.match(auto,/isStaff\(msg\.member\)/);
   // No contradictory wording left.
-  for(const f of ['src/lib/structure.js','src/lib/rulesGuide.js','src/lib/help.js','src/modules/sticky.js','src/modules/welcome.js','src/modules/rules.js']){
+  for(const f of ['src/lib/structure.js','src/lib/rulesGuide.js','src/lib/help.js','src/modules/sticky.js','src/modules/rules.js']){
     const src=readFileSync(new URL('../'+f,import.meta.url),'utf8');
     assert.doesNotMatch(src,/useful links|educational\/context|self-promotion links/,f);
     assert.match(src,/only in (?:#promotion|\$\{mention)|except #promotion|Links belong here only/,f);
@@ -1584,4 +1576,18 @@ test('automod module burst: log/notice never block deletes, staff/promotion safe
   await new Promise(r=>setTimeout(r,20));
   assert.equal(deleteCalls,100);
   __automodTest.reset();
+});
+
+import templateReplyModule from '../src/modules/templateReply.js';
+test('template reply: wired, fixed text only, cooldown, no AI',()=>{
+  assert.equal(templateReplyModule.name,'templateReply');
+  assert.equal(typeof templateReplyModule.onMessage,'function');
+  const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
+  assert.match(idx,/import templateReply from '.\/templateReply\.js'/);
+  assert.match(idx,/templateReply\]/); // last in MODULES, after profile
+  const src=readFileSync(new URL('../src/modules/templateReply.js',import.meta.url),'utf8');
+  assert.match(src,/welcome to the server/); // welcome-reply template trigger
+  assert.match(src,/AI chat feature hat chuka hai/);
+  assert.match(src,/COOLDOWN_MS = 60_000/);
+  assert.doesNotMatch(src,/fetch\(|https?:\/\//); // no external brain
 });

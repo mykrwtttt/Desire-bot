@@ -35,7 +35,7 @@ export default {
       // DM: one short guide embed — major features, scannable, no mention.
       await member.send({ allowedMentions: { parse: [] }, embeds: [embed('Welcome to Desire',
         `${SEP}\n\n` +
-        `🔔 **Daily goals** — set one small goal in ${mention(g, 'daily')} and report back at night.\n\n` +
+        `🔔 **Daily goals** — set one small goal in ${mention(g, 'chat')} and report back at night.\n\n` +
         `🎧 **Silent focus** — sit in the focus voice channel and work quietly together.\n\n` +
         `📸 **Progress** — post your daily win in ${mention(g, 'progress')} to build your streak.\n\n` +
         `🆘 **Help** — ask in ${mention(g, 'help')} for help, advice and second opinions.\n\n` +
