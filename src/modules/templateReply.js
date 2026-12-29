@@ -24,8 +24,8 @@ export default {
     const isWelcomeReply = replyToBot && /welcome to the server\s*$/.test(ref.content || '');
     const intro = ctx.channelId?.(msg.guild, 'intro');
     const text = isWelcomeReply
-      ? `welcomeee\nintroduce yourself in ${intro ? `<#${intro}>` : '#intro'}\nwhat are you working on rn?`
-      : `AI chat feature hat chuka hai\nmain ab bas bot hu\ncommands ke liye /help use karo`;
+      ? `Welcome to Desire.\nIntroduce yourself in ${intro ? `<#${intro}>` : '#intro'}.\nWhat are you working on right now?`
+      : `I am the Desire bot.\nUse /help to see every command.`;
     await msg.reply({ content: text, allowedMentions: { parse: [], repliedUser: false } })
       .catch(() => {});
   },

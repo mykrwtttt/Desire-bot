@@ -1568,7 +1568,7 @@ test('template reply: wired, fixed text only, cooldown, no AI',()=>{
   assert.match(idx,/templateReply\]/); // last in MODULES, after profile
   const src=readFileSync(new URL('../src/modules/templateReply.js',import.meta.url),'utf8');
   assert.match(src,/welcome to the server/); // welcome-reply template trigger
-  assert.match(src,/AI chat feature hat chuka hai/);
+  assert.match(src,/I am the Desire bot/);
   assert.match(src,/COOLDOWN_MS = 60_000/);
   assert.doesNotMatch(src,/(?<![\w.])fetch\(|https?:\/\//); // no external brain (messages.fetch is Discord)
 });

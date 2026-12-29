@@ -98,7 +98,7 @@ export const HELP_PAGES = [
       cmd('/xp add|remove|set <user> <amount>', 'change a member\'s XP, level roles sync'),
       cmd('/setlevel <user> <level>', 'set a member\'s level directly'),
     ],
-    note: 'Welcome and leave tests have a 60 second cooldown.',
+    note: 'XP changes sync rank roles and nicknames automatically.',
   },
 ];
 

@@ -2,9 +2,7 @@
 // NOT the old AI chat system: no signals, no reading, no replies to
 // members. Just three routes so Brew can reach da / post in Desire:
 //   GET  /health  -> { ok, bot }            (no auth, liveness only)
-//   POST /dm      -> DM to the guild OWNER only. Any userId in the
-//                    body is ignored on purpose: nobody else can be
-//                    DM'd through this, ever.
+//   POST /dm      -> REMOVED (da, 2026-12-29): no DM feature at all.
 //   POST /send    -> message/embed in a Desire guild text channel.
 // Auth: Authorization: Bearer <BREW_API_KEY> (host env, already set).
 // No key in env = API stays off. Key is never logged.
@@ -36,13 +34,13 @@ export function keyOk(header, key) {
 // a short reason. Mass mentions are impossible: allowedMentions
 // parses nothing, so @everyone/@here/role pings render as text.
 export function payloadsFrom(body) {
-  if (!body || typeof body !== 'object') throw new Error('body json chahiye');
+  if (!body || typeof body !== 'object') throw new Error('json body required');
   const texts = Array.isArray(body.contents) ? body.contents
     : body.content != null ? [body.content] : [];
-  if (texts.length > 10) throw new Error('max 10 messages ek baar me');
+  if (texts.length > 10) throw new Error('max 10 messages at once');
   const out = texts.map((t) => {
     const content = String(t ?? '').slice(0, 2000);
-    if (!content.trim()) throw new Error('khali message ni');
+    if (!content.trim()) throw new Error('empty message');
     return { content, allowedMentions: { parse: [] } };
   });
   // Rich parts (embed / banner image / buttons) ride in the SAME
@@ -68,14 +66,14 @@ export function payloadsFrom(body) {
       embed.setThumbnail(String(e.thumbnail));
     if (e.footer) embed.setFooter({ text: String(e.footer).slice(0, 2048) });
     if (!e.title && !e.description && !e.fields?.length && !image)
-      throw new Error('embed khali hai');
+      throw new Error('empty embed');
     rich.embeds = [embed];
     if (body.banner) rich.files = [welcomeBannerFile()];
   }
   if (Array.isArray(body.buttons) && body.buttons.length) {
     const btns = body.buttons.slice(0, 5).map((b) => {
       const url = String(b?.url ?? '');
-      if (!/^https:\/\//.test(url)) throw new Error('button url https chahiye');
+      if (!/^https:\/\//.test(url)) throw new Error('button url must be https');
       return new ButtonBuilder()
         .setLabel(String(b?.label ?? 'Open').slice(0, 80) || 'Open')
         .setStyle(ButtonStyle.Link).setURL(url);
@@ -86,13 +84,13 @@ export function payloadsFrom(body) {
     if (out.length) Object.assign(out[0], rich);
     else out.push({ ...rich, allowedMentions: { parse: [] } });
   }
-  if (!out.length) throw new Error('content ya embed chahiye');
+  if (!out.length) throw new Error('content or embed required');
   return out;
 }
 
 export function startOwnerApi(client, config, ctx) {
   const key = process.env.BREW_API_KEY || '';
-  if (!key) { logger.info('owner-api', 'BREW_API_KEY ni hai, API band'); return null; }
+  if (!key) { logger.info('owner-api', 'no BREW_API_KEY, API off'); return null; }
   const port = Number(process.env.BREW_API_PORT || 3031) || 3031;
   let hits = [];
   const guild = () => client.guilds.cache.get(config.guildId) || null;
@@ -106,7 +104,7 @@ export function startOwnerApi(client, config, ctx) {
       const path = new URL(req.url, 'http://x').pathname;
       if (req.method === 'GET' && path === '/health')
         return send(200, { ok: true, bot: client.user?.tag || null });
-      if (req.method !== 'POST' || !['/dm', '/send'].includes(path))
+      if (req.method !== 'POST' || path !== '/send')
         return send(404, { ok: false, error: 'not found' });
       if (!keyOk(req.headers.authorization, key))
         return send(401, { ok: false, error: 'unauthorized' });
@@ -119,26 +117,18 @@ export function startOwnerApi(client, config, ctx) {
       let raw = '';
       for await (const chunk of req) {
         raw += chunk;
-        if (raw.length > MAX_BODY) return send(413, { ok: false, error: 'body bada hai' });
+        if (raw.length > MAX_BODY) return send(413, { ok: false, error: 'body too large' });
       }
       const body = JSON.parse(raw || '{}');
       const payloads = payloadsFrom(body);
       const g = guild();
-      if (!g) return send(503, { ok: false, error: 'guild ready ni' });
+      if (!g) return send(503, { ok: false, error: 'guild not ready' });
 
-      let target;
-      if (path === '/dm') {
-        // Owner only, hardcoded: config owner or guild owner (da).
-        const ownerId = config.ownerId || g.ownerId;
-        target = await client.users.fetch(ownerId).catch(() => null);
-        if (!target) return send(503, { ok: false, error: 'owner ni mila' });
-      } else {
-        target = body.channelId
-          ? g.channels.cache.get(String(body.channelId))
-          : ctx.channelOf(g, String(body.channel || 'chat'));
-        if (!target?.isTextBased?.() || target.guild?.id !== g.id)
-          return send(400, { ok: false, error: 'channel ni mila' });
-      }
+      const target = body.channelId
+        ? g.channels.cache.get(String(body.channelId))
+        : ctx.channelOf(g, String(body.channel || 'chat'));
+      if (!target?.isTextBased?.() || target.guild?.id !== g.id)
+        return send(400, { ok: false, error: 'channel not found' });
       const ids = [];
       for (const p of payloads) ids.push((await target.send(p)).id);
       logger.info('owner-api', `${path} bheja`, `${ids.length} message`);

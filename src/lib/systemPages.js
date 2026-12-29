@@ -44,7 +44,7 @@ export async function leaderboardPayload(ctx, db, userId, page = 0) {
     return { icon: String(p * PAGE_SIZE + i + 1),
       title: u ? u.username : 'member',
       sub: `Level ${level} · Rank ${rankForLevel(level)}`,
-      value: `${x.xp} XP` };
+      value: `${x.xp.toLocaleString('en-US')} XP` };
   }));
   const pos = sorted.findIndex(x => x.uid === userId) + 1;
   return payload(ctx, { title: 'Leaderboard', sub: 'Top players by XP',
@@ -76,7 +76,7 @@ export async function guildPayload(ctx, db, guild, page = 0) {
     return { icon: id === guild.leader ? '♛' : '★',
       title: u ? u.username : 'member',
       sub: `${id === guild.leader ? 'Leader · ' : ''}Level ${level} · Rank ${rankForLevel(level)}`,
-      value: `${xp} XP` };
+      value: `${xp.toLocaleString('en-US')} XP` };
   }));
   return payload(ctx, { title: guild?.name || 'Guild',
     sub: `${members.length} member${members.length === 1 ? '' : 's'} · Guild XP ${guildXp(db, guild)}`,

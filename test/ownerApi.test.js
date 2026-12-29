@@ -35,3 +35,21 @@ test('owner api rich embed banner buttons same message', () => {
   assert.equal(p[0].components.length, 1);
   assert.throws(() => payloadsFrom({ buttons: [{ label: 'x', url: 'http://bad' }] }));
 });
+
+import { startOwnerApi } from '../src/lib/ownerApi.js';
+test('owner api dm route removed', async () => {
+  process.env.BREW_API_KEY = 'testkey';
+  process.env.BREW_API_PORT = '0';
+  const client = { user: { tag: 'Desire#4226' }, guilds: { cache: new Map() } };
+  const server = startOwnerApi(client, { guildId: '1' }, { channelOf: () => null });
+  await new Promise(r => server.on('listening', r));
+  const port = server.address().port;
+  const dm = await fetch(`http://127.0.0.1:${port}/dm`, {
+    method: 'POST', headers: { authorization: 'Bearer testkey', 'content-type': 'application/json' },
+    body: JSON.stringify({ content: 'hi' }),
+  });
+  assert.equal(dm.status, 404);
+  const health = await fetch(`http://127.0.0.1:${port}/health`);
+  assert.equal(health.status, 200);
+  server.close();
+});

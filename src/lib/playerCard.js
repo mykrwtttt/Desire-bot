@@ -143,43 +143,65 @@ export function headerCardPng(title, sub = '') {
   setup();
   const W = 1160, H = 300;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
-  ctx.drawImage(template, 0, -120, W, 544);
-  ctx.fillStyle = 'rgba(3,8,24,0.96)';
-  ctx.beginPath(); ctx.roundRect(60, 45, 1040, 210, 18); ctx.fill();
-  ctx.strokeStyle = 'rgba(96,200,255,0.85)'; ctx.lineWidth = 2; ctx.stroke();
-  text(ctx, 'NOTIFICATION', 110, 115, 24, { color: '#96c8f0' });
+  // V2: full opaque background, template only as a faint texture so
+  // no ghost text (HUNTER CARD / LEVEL / RANK) shows through.
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, '#04102e'); grad.addColorStop(1, '#02061a');
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = 0.14; ctx.drawImage(template, 0, -120, W, 544);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = 'rgba(3,10,32,0.92)';
+  ctx.beginPath(); ctx.roundRect(60, 40, 1040, 220, 18); ctx.fill();
+  ctx.strokeStyle = 'rgba(96,200,255,0.9)'; ctx.lineWidth = 2; ctx.stroke();
+  text(ctx, 'NOTIFICATION', 110, 108, 24, { color: '#96c8f0' });
   const t = clean(title, 30).toUpperCase();
-  text(ctx, t, 110, 195, fit(ctx, t, 940, 64));
-  if (sub) text(ctx, clean(sub, 70), 110, 240, 28, { bold: false, color: '#cfe6ff', glow: false });
+  text(ctx, t, 110, 185, fit(ctx, t, 940, 64));
+  if (sub) text(ctx, clean(sub, 70), 110, 232, 28, { bold: false, color: '#cfe6ff', glow: false });
   return cv.toBuffer('image/png');
 }
 export function pageCardPng({ rows = [], footer = '' } = {}) {
   setup();
   const W = 1160, H = 544;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
-  ctx.drawImage(template, 0, 0, W, H);
-  ctx.fillStyle = 'rgba(3,8,24,0.96)';
-  ctx.beginPath(); ctx.roundRect(60, 40, 1040, 464, 18); ctx.fill();
-  ctx.strokeStyle = 'rgba(96,200,255,0.8)'; ctx.lineWidth = 2; ctx.stroke();
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, '#04102e'); grad.addColorStop(1, '#02061a');
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = 0.14; ctx.drawImage(template, 0, 0, W, H);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = 'rgba(3,10,32,0.92)';
+  ctx.beginPath(); ctx.roundRect(60, 36, 1040, 472, 18); ctx.fill();
+  ctx.strokeStyle = 'rgba(96,200,255,0.85)'; ctx.lineWidth = 2; ctx.stroke();
+  const medal = { 1: '#f5c542', 2: '#cfd8e3', 3: '#e08a4c' };
   rows.slice(0, 3).forEach((r, i) => {
-    const y = 95 + i * 135;
-    ctx.beginPath(); ctx.arc(165, y + 45, 52, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(20,70,160,0.85)'; ctx.fill();
-    ctx.strokeStyle = 'rgba(140,220,255,0.95)'; ctx.lineWidth = 3; ctx.stroke();
+    const y = 66 + i * 128;
+    // Each row is its own card, no empty gaps.
+    ctx.fillStyle = 'rgba(10,32,80,0.75)';
+    ctx.beginPath(); ctx.roundRect(92, y, 976, 112, 14); ctx.fill();
+    ctx.strokeStyle = 'rgba(96,180,255,0.35)'; ctx.lineWidth = 1; ctx.stroke();
     const icon = clean(r.icon || '★', 3);
+    const ring = medal[icon] || 'rgba(140,220,255,0.95)';
+    ctx.beginPath(); ctx.arc(175, y + 56, 44, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(20,70,160,0.9)'; ctx.fill();
+    ctx.strokeStyle = ring; ctx.lineWidth = 3; ctx.stroke();
     ctx.textAlign = 'center';
-    text(ctx, icon, 165, y + 62, icon.length > 1 ? 34 : 44);
+    text(ctx, icon, 175, y + 70, icon.length > 1 ? 30 : 40,
+      medal[icon] ? { color: medal[icon] } : {});
     ctx.textAlign = 'left';
-    text(ctx, clean(r.title, 30), 255, y + 42, fit(ctx, clean(r.title, 30), 560, 40));
-    if (r.sub) text(ctx, clean(r.sub, 58), 255, y + 88, 28,
+    text(ctx, clean(r.title, 30), 255, y + 50, fit(ctx, clean(r.title, 30), 520, 40));
+    if (r.sub) text(ctx, clean(r.sub, 58), 255, y + 92, 27,
       { bold: false, color: '#a9c8ee', glow: false });
     if (r.value) {
       ctx.textAlign = 'right';
-      text(ctx, clean(r.value, 22), 1045, y + 55, 36, { color: '#8fd0ff' });
+      text(ctx, clean(r.value, 22), 1035, y + 66, 36, { color: '#8fd0ff' });
       ctx.textAlign = 'left';
     }
   });
   if (!rows.length) text(ctx, 'Nothing here yet.', 110, 160, 34, { bold: false });
-  if (footer) text(ctx, clean(footer, 72), 255, 482, 27, { color: '#8fd0ff' });
+  if (footer) {
+    // Footer on its own line below a divider, never over a row.
+    ctx.strokeStyle = 'rgba(96,180,255,0.35)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(92, 462); ctx.lineTo(1068, 462); ctx.stroke();
+    text(ctx, clean(footer, 72), 110, 494, 27, { color: '#8fd0ff' });
+  }
   return cv.toBuffer('image/png');
 }
