@@ -10,7 +10,6 @@ import sticky from './sticky.js';
 import social from './social.js';
 import tickets from './tickets.js';
 import music from './music.js';
-import daily from './daily.js';
 import bootsetup from './bootsetup.js';
 import moderation from './moderation.js';
 import rules from './rules.js';
@@ -24,6 +23,6 @@ import templateReply from './templateReply.js';
 
 // Order matters for onMessage: automod first (can stop the chain by
 // returning false when it deletes), sticky last.
-export const MODULES = [bootsetup, rules, logs, welcome, automod, moderation, supporter, levels, streak, translate, sticky, social, tickets, music, daily, forum, catchup, profile, templateReply];
+export const MODULES = [bootsetup, rules, logs, welcome, automod, moderation, supporter, levels, streak, translate, sticky, social, tickets, music, forum, catchup, profile, templateReply];
 export const enabledModules = (disabled = []) =>
   MODULES.filter(m => ['bootsetup'].includes(m.name) || !disabled.includes(m.name));
