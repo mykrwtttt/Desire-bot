@@ -94,7 +94,7 @@ test('music paused: commands say Working on it, no play attempt',async()=>{
                getInteger(){throw new Error('must not read options while paused');}},
       reply:async(p)=>{payload=p;}};
     await musicModule.onCommand(interaction,ctx);
-    assert.equal(payload.ephemeral,true,commandName);
+    assert.equal(payload.flags,64,commandName);
     assert.equal(payload.embeds[0].title,'music',commandName);
     assert.equal(payload.embeds[0].desc,MUSIC_PAUSED_TEXT,commandName);
   }
@@ -393,7 +393,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   assert.match(src,/setCustomId\(RULES_BUTTONS\.map\)/);
   assert.match(src,/setCustomId\(RULES_BUTTONS\.guide\)/);
   assert.doesNotMatch(src,/ButtonStyle\.Link/); // old broken link buttons gone
-  assert.match(src,/ephemeral: true/);
+  assert.match(src,/flags: 64/);
   assert.equal(RULES_BUTTONS.map,'rules:map'); assert.equal(RULES_BUTTONS.guide,'rules:guide');
   assert.equal(RULES_BUTTONS.ticket,'rules:ticket');
   assert.match(src,/setCustomId\(RULES_BUTTONS\.ticket\)/);
@@ -423,8 +423,8 @@ test('xp level reward roles sync add/remove, no mod escalation',()=>{
   assert.match(lv,/syncRewardRoles\(member, levelFromXp\(rec\.xp\), ctx\)/); // /xp + /setlevel
   assert.match(lv,/level role sync failed/); // failures logged, not swallowed
   const bs=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.match(bs,/'lvl 5': \[P\.UseExternalEmojis/);
-  assert.match(bs,/'lvl 10': \[P\.UseExternalEmojis/);
+  assert.doesNotMatch(bs,/'lvl 5':/); // old level roles deleted, rank roles now
+  assert.match(bs,/guild\.roles\.fetch\(\)/); // no duplicate rank roles
   assert.match(bs,/mod: \[P\.ManageMessages, P\.ModerateMembers/);
   assert.match(bs,/setPermissions\(/); // existing roles gain missing perms
 });
@@ -557,7 +557,7 @@ test('translate: beautiful embed + slash/context replies ephemeral',async()=>{
       reply:async p=>calls.reply.push(p), deferReply:async p=>calls.defer.push(p),
       editReply:async p=>calls.edit.push(p), ...extra}; };
   const a=mk(); await translateModule.onCommand(a,ctx);
-  assert.deepEqual(a.calls.defer,[{ephemeral:true}]);
+  assert.deepEqual(a.calls.defer,[{flags:64}]);
   assert.equal(a.calls.edit[0].embeds[0].fields[1].value,'EN: bhai <@42> kya haal hai');
   assert.deepEqual(a.calls.edit[0].allowedMentions,{parse:[]});
   const b=mk({targetMessage:{content:'merko feature pasand ayaa',
@@ -566,7 +566,7 @@ test('translate: beautiful embed + slash/context replies ephemeral',async()=>{
   assert.match(b.calls.edit[0].embeds[0].description,/da.*jump to message/);
   const c=mk({targetMessage:{content:'',author:{username:'da'},url:'x'}});
   await translateModule.onCommand(c,ctx);
-  assert.equal(c.calls.reply[0].ephemeral,true);
+  assert.equal(c.calls.reply[0].flags,64);
   assert.match(c.calls.reply[0].embeds[0].description,/no text to translate/);
   _setTranslatorForTest(null);
 });
@@ -726,7 +726,7 @@ test('profile, warnings, announce commands',async()=>{
     guild:{members:{cache:new Map(),fetch:async()=>null}},
     options:{getUser:()=>({id:'b1',username:'botty',bot:true,displayAvatarURL:()=>'b'})},
     reply:async p=>{payload=p;}},pctx);
-  assert.equal(payload.ephemeral,true);
+  assert.equal(payload.flags,64);
   assert.match(payload.embeds[0].description,/Bots do not have/);
 
   // Warnings persist bounded, show newest slice, clear removes.
@@ -776,7 +776,7 @@ test('profile, warnings, announce commands',async()=>{
   const targetUser={id:'u9',tag:'bad#9',username:'bad'};
   let ix=mkInteraction('warnings',{user:targetUser,subcommand:'show'});
   await moderationModule.onCommand(ix,mctx);
-  assert.deepEqual(ix.calls.defer,[{ephemeral:true}]);
+  assert.deepEqual(ix.calls.defer,[{flags:64}]);
   assert.match(ix.calls.edit[0].embeds[0].description,/spam links/);
   assert.match(ix.calls.edit[0].embeds[0].description,/by \*\*staff\*\*/); assert.doesNotMatch(ix.calls.edit[0].embeds[0].description,/<@/); // no mention inside embed
   ix=mkInteraction('warnings',{user:targetUser,subcommand:'clear'});
@@ -1099,9 +1099,9 @@ test('ui buttons have handlers: streak/leaderboard/profile ephemeral',async()=>{
     const handled=await profileModule.onButton({customId,user:{id:'u1',username:'da'},
       guild,reply:async p=>{payload=p;}},ctx);
     assert.equal(handled,true,customId);
-    assert.equal(payload.ephemeral,true,customId);
+    assert.equal(payload.flags,64,customId);
     assert.deepEqual(payload.allowedMentions,{parse:[]});
-    assert.ok(payload.embeds?.[0]?.description?.includes('---') || payload.files?.[0]?.name==='hunter-card.png',customId);
+    assert.ok(payload.embeds?.[0]?.description?.includes('---') || payload.files?.[0]?.name==='hunter-card.png' || payload.files?.[0]?.name==='header.png',customId);
   }
   assert.equal(await profileModule.onButton({customId:'ticket_close'},ctx),false);
 });
@@ -1200,7 +1200,7 @@ test('paginated help module: invoker-only buttons edit same message',async()=>{
     update:async()=>{throw new Error('should not update');},
     reply:async p=>{denied=p;}};
   assert.equal(await mod.onButton(other,ctx),true);
-  assert.equal(denied.ephemeral,true);
+  assert.equal(denied.flags,64);
   assert.match(denied.embeds[0].description,/someone else/);
   // Staff member gets the Staff page in the menu.
   let staffPayload=null;

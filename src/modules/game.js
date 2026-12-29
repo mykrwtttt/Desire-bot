@@ -1,4 +1,4 @@
-import { Events } from 'discord.js';
+import { Events, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } from 'discord.js';
 import { istDateString } from '../lib/social.js';
 import { levelFromXp, levelProgress } from '../lib/xp.js';
 import { hasProgressPhoto } from '../lib/streak.js';
@@ -8,7 +8,8 @@ import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, q
   createGuild, joinGuild, leaveGuild, guildXp, helpProofOk, replyProofOk,
   focusProofOk, GOAL_BUTTONS, tipForDay } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
-import { questCardPng, shopCardPng, guildCardPng } from '../lib/playerCard.js';
+import { questCardPng } from '../lib/playerCard.js';
+import { shopPayload, guildPayload } from '../lib/systemPages.js';
 import { logger } from '../lib/logger.js';
 
 // Guided game: personalized daily quest, slow ranks, coins, guilds,
@@ -165,12 +166,39 @@ export default {
   },
   async onButton(interaction, ctx) {
     const id = interaction.customId || '';
+    const page = /^(shop|guild):page:(-?\d+)$/.exec(id);
+    if (page) {
+      await interaction.deferUpdate();
+      const db = ctx.getDb(), rec = ctx.user(interaction.user.id), g = ensureGame(rec);
+      if (page[1] === 'shop')
+        await interaction.editReply(shopPayload(ctx, g.coins, Number(page[2])));
+      else {
+        const guild = g.guild && db.guilds?.[g.guild];
+        if (guild) await interaction.editReply(
+          await guildPayload(ctx, db, guild, Number(page[2])));
+      }
+      return true;
+    }
+    if (id.startsWith('shop:buy:')) {
+      const perk = SHOP.find(p => `shop:buy:${p.id}` === id);
+      if (!perk) return false;
+      const modal = new ModalBuilder().setCustomId(`shop:buy:${perk.id}`)
+        .setTitle(`Purchase ${perk.name}`)
+        .addComponents(new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('value').setLabel(
+            perk.id === 'colour' ? 'Colour hex, like #7c5cff'
+            : perk.id === 'photo' ? 'Photo link (https)'
+            : perk.id === 'bio' ? 'Your card bio' : 'Your card title')
+            .setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(200)));
+      await interaction.showModal(modal);
+      return true;
+    }
     if (!id.startsWith('quest:goal:')) return false;
     const goal = id.split(':')[2];
     if (!GOALS.includes(goal)) return false;
     // Acknowledge first: rank sync + card render can pass Discord's
     // 3-second button window, which made clicks look dead.
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: 64 });
     const rec = ctx.user(interaction.user.id);
     const g = ensureGame(rec);
     g.goal = goal;
@@ -182,6 +210,25 @@ export default {
         quest: g.quest.text, xp: g.quest.xp, coins: g.quest.coins, rank: g.quest.rank, goal }),
         name: 'quest-card.png' }] });
     syncRankRole(interaction.member, ctx).catch(() => {});
+    return true;
+  },
+  async onModal(interaction, ctx) {
+    const id = interaction.customId || '';
+    if (!id.startsWith('shop:buy:')) return false;
+    const rec = ctx.user(interaction.user.id);
+    const r = buyPerk(rec, id.split(':')[2],
+      interaction.fields.getTextInputValue('value'));
+    if (!r.ok) {
+      await interaction.reply({ flags: 64, allowedMentions: { parse: [] },
+        embeds: [ctx.embed('coin shop', r.reason === 'not-enough'
+          ? `Not enough coins. This costs **${r.price}**, you have **${r.balance}**.\nEarn coins: quest +20, bump +10, vote +15.`
+          : 'That value does not work. Bio/title: short text. Colour: hex like #7c5cff. Photo: https image link.')] });
+      return true;
+    }
+    ctx.save();
+    await interaction.reply({ flags: 64, allowedMentions: { parse: [] },
+      embeds: [ctx.embed('perk added',
+        `**${r.perk.name}** is on your hunter card now.\nCoins left: **${r.balance}**\nSee it: \`/profile\``)] });
     return true;
   },
   async onCommand(interaction, ctx) {
@@ -214,10 +261,7 @@ export default {
     }
 
     if (interaction.commandName === 'coins') {
-      if (sub === 'shop') return interaction.reply({ allowedMentions: { parse: [] },
-        content: SHOP.map(p => `**${p.name}** — ${p.price} coins: ${p.use}`).join('\n') +
-          `\nBuy: \`/coins buy perk:<name> value:<your text>\``,
-        files: [{ attachment: shopCardPng({ coins: g.coins, items: SHOP }), name: 'shop-card.png' }] });
+      if (sub === 'shop') return interaction.reply(shopPayload(ctx, g.coins, 0));
       if (sub === 'buy') {
         const r = buyPerk(rec, interaction.options.getString('perk', true),
           interaction.options.getString('value', true));
@@ -243,9 +287,8 @@ export default {
           'not-found': 'No guild with that name. Check the name, or `/guild create` your own.',
           full: 'That guild is full (30 members).' }[r.reason] || 'Something went wrong.');
       ctx.save();
-      return reply(sub === 'create' ? 'guild created' : 'guild joined',
-        `🛡️ **${r.guild.name}** — ${r.guild.members.length} member(s)\n` +
-        'Invite friends with `/guild invite`. Quest XP of every member grows the guild.');
+      await interaction.deferReply();
+      return interaction.editReply(await guildPayload(ctx, db, r.guild, 0));
     }
     if (sub === 'leave') {
       const r = leaveGuild(db, interaction.user.id, rec); ctx.save();
@@ -265,13 +308,7 @@ export default {
     const guild = g.guild && db.guilds?.[g.guild];
     if (!guild) return reply('guild',
       'You are not in a guild yet.\n\n`/guild create name:<name>` — make your own group.\n`/guild join name:<name>` — join a friend\'s guild.');
-    const names = await Promise.all(guild.members.slice(0, 30).map(async (id) => {
-      const u = ctx.client.users.cache.get(id) || await ctx.client.users.fetch(id).catch(() => null);
-      return `${id === guild.leader ? '👑 ' : ''}${u ? u.username : 'member'}`;
-    }));
-    return interaction.reply({ allowedMentions: { parse: [] },
-      content: names.join('\n'),
-      files: [{ attachment: guildCardPng({ name: guild.name,
-        members: guild.members.length, xp: guildXp(db, guild) }), name: 'guild-card.png' }] });
+    await interaction.deferReply();
+    return interaction.editReply(await guildPayload(ctx, db, guild, 0));
   },
 };

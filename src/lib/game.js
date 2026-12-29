@@ -115,10 +115,10 @@ export function awardCoins(rec, kind, now = Date.now()) {
 }
 
 export const SHOP = [
-  { id: 'bio', name: 'Card bio', price: 100, use: 'one line about you on your hunter card' },
-  { id: 'title', name: 'Card title', price: 150, use: 'a title under your name, like "Night Owl"' },
-  { id: 'colour', name: 'Card colour', price: 200, use: 'your hunter card embed colour' },
-  { id: 'photo', name: 'Card photo', price: 300, use: 'your own photo on your hunter card' },
+  { id: 'bio', icon: '✎', name: 'Card bio', price: 100, use: 'One line about you on your hunter card' },
+  { id: 'title', icon: '♛', name: 'Card title', price: 150, use: 'A title under your name, like Night Owl' },
+  { id: 'colour', icon: '◆', name: 'Card colour', price: 200, use: 'Your hunter card colour' },
+  { id: 'photo', icon: '▣', name: 'Card photo', price: 300, use: 'Your own photo on your hunter card' },
 ];
 export function buyPerk(rec, perkId, value) {
   const perk = SHOP.find(p => p.id === perkId);

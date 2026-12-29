@@ -4,6 +4,7 @@ import { progressBar, pct, UI_BUTTONS, actionButton, rankLines } from '../lib/ui
 import { isMeaningful, contentHash, dailyCap } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
+import { leaderboardPayload } from '../lib/systemPages.js';
 
 // XP levels continuing from Lurkr, NOT scratch: on boot, members holding
 // lvl 5 / lvl 10 / mod(lvl 25) roles are seeded to that level's XP if
@@ -42,7 +43,7 @@ export async function syncRewardRoles(member, level, ctx, { remove = true } = {}
 }
 
 async function seedFromRoles(guild, ctx) {
-  await guild.members.fetch().catch(() => {});
+  if (guild.members.cache.size <= 1) await guild.members.fetch().catch(() => {}); // cache first: no rate-limit sync
   let seeded = 0;
   for (const member of guild.members.cache.values()) {
     if (member.user.bot) continue;
@@ -121,6 +122,14 @@ export default {
     }
     return true;
   },
+  async onButton(interaction, ctx) {
+    const m = /^lb:page:(-?\d+)$/.exec(interaction.customId || '');
+    if (!m) return false;
+    await interaction.deferUpdate();
+    await interaction.editReply(
+      await leaderboardPayload(ctx, ctx.getDb(), interaction.user.id, Number(m[1])));
+    return true;
+  },
   async onCommand(interaction, ctx) {
     const db = ctx.getDb();
     if (interaction.commandName === 'xp' || interaction.commandName === 'setlevel') {
@@ -129,7 +138,7 @@ export default {
         : ctx.isOwner(interaction.member) ||
           interaction.member.permissions?.has?.('Administrator');
       if (!isAdmin)
-        return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('admin only', 'Only admins can change XP or levels.')] });
+        return interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('admin only', 'Only admins can change XP or levels.')] });
       const target = interaction.options.getUser('user', true);
       const rec = ctx.user(target.id); const before = rec.xp || 0;
       if (interaction.commandName === 'setlevel') rec.xp = xpForLevel(interaction.options.getInteger('level', true));
@@ -152,18 +161,8 @@ export default {
         { thumbnail: target.displayAvatarURL() })] });
     }
     if (interaction.commandName === 'leaderboard') {
-      const { sorted, position } = rankOf(db, interaction.user.id);
-      const rows = await Promise.all(sorted.slice(0, 10).map(async (x) => {
-        const u = ctx.client.users.cache.get(x.uid) || await ctx.client.users.fetch(x.uid).catch(() => null);
-        return `${u ? u.username : 'member'} — lvl ${levelFromXp(x.xp)} · ${x.xp} XP`;
-      }));
-      return interaction.reply({ allowedMentions: { parse: [] },
-        embeds: [ctx.embed('leaderboard',
-          `${ctx.SEP}\n\n${rows.length ? rankLines(rows) : 'No XP yet. Chat to start levelling up.'}` +
-          `\n\n${ctx.SEP}\n\n» your position: #${position}`)],
-        components: ctx.buttons ? ctx.buttons([
-          actionButton(UI_BUTTONS.profile(interaction.user.id), 'My profile'),
-          actionButton(UI_BUTTONS.streak(interaction.user.id), 'My streak')]) : [] });
+      await interaction.deferReply();
+      return interaction.editReply(await leaderboardPayload(ctx, db, interaction.user.id, 0));
     }
     const target = interaction.options.getUser('user') || interaction.user;
     const p = levelProgress(db.users[target.id]?.xp || 0); // read-only lookup

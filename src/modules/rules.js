@@ -119,7 +119,7 @@ export default {
     };
     const isMap = interaction.customId === RULES_BUTTONS.map;
     await interaction.reply({ allowedMentions: { parse: [] },
-      ephemeral: true,
+      flags: 64,
       embeds: [ctx.embed(isMap ? 'Server map' : 'Guide',
         isMap ? serverMapText(mention, ctx.SEP) : guideText(mention, ctx.SEP))],
     });

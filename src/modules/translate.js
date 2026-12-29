@@ -22,14 +22,14 @@ export default {
     ).trim();
     if (!text) {
       return interaction.reply({ allowedMentions: { parse: [] },
-        ephemeral: true,
+        flags: 64,
         embeds: [ctx.embed('translation',
           target
             ? 'That message has no text to translate (attachment or embed only).'
             : 'Give me some text to translate.')],
       });
     }
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: 64 });
     const translation = await translator(text).catch(() => null);
     const embed = buildTranslateEmbed(text, translation, {
       authorName: target?.author?.username || null,

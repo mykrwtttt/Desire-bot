@@ -290,13 +290,13 @@ export default {
     // shim routes through here) gets the same reply. No search, no
     // voice join, no play attempt.
     if (MUSIC_PAUSED)
-      return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
+      return interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
         embeds: [ctx.embed('music', MUSIC_PAUSED_TEXT)] });
     await loadMusicStack();
     const sub = interaction.commandName;
     const guildId = interaction.guild.id;
     const s = getSession(guildId, ctx);
-    const reply = (content) => interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
+    const reply = (content) => interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
       embeds: [ctx.embed('music', content)] });
 
     if (sub === '247') {

@@ -87,3 +87,22 @@ test('quest button acknowledges before slow work, shop/guild cards render', asyn
   assert.equal(shopCardPng({ coins: 50, items: [{ name: 'Card bio', price: 100 }] }).subarray(1,4).toString(), 'PNG');
   assert.equal(guildCardPng({ name: 'Night Owls', members: 3, xp: 900 }).subarray(1,4).toString(), 'PNG');
 });
+
+import { shopPayload, leaderboardPayload, guildPayload } from '../src/lib/systemPages.js';
+test('system pages: fixed header + page image, arrows, purchase per item', async () => {
+  const ctx = { embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
+    buttons: (...r) => r,
+    client: { users: { cache: new Map([['u1', { username: 'mykrwt' }]]),
+      fetch: async (id) => ({ username: id }) } } };
+  const shop1 = shopPayload(ctx, 120, 0), shop2 = shopPayload(ctx, 120, 1);
+  assert.equal(shop1.files[0].name, 'header.png');
+  assert.equal(shop1.files[1].attachment.subarray(1, 4).toString(), 'PNG');
+  assert.equal(shop1.components[0][0].label, 'Purchase Card bio');
+  assert.equal(shop2.components[0][0].label, 'Purchase Card photo');
+  const db = { users: { u1: { xp: 5607 }, u2: { xp: 10 }, u3: { xp: 5 }, u4: { xp: 1 } } };
+  const lb2 = await leaderboardPayload(ctx, db, 'u1', 1);
+  assert.equal(lb2.components[0][1].label, 'Page 2 of 2');
+  const gp = await guildPayload(ctx, db,
+    { name: 'Night Owls', leader: 'u1', members: ['u1', 'u2'] }, 0);
+  assert.equal(gp.files[1].name, 'page.png');
+});

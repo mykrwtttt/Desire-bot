@@ -175,9 +175,9 @@ export default {
     const db = ctx.getDb(); db.forums ??= {};
     const st = db.forums[thread.id] || { owner: thread.ownerId, parent: thread.parentId, stage: kind, askedAt: Date.now() };
     if (db.forums[thread.id] && st.stage !== kind)
-      return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('forum', 'This question was already answered.')] }), true;
+      return interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('forum', 'This question was already answered.')] }), true;
     if (interaction.user.id !== st.owner)
-      return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('forum', 'Only the post owner can answer this.')] }), true;
+      return interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('forum', 'Only the post owner can answer this.')] }), true;
     await interaction.deferUpdate().catch(() => {});
     await interaction.message.edit({ components: [] }).catch(() => {});
     const next = nextStage(kind, answer);

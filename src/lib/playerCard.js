@@ -135,3 +135,51 @@ export const guildCardPng = ({ name = 'Guild', members = 0, xp = 0, leader = '' 
   lines: [`Members: ${members}`, `Guild XP: ${xp}`, leader ? `Leader: ${clean(leader, 24)}` : 'Level up together.'],
   footer: 'Desire',
 });
+
+// Fixed top image + page image below it (da design): same template,
+// arrow buttons swap only the page image. Rows: circle icon, title,
+// sub line, value on the right (XP place = price in shop).
+export function headerCardPng(title, sub = '') {
+  setup();
+  const W = 1160, H = 300;
+  const cv = createCanvas(W, H), ctx = cv.getContext('2d');
+  ctx.drawImage(template, 0, -120, W, 544);
+  ctx.fillStyle = 'rgba(3,8,24,0.96)';
+  ctx.beginPath(); ctx.roundRect(60, 45, 1040, 210, 18); ctx.fill();
+  ctx.strokeStyle = 'rgba(96,200,255,0.85)'; ctx.lineWidth = 2; ctx.stroke();
+  text(ctx, 'NOTIFICATION', 110, 115, 24, { color: '#96c8f0' });
+  const t = clean(title, 30).toUpperCase();
+  text(ctx, t, 110, 195, fit(ctx, t, 940, 64));
+  if (sub) text(ctx, clean(sub, 70), 110, 240, 28, { bold: false, color: '#cfe6ff', glow: false });
+  return cv.toBuffer('image/png');
+}
+export function pageCardPng({ rows = [], footer = '' } = {}) {
+  setup();
+  const W = 1160, H = 544;
+  const cv = createCanvas(W, H), ctx = cv.getContext('2d');
+  ctx.drawImage(template, 0, 0, W, H);
+  ctx.fillStyle = 'rgba(3,8,24,0.96)';
+  ctx.beginPath(); ctx.roundRect(60, 40, 1040, 464, 18); ctx.fill();
+  ctx.strokeStyle = 'rgba(96,200,255,0.8)'; ctx.lineWidth = 2; ctx.stroke();
+  rows.slice(0, 3).forEach((r, i) => {
+    const y = 95 + i * 135;
+    ctx.beginPath(); ctx.arc(165, y + 45, 52, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(20,70,160,0.85)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(140,220,255,0.95)'; ctx.lineWidth = 3; ctx.stroke();
+    const icon = clean(r.icon || '★', 3);
+    ctx.textAlign = 'center';
+    text(ctx, icon, 165, y + 62, icon.length > 1 ? 34 : 44);
+    ctx.textAlign = 'left';
+    text(ctx, clean(r.title, 30), 255, y + 42, fit(ctx, clean(r.title, 30), 560, 40));
+    if (r.sub) text(ctx, clean(r.sub, 58), 255, y + 88, 28,
+      { bold: false, color: '#a9c8ee', glow: false });
+    if (r.value) {
+      ctx.textAlign = 'right';
+      text(ctx, clean(r.value, 22), 1045, y + 55, 36, { color: '#8fd0ff' });
+      ctx.textAlign = 'left';
+    }
+  });
+  if (!rows.length) text(ctx, 'Nothing here yet.', 110, 160, 34, { bold: false });
+  if (footer) text(ctx, clean(footer, 72), 255, 482, 27, { color: '#8fd0ff' });
+  return cv.toBuffer('image/png');
+}

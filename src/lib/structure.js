@@ -3,7 +3,7 @@
 // topics/permissions/slowmodes/tags. Deletes only exact obsolete
 // channels: staff #logs/#report (lib/logs.js; storage kept) and the
 // removed #daily in self improvement.
-export const ROLES = ['member', 'updates', 'supporter', 'lvl 5', 'lvl 10', 'mod', 'admin', 'bump', 'help helper', 'resources helper', 'partner helper', 'looking for partner',
+export const ROLES = ['member', 'updates', 'supporter', 'mod', 'admin', 'bump', 'help helper', 'resources helper', 'partner helper', 'looking for partner',
   'rank E', 'rank D', 'rank C', 'rank B', 'rank A', 'rank S', 'rank SS'];
 
 // perm values: true = allow, false = deny (for @everyone)

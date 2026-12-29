@@ -24,6 +24,7 @@ const client = new Client({ intents: [
   GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent,
   GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildPresences, // music: who is in voice
 ]});
+client.setMaxListeners(30); // many modules listen on ready
 loadSettings(config); // saved internal settings (data/config.json)
 const ctx = makeContext(client, config, store, { saveSettings: () => persistSettings(config) });
 const modules = enabledModules(config.disabledFeatures);
@@ -78,7 +79,7 @@ client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
 
 client.on(Events.InteractionCreate, async (interaction) => {
   const deny = (title, desc) => interaction.reply({
-    ephemeral: true, embeds: [ctx.embed(title, desc)], allowedMentions: NO_MENTIONS });
+    flags: 64, embeds: [ctx.embed(title, desc)], allowedMentions: NO_MENTIONS });
   try {
     // Desire guild only: no DM commands, no other-server commands/buttons.
     if (!interaction.guild || interaction.guild.id !== config.guildId) {
@@ -164,11 +165,14 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (wait) return deny('slow down', cooldownText(command, wait));
     await mod.onCommand(interaction, ctx);
   } catch (e) {
+    if (e?.code === 10062) { // unknown interaction: reply window already gone
+      logger.info('interaction', 'interaction expired, skipped'); return;
+    }
     logger.error('interaction', 'interaction error', e);
     if (interaction.guild) ctx.log(interaction.guild, 'command error',
       `» **Command:** /${interaction.commandName || 'button'}\n\n» **By:** ${interaction.user?.tag}\n\n» **Error:** ${e.message}`, 'bot').catch(() => {});
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred)
-      await interaction.reply({ ephemeral: true, embeds: [ctx.embed('error', 'Something went wrong, please try again.')], allowedMentions: NO_MENTIONS }).catch(() => {});
+      await interaction.reply({ flags: 64, embeds: [ctx.embed('error', 'Something went wrong, please try again.')], allowedMentions: NO_MENTIONS }).catch(() => {});
     else if (interaction.deferred)
       await interaction.editReply({ embeds: [ctx.embed('error', 'Something went wrong, please try again.')], allowedMentions: NO_MENTIONS }).catch(() => {});
   }

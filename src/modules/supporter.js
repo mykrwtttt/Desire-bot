@@ -114,7 +114,7 @@ export default {
   },
   async onCommand(interaction, ctx) {
     const p = supporterProgress(ctx.user(interaction.user.id), targetOf(ctx));
-    return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
+    return interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
       embeds: [ctx.embed('supporter progress',
         `${ctx.SEP}\n\n**Help** ${progressBar(p.help, p.helpTarget)} ${p.help}/${p.helpTarget}\n\n` +
         `**Resources** ${progressBar(p.learn, p.learnTarget)} ${p.learn}/${p.learnTarget}\n\n${ctx.SEP}\n\n` +

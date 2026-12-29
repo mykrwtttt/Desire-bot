@@ -277,7 +277,7 @@ export default {
       selectValue: interaction.values?.[0] || null,
     });
     if (resolved.error === 'not-yours') {
-      await interaction.reply({ ephemeral: true, allowedMentions: NO_MENTIONS,
+      await interaction.reply({ flags: 64, allowedMentions: NO_MENTIONS,
         embeds: [ctx.embed('help', 'This help message belongs to someone else. Run `/help` to get your own.')] })
         .catch(() => {});
       return true;
@@ -309,7 +309,7 @@ export default {
       announceChannel: o.getChannel?.('channel') || null,
     };
     const ephemeral = ['help', 'stats', 'warnings', 'announce'].includes(cmd);
-    await interaction.deferReply({ ephemeral }).catch(() => {});
+    await interaction.deferReply(ephemeral ? { flags: 64 } : {}).catch(() => {});
     const reply = async (content, opts = {}) => {
       const payload = typeof content === 'string' ? { content } : content;
       const msg = await interaction.editReply(withNoMentions(payload)).catch(() => null);

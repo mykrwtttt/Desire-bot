@@ -5,6 +5,7 @@ import { effectiveStreak, effectiveBest } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
 import { rankForLevel, nextRank } from '../lib/game.js';
 import { hunterCardPng } from '../lib/playerCard.js';
+import { leaderboardPayload } from '../lib/systemPages.js';
 
 // /profile [user] — one clean card: level/XP/rank, streak, supporter,
 // helper roles, looking-for-partner, bumps. Cache-first: the member comes
@@ -51,7 +52,7 @@ export default {
   async onCommand(interaction, ctx) {
     const target = interaction.options.getUser?.('user') || interaction.user;
     if (target.bot)
-      return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('profile',
+      return interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('profile',
         'Bots do not have a Desire profile. Try a member instead.',
         { thumbnail: target.displayAvatarURL?.() })] });
     const payload = await renderProfile(interaction, ctx, target);
@@ -64,19 +65,11 @@ export default {
         !id.startsWith('ui:streak:') && !id.startsWith('ui:profile:')) return false;
     const db = ctx.getDb();
     const reply = (title, desc, extra = {}) => interaction.reply({
-      allowedMentions: { parse: [] }, ephemeral: true,
+      allowedMentions: { parse: [] }, flags: 64,
       embeds: [ctx.embed(title, desc)], ...extra });
     if (id === UI_BUTTONS.leaderboard) {
-      const sorted = Object.entries(db.users || {})
-        .map(([uid, r]) => ({ uid, xp: r.xp || 0 })).sort((a, b) => b.xp - a.xp);
-      const rows = await Promise.all(sorted.slice(0, 10).map(async (x) => {
-        const u = ctx.client.users.cache.get(x.uid)
-          || await ctx.client.users.fetch(x.uid).catch(() => null);
-        return `${u ? u.username : 'member'} — lvl ${levelFromXp(x.xp)} · ${x.xp} XP`;
-      }));
-      const pos = sorted.findIndex(x => x.uid === interaction.user.id) + 1;
-      await reply('leaderboard',
-        `${ctx.SEP}\n\n${rows.length ? rankLines(rows) : 'No XP yet. Chat to start levelling up.'}\n\n${ctx.SEP}\n\n» your position: #${pos || sorted.length + 1}`);
+      await interaction.reply({ flags: 64,
+        ...(await leaderboardPayload(ctx, db, interaction.user.id, 0)) });
       return true;
     }
     const targetId = id.split(':')[2];
@@ -85,7 +78,7 @@ export default {
       || interaction.user;
     if (id.startsWith('ui:profile:')) {
       const payload = await renderProfile(interaction, ctx, target);
-      await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, ...payload });
+      await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, ...payload });
       return true;
     }
     const raw = db.users?.[target.id]?.progressStreak || { count: 0, best: 0, lastDate: null };

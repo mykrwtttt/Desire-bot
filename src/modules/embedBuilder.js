@@ -103,7 +103,7 @@ export default {
   async onCommand(interaction, ctx) {
     const type = interaction.options.getString('type', true);
     if (!EMBED_TYPES.includes(type))
-      return interaction.reply({ ephemeral: true, allowedMentions: NO_PING,
+      return interaction.reply({ flags: 64, allowedMentions: NO_PING,
         embeds: [ctx.embed('embed', 'Pick welcome, leave or greet.')] });
     const session = {
       type, channelId: interaction.channel.id, interaction,
@@ -111,19 +111,19 @@ export default {
       awaitingUploadUntil: 0,
     };
     sessions.set(interaction.user.id, session);
-    return interaction.reply({ ephemeral: true,
+    return interaction.reply({ flags: 64,
       ...previewPayload(ctx, session, interaction.member) });
   },
   async onButton(interaction, ctx) {
     if (!interaction.customId.startsWith('embed:')) return false;
     if (!ctx.canUse('embed', interaction.member)) {
-      await interaction.reply({ ephemeral: true, allowedMentions: NO_PING,
+      await interaction.reply({ flags: 64, allowedMentions: NO_PING,
         embeds: [ctx.embed('staff only', 'Staff only.')] }).catch(() => {});
       return true;
     }
     const session = sessions.get(interaction.user.id);
     if (!session) {
-      await interaction.reply({ ephemeral: true, allowedMentions: NO_PING,
+      await interaction.reply({ flags: 64, allowedMentions: NO_PING,
         embeds: [ctx.embed('embed builder', 'This builder session ended. Run /embed again.')] })
         .catch(() => {});
       return true;
@@ -175,13 +175,13 @@ export default {
   async onModal(interaction, ctx) {
     if (!interaction.customId.startsWith('embed:modal:')) return false;
     if (!ctx.canUse('embed', interaction.member)) {
-      await interaction.reply({ ephemeral: true, allowedMentions: NO_PING,
+      await interaction.reply({ flags: 64, allowedMentions: NO_PING,
         embeds: [ctx.embed('staff only', 'Staff only.')] }).catch(() => {});
       return true;
     }
     const session = sessions.get(interaction.user.id);
     if (!session) {
-      await interaction.reply({ ephemeral: true, allowedMentions: NO_PING,
+      await interaction.reply({ flags: 64, allowedMentions: NO_PING,
         embeds: [ctx.embed('embed builder', 'This builder session ended. Run /embed again.')] })
         .catch(() => {});
       return true;
@@ -206,7 +206,7 @@ export default {
     if (interaction.isFromMessage?.()) {
       await interaction.update(previewPayload(ctx, session, interaction.member, note));
     } else {
-      await interaction.reply({ ephemeral: true,
+      await interaction.reply({ flags: 64,
         ...previewPayload(ctx, session, interaction.member, note) });
     }
     return true;

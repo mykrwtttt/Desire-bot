@@ -105,14 +105,14 @@ export default {
     const { client, config, getDb, save, embed, SEP, roleOf, log } = ctx;
     const guild = interaction.guild, db = getDb();
     this.creating ??= new Set();
-    if (this.creating.has(interaction.user.id)) return interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [embed('ticket', 'One second, your ticket is being created…')] });
+    if (this.creating.has(interaction.user.id)) return interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [embed('ticket', 'One second, your ticket is being created…')] });
     this.creating.add(interaction.user.id);
     try { return await this.createTicket(interaction, ctx); } finally { this.creating.delete(interaction.user.id); }
   },
   async createTicket(interaction, ctx) {
     const { client, config, getDb, save, embed, SEP, roleOf, log } = ctx;
     const guild = interaction.guild, db = getDb();
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: 64 });
     const trec = ctx.user(interaction.user.id);
     const existing = Object.entries(db.tickets).find(([, t]) => t.userId === interaction.user.id && t.open);
     if (existing) {
@@ -184,14 +184,14 @@ export default {
     if (interaction.customId !== 'ticket:create') return false;
     const wait = ctx.checkCooldown?.('report', { userId: interaction.user.id });
     if (wait) {
-      await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
+      await interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
         embeds: [ctx.embed('ticket', 'Please wait a little before opening another ticket.')] });
       return true;
     }
     interaction._ticketReason = interaction.fields.getTextInputValue('reason');
     this.creating ??= new Set();
     if (this.creating.has(interaction.user.id)) {
-      await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
+      await interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
         embeds: [ctx.embed('ticket', 'One second, your ticket is being created…')] });
       return true;
     }
@@ -209,18 +209,18 @@ export default {
         [interaction.guild.ownerId, ctx.config.ownerId].filter(Boolean));
       if (owner) t = db.tickets[interaction.channel.id] = { userId: owner, open: true };
     }
-    if (!t) { await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'This is not a ticket channel.')] }); return true; }
+    if (!t) { await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('ticket', 'This is not a ticket channel.')] }); return true; }
     if (interaction.customId === 'ticket_claim') {
       if (!ctx.isStaff(interaction.member)) {
-        await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'Only staff can claim a ticket.')] });
+        await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('ticket', 'Only staff can claim a ticket.')] });
         return true;
       }
       if (t.claimedBy === interaction.user.id) {
-        await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'You have already claimed this ticket.')] });
+        await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('ticket', 'You have already claimed this ticket.')] });
         return true;
       }
       if (t.claimedBy && t.claimedBy !== interaction.user.id) {
-        await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'This ticket is already claimed by another staff member.')] });
+        await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('ticket', 'This ticket is already claimed by another staff member.')] });
         return true;
       }
       t.claimedBy = interaction.user.id; ctx.save();
@@ -234,20 +234,20 @@ export default {
           ownerName: owner?.user.username || 'member',
           claimedByName: interaction.user.username }))],
         components: ticketButtons(true) }).catch(async () => {
-        await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true,
+        await interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
           embeds: [ctx.embed('ticket', 'Ticket claimed. Support will reach out here.')] }).catch(() => {});
       });
       return true;
     }
     if (t.open === false) {
-      await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'This ticket is already closing.')] });
+      await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('ticket', 'This ticket is already closing.')] });
       return true;
     }
     if (interaction.user.id !== t.userId && !ctx.isStaff(interaction.member)) {
-      await interaction.reply({ allowedMentions: { parse: [] }, ephemeral: true, embeds: [ctx.embed('ticket', 'Only the ticket owner or staff can close this.')] });
+      await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('ticket', 'Only the ticket owner or staff can close this.')] });
       return true;
     }
-    await interaction.deferReply({ ephemeral: true }).catch(() => {});
+    await interaction.deferReply({ flags: 64 }).catch(() => {});
     // Transcript first: if saving fails the ticket stays open and
     // retryable — the chat is never lost by closing.
     const transcript = await saveTranscript(interaction, ctx, t);

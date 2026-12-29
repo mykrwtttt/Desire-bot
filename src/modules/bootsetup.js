@@ -21,10 +21,13 @@ const FLAG = {
 
 async function setupGuild(guild, ctx) {
   const done = [], errors = [];
+  let bootMembers = null;
   const step = async (label, fn) => { try { await fn(); } catch (e) { errors.push(`${label}: ${e.message}`); } };
   // Gateway cache is normally populated; only fetch when it is empty.
-  if (!guild.channels.cache.size) await guild.channels.fetch().catch(() => {});
-  if (!guild.roles.cache.size) await guild.roles.fetch().catch(() => {});
+  // Always fetch roles/channels once: a half-empty cache made existing
+  // rank roles look missing, so boot created duplicates every time.
+  await guild.roles.fetch().catch(() => {});
+  await guild.channels.fetch().catch(() => {});
   const everyone = guild.roles.everyone;
   const byName = (name) => guild.channels.cache.find(c => normalizeName(c.name) === name);
 
@@ -33,13 +36,6 @@ async function setupGuild(guild, ctx) {
   // staff role, never auto-granted by XP). Existing roles only ever
   // gain missing perms — nothing is stripped.
   const ROLE_PERMS = {
-    'lvl 5': [P.UseExternalEmojis, P.UseExternalStickers, P.AttachFiles,
-      P.EmbedLinks, P.CreatePublicThreads, P.SendMessagesInThreads,
-      P.AddReactions, P.Stream, P.UseSoundboard, P.UseExternalSounds],
-    'lvl 10': [P.UseExternalEmojis, P.UseExternalStickers, P.AttachFiles,
-      P.EmbedLinks, P.CreatePublicThreads, P.CreatePrivateThreads,
-      P.SendMessagesInThreads, P.AddReactions, P.Stream, P.UseSoundboard,
-      P.UseExternalSounds, P.PrioritySpeaker],
     mod: [P.ManageMessages, P.ModerateMembers, P.KickMembers,
       P.ManageThreads, P.MuteMembers, P.MoveMembers, P.ViewAuditLog],
   };
@@ -68,12 +64,16 @@ async function setupGuild(guild, ctx) {
   // from @everyone and every non-staff role; bot keeps Manage Nicknames
   // via its own role. Staff roles keep it for moderation.
   await step('nickname bot-only', async () => {
+    const botTop = guild.members.me?.roles?.highest?.position ?? 0;
     for (const role of guild.roles.cache.values()) {
       if (['mod', 'admin', 'owner'].includes(role.name.toLowerCase())) continue;
+      // Managed roles and roles above the bot cannot be edited — skip
+      // them silently instead of logging Missing Permissions every boot.
+      if (role.managed || role.position >= botTop) continue;
       if (role.permissions.has(P.ChangeNickname)) {
-        await role.setPermissions(role.permissions.remove(P.ChangeNickname),
-          'Desire bot: nickname is rank, bot-only');
-        done.push(`@${role.name} nickname permission removed`);
+        const ok = await role.setPermissions(role.permissions.remove(P.ChangeNickname),
+          'Desire bot: nickname is rank, bot-only').then(() => true).catch(() => false);
+        if (ok) done.push(`@${role.name} nickname permission removed`);
       }
     }
   });
@@ -87,7 +87,9 @@ async function setupGuild(guild, ctx) {
     if (botRole && botRole.position < guild.roles.cache.size - 1)
       await botRole.setPosition(guild.roles.cache.size - 1,
         { reason: 'Desire bot: bot role top for rank nicknames' }).catch(() => {});
-    const members = await guild.members.fetch();
+    const members = guild.members.cache.size > 1 ? guild.members.cache
+      : await guild.members.fetch().catch(() => guild.members.cache);
+    bootMembers = members;
     let fixed = 0;
     for (const m of members.values()) {
       if (m.user.bot || m.id === guild.ownerId) continue;
@@ -104,7 +106,7 @@ async function setupGuild(guild, ctx) {
   // 1b. Auto member role: existing humans missing @member get it now
   // (joined before the bot, or while it was offline). Bots excluded.
   await step('auto member sync', async () => {
-    const members = await guild.members.fetch();
+    const members = bootMembers || guild.members.cache; // reuse: no second fetch, no rate limit
     const res = await syncMemberRole(members.values(), ctx.roleOf);
     if (res.granted) done.push(`@member granted to ${res.granted} existing member${res.granted === 1 ? '' : 's'}`);
     for (const e of res.errors.slice(0, 5)) errors.push(`auto member ${e}`);

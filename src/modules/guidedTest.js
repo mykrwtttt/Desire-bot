@@ -41,15 +41,15 @@ export default {
   register() {},
   async onCommand(interaction, ctx) {
     if (interaction.options.getSubcommand?.() !== 'guided')
-      return interaction.reply({ ephemeral: true, allowedMentions: NO_PING,
+      return interaction.reply({ flags: 64, allowedMentions: NO_PING,
         embeds: [ctx.embed('test', 'Use /test guided.')] });
     sessions.set(interaction.user.id, 0);
-    return interaction.reply({ ephemeral: true, ...stepPayload(ctx, 0) });
+    return interaction.reply({ flags: 64, ...stepPayload(ctx, 0) });
   },
   async onButton(interaction, ctx) {
     if (!interaction.customId.startsWith('test:')) return false;
     if (!ctx.canUse('test', interaction.member)) {
-      await interaction.reply({ ephemeral: true, allowedMentions: NO_PING,
+      await interaction.reply({ flags: 64, allowedMentions: NO_PING,
         embeds: [ctx.embed('staff only', 'Staff only.')] }).catch(() => {});
       return true;
     }
