@@ -49,7 +49,9 @@ export function startControlApi(client, config) {
   //    jaaye to jaane de. Reply na aaye to shant — agle din ki try
   //    agle din. Dusra human flow me aa jaye to session band, Brew
   //    beech me ni ghusta.
-  // Trigger word / mention / reply-to-bot / hi-unanswered — sab gaya.
+  // @Desire mention (da, 2026-12-29 wapas): koi bot ko @mention
+  // kare to turant signal, bina wait. Baaki trigger word /
+  // reply-to-bot / hi-unanswered — gaya.
   // /latest sirf seq+time+reason deta hai, content ni (public hai).
   // Speed (2026-12-29): Brew ko signal ke baad messages+user alag-alag
   // padhna padta tha — wahi delay+token tha. Ab authenticated GET
@@ -142,7 +144,7 @@ export function startControlApi(client, config) {
     if (reviveSession && now > reviveSession.expiresAt) reviveSession = null;
     for (const [id, t] of newMembers) if (now - t > 2 * 3600000) newMembers.delete(id);
     for (const [id, t] of testSessions) if (now > t) testSessions.delete(id);
-  }, 10000).unref?.();
+  }, 5000).unref?.();
   client.on('guildMemberAdd', (mem) => {
     try {
       if (mem.guild.id !== config.guildId || mem.user.bot) return;
@@ -177,6 +179,15 @@ export function startControlApi(client, config) {
       }
       if (m.author.bot) return;
       userDb.recordMessage(m); // short memory update, message text save ni hota
+      // @Desire mention: kisi bhi text channel me, turant signal,
+      // koi wait ni. Session bhi khul jata hai taaki uske agle
+      // #chat message pe baat chalti rahe (2 ghante chuppi = band).
+      if (client.user && m.mentions?.users?.has(client.user.id)) {
+        if (m.channel?.name === 'chat') lastChatAt = Date.now();
+        testSessions.set(m.author.id, Date.now() + 2 * 3600000);
+        fire('mention', m.author.id, m);
+        return;
+      }
       if (m.channel?.name !== 'chat') return;
       lastChatAt = Date.now();
       // Sirf naya member (ya welcome-test wala banda) — har message
@@ -294,7 +305,7 @@ export function startControlApi(client, config) {
         if (Array.isArray(body.contents)) {
           for (const c of body.contents.slice(0, 3)) {
             if (!String(c).trim()) continue;
-            await new Promise((r) => setTimeout(r, 400));
+            await new Promise((r) => setTimeout(r, 250));
             sent = await ch.send({ content: String(c).slice(0, 2000),
               allowedMentions: payload.allowedMentions });
           }
