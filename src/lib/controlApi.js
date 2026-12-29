@@ -27,16 +27,18 @@ export function startControlApi(client, config) {
   const port = Number(process.env.PORT || process.env.BREW_API_PORT || 3031);
   const guild = () => client.guilds.cache.get(config.guildId);
 
-  // Simple signal system (da, 2026-12-29): purani conditions khatam.
-  // Brew sirf in 4 scene me jagta hai, baaki kabhi reply ni:
-  // 1) Naya member join kare -> signal; uske #chat messages pe bhi
-  //    signal (2 ghante tak), taaki Brew uske saath baat me laga rahe.
-  //    Wo ruk jaye/jaane lage to Brew ok bolke chhod de (skill rule).
-  // 2) #chat bahut time se dead (3 ghante koi human message ni,
-  //    din me) -> signal, Brew kisi ko mention karke baat shuru kare.
-  // 3) Kisi ka hi/hello bina reply reh jaye (5 min) -> signal.
-  // 4) Koi "brew"/"desire" likhe, bot ko @mention kare, ya bot ke
-  //    message ko reply kare -> turant signal, bina limit.
+  // Simple signal system (da, 2026-12-29): AI chat wala baaki sab
+  // hata diya. Brew sirf in 2 scene me jagta hai:
+  // 1) Naya member join kare -> turant signal, koi wait/restriction
+  //    ni. Uske har #chat message pe bhi turant signal (jab tak wo
+  //    baat kar raha hai; 2 ghante uski chuppi pe session khatam),
+  //    taaki Brew uske saath baat me laga rahe. Wo ruk jaye/jaane
+  //    lage to Brew ok bolke chhod de (skill rule).
+  // 2) Server inactive/dead ho (#chat me 45 min koi human message
+  //    ni, din me 8 AM-11 PM IST) -> signal, Brew aakar kisi ko
+  //    mention karke baat shuru kare. Dead signal 2 ghante me ek
+  //    baar se zyada ni, warna khaali chat me spam hoga.
+  // Trigger word / mention / reply-to-bot / hi-unanswered — sab gaya.
   // /latest sirf seq+time+reason deta hai, content ni (public hai).
   // Speed (2026-12-29): Brew ko signal ke baad messages+user alag-alag
   // padhna padta tha — wahi delay+token tha. Ab authenticated GET
@@ -45,7 +47,6 @@ export function startControlApi(client, config) {
   // suggestion. Recent chat memory me rakha hai, Discord fetch ni.
   const signal = { seq: 0, at: null, reason: null, userId: null, messageId: null, channelId: null };
   const recentChat = []; // {id, author, authorId, bot, content, at}
-  const botMsgIds = new Set(); // reply-to-bot check bina Discord fetch ke
   let chatCh = null;
   const chatChannel = () => {
     if (chatCh) return chatCh;
@@ -57,7 +58,7 @@ export function startControlApi(client, config) {
   // me typing dikhaye jab tak Brew reply na bheje, taaki 1-2 min ka wait
   // khaali na lage. Discord typing indicator 10 sec rehta hai; human
   // jaisa pattern random hai — kabhi continuous (7-9 sec me refresh),
-  // kabhi ruk-ruk ke (12-16 sec, beech me 2-6 sec gayab, soch raha hai
+  // 
   // jaisa). Reply /send ya /reply se jate hi band; max 2 min auto-band
   // (Brew reply na kare to typing latka na rahe). Token zero — sirf
   // Discord API call hai.
@@ -69,52 +70,35 @@ export function startControlApi(client, config) {
     if (!ch?.sendTyping) return;
     typingUntil = Date.now() + 120000;
     if (typingTimer) return; // already chal raha hai, sirf time badha diya
-    const rukRukKe = Math.random() < 0.5;
     const tick = () => {
       if (Date.now() > typingUntil) return stopTyping();
       ch.sendTyping().catch(() => {});
-      const gap = rukRukKe ? 12000 + Math.random() * 4000 : 7000 + Math.random() * 2000;
+      const gap = 8000; // continuous — ruk-ruk ke wala fake delay gaya
       typingTimer = setTimeout(tick, gap);
       typingTimer.unref?.();
     };
     tick();
   };
-  let lastFireAt = 0;
   const fire = (reason, userId = null, msg = null) => {
-    // Burst coalesce: naya member tukdo me 4 message bheje to Brew
-    // 4 baar na jaage (token+race). 20 sec ke andar same bande ka
-    // new-member-chat sirf context update kare, seq na badhe.
-    // Trigger/mention/reply hamesha turant, bina limit (da rule).
+    // Koi coalesce/wait ni (da rule) — har signal turant.
     const now = Date.now();
-    if (reason === 'new-member-chat' && signal.userId === userId && now - lastFireAt < 20000) {
-      if (msg) signal.messageId = msg.id;
-      startTyping();
-      return;
-    }
-    lastFireAt = now;
     signal.seq += 1; signal.at = new Date(now).toISOString(); signal.reason = reason;
     signal.userId = userId; // Brew sirf isi bande ki user file padhe
     signal.messageId = msg?.id ?? null;
     signal.channelId = msg?.channelId ?? chatChannel()?.id ?? null;
     startTyping();
   };
-  const GREET = /^(hi+|hello+|hey+|yo+|hii+|namaste|good (morning|evening|night)|gm|gn)\b/i;
-  const TRIGGER = /\b(brew+|desire)\b/i;
-  const newMembers = new Map(); // memberId -> join time
+  const newMembers = new Map(); // memberId -> uski last activity time
   let lastChatAt = Date.now();
   let lastDeadFireAt = 0;
-  let pendingHi = []; // {authorId, fireAt}
   setInterval(() => {
     const now = Date.now();
-    const due = pendingHi.filter((p) => p.fireAt <= now);
-    pendingHi = pendingHi.filter((p) => p.fireAt > now);
-    if (due.length) { due.forEach((p) => userDb.markAlone(p.authorId)); fire('greeting-unanswered', due[0].authorId); }
     const h = (new Date().getUTCHours() + 5.5) % 24;
-    if (h >= 8 && h < 23 && now - lastChatAt > 3 * 3600000 && now - lastDeadFireAt > 3 * 3600000) {
+    if (h >= 8 && h < 23 && now - lastChatAt > 45 * 60000 && now - lastDeadFireAt > 2 * 3600000) {
       lastDeadFireAt = now; fire('dead-chat');
     }
     for (const [id, t] of newMembers) if (now - t > 2 * 3600000) newMembers.delete(id);
-  }, 30000).unref?.();
+  }, 10000).unref?.();
   client.on('guildMemberAdd', (mem) => {
     try {
       if (mem.guild.id !== config.guildId || mem.user.bot) return;
@@ -131,35 +115,15 @@ export function startControlApi(client, config) {
           bot: m.author.bot, content: (m.content || '').slice(0, 240),
           at: m.createdAt.toISOString() });
         if (recentChat.length > 8) recentChat.shift();
-        if (m.author.id === client.user.id) {
-          botMsgIds.add(m.id);
-          if (botMsgIds.size > 200) botMsgIds.delete(botMsgIds.values().next().value);
-        }
       }
       if (m.author.bot) return;
       userDb.recordMessage(m); // short memory update, message text save ni hota
       if (m.channel?.name !== 'chat') return;
       lastChatAt = Date.now();
-      // Kisi aur ne bol diya = hi ka jawab mil gaya, pending cancel
-      pendingHi = pendingHi.filter((p) => p.authorId === m.author.id);
-      const text = (m.content || '').trim();
-      let replyToBot = false;
-      if (m.reference?.messageId) {
-        // Cache pehle — Discord fetch signal ko dhire karta tha.
-        // Unknown id (restart se pehle ka bot message) tabhi fetch.
-        replyToBot = botMsgIds.has(m.reference.messageId);
-        if (!replyToBot) {
-          const ref = await m.channel.messages.fetch(m.reference.messageId).catch(() => null);
-          replyToBot = ref?.author?.id === client.user.id;
-        }
-      }
-      if (TRIGGER.test(text)) fire('trigger-word', m.author.id, m);
-      else if (m.mentions.has(client.user)) fire('mention', m.author.id, m);
-      else if (replyToBot) fire('reply-to-bot', m.author.id, m);
-      else if (newMembers.has(m.author.id)) fire('new-member-chat', m.author.id, m);
-      else if (GREET.test(text)) {
-        pendingHi = pendingHi.filter((p) => p.authorId !== m.author.id);
-        pendingHi.push({ authorId: m.author.id, fireAt: Date.now() + 300000 });
+      // Sirf naya member — uske har message pe turant signal.
+      if (newMembers.has(m.author.id)) {
+        newMembers.set(m.author.id, Date.now()); // session refresh
+        fire('new-member-chat', m.author.id, m);
       }
     } catch { /* signal kabhi bot na giraye */ }
   });
@@ -240,15 +204,16 @@ export function startControlApi(client, config) {
         payload.allowedMentions = { users: Array.isArray(body.mentions) ? body.mentions : [], parse: [] };
         let sent;
         if (url.pathname === '/reply' && body.messageId) {
-          const target = await ch.messages.fetch(body.messageId);
-          sent = await target.reply(payload);
-        } else sent = await ch.send(payload);
+          // Fetch ni — message reference seedha, ek Discord call bacha.
+          payload.reply = { messageReference: body.messageId, failIfNotExists: false };
+        }
+        sent = await ch.send(payload);
         // contents: tukdo me 2-3 chhote message ek hi call me
         // (human style), alag-alag exec ni.
         if (Array.isArray(body.contents)) {
           for (const c of body.contents.slice(0, 3)) {
             if (!String(c).trim()) continue;
-            await new Promise((r) => setTimeout(r, 900));
+            await new Promise((r) => setTimeout(r, 400));
             sent = await ch.send({ content: String(c).slice(0, 2000),
               allowedMentions: payload.allowedMentions });
           }
