@@ -23,12 +23,12 @@ test('boot never creates or deletes channels', () => {
   assert.doesNotMatch(boot, /channels\.create|channels\.delete|\.delete\(|setParent|setName/);
 });
 
-test('/quest works with no subcommand (real workflow)', async () => {
+test('da flow: first /quest options, then today list, /quest-list changes goal', async () => {
   const db = { users: {}, guilds: {} };
   const ctx = {
     getDb: () => db, save: () => {},
     user: (id) => (db.users[id] ??= { xp: 0 }),
-    embed: (title, description) => ({ title, description }),
+    embed: (title, description, opts = {}) => ({ title, description, ...opts }),
     buttons: (...rows) => rows,
     channelOf: () => null, channelId: () => '',
     client: { users: { cache: new Map() } },
@@ -44,18 +44,41 @@ test('/quest works with no subcommand (real workflow)', async () => {
     } },
     reply: async (p) => { reply = p; },
   };
+  // First /quest (no goal yet): quest options card, 16 goal buttons.
   await game.onCommand(interaction, ctx);
   assert.ok(reply, 'quest replies');
-  assert.ok(JSON.stringify(reply).includes('pick your goal'));
-  // Pick a goal button, then /quest again shows the quest card.
+  assert.ok(JSON.stringify(reply).includes('quest options'));
+  assert.equal(reply.files[0].name, 'quest-options.png');
+  assert.equal(reply.components.flat().length, 16, '16 goal buttons');
+  // Pick a goal: quest arrives immediately, same message edits
+  // into today's quest card, buttons cleared.
   let btnReply = null;
-  await game.onButton({ customId: 'quest:goal:study',
+  await game.onButton({ customId: 'quest:goal:study:u1',
     user: { id: 'u1', username: 'da' }, member: null,
-    deferReply: async () => {}, editReply: async (p) => { btnReply = p; } }, ctx);
-  assert.ok(btnReply.files?.[0]?.attachment?.length > 1000, 'quest card image');
+    deferUpdate: async () => {}, editReply: async (p) => { btnReply = p; } }, ctx);
+  assert.equal(btnReply.files[0].name, 'quest-card.png');
+  assert.ok(btnReply.files[0].attachment.length > 1000, 'quest card image');
+  assert.deepEqual(btnReply.components, [], 'no options button on quest card');
+  // /quest after setup: today's quest list, not options.
   reply = null;
   await game.onCommand(interaction, ctx);
-  assert.ok(reply.files?.[0]?.attachment?.length > 1000, 'quest card on /quest');
+  assert.equal(reply.files[0].name, 'quest-card.png');
+  assert.equal(reply.content, '<@u1>');
+  // Changing the goal is /quest-list: options card, Study ticked.
+  reply = null;
+  await game.onCommand({ ...interaction, commandName: 'quest-list' }, ctx);
+  assert.equal(reply.files[0].name, 'quest-options.png');
+  const flat = reply.components.flat();
+  assert.equal(flat[0].customId, 'quest:today:u1');
+  assert.ok(flat.some(b => b.label === '✓ Study' && b.style === 'Primary'));
+  assert.equal(flat.length, 17, 'today button + 16 goals');
+  assert.ok(!JSON.stringify(reply).includes('Selected goal'));
+  // Today's quest button shows the quest card again.
+  btnReply = null;
+  await game.onButton({ customId: 'quest:today:u1',
+    user: { id: 'u1', username: 'da' }, member: null,
+    deferUpdate: async () => {}, editReply: async (p) => { btnReply = p; } }, ctx);
+  assert.equal(btnReply.files[0].name, 'quest-card.png');
 });
 
 test('/quest-test: admin-only ephemeral preview, no state/reward change', async () => {

@@ -119,7 +119,7 @@ export function questFor(userId, dateStr, rec = {}) {
 export const questsFor = (userId, dateStr, rec = {}) =>
   [questFor(userId, dateStr, rec)];
 export const TIPS = [
-  'Tip: /profile shows your hunter card.',
+  'Tip: /profile show shows your hunter card.',
   'Tip: /quest shows today\'s quest again.',
   'Tip: post progress photo daily, streak grows.',
   'Tip: spend coins on card perks in /coins shop.',
@@ -229,24 +229,83 @@ export function awardCoins(rec, kind, now = Date.now()) {
   return { ok: true, coins: r.coins, balance: g.coins };
 }
 
+// Shop perks (da flow, 2026-12-30): every perk renders on the
+// hunter card — bio line, title, accent colour, custom photo and
+// the glowing ring around the photo. Buying once owns it forever;
+// changing the value after that is free (/profile edit).
 export const SHOP = [
   { id: 'bio', icon: '✎', name: 'Card bio', price: 100, use: 'One line about you on your hunter card' },
-  { id: 'title', icon: '♛', name: 'Card title', price: 150, use: 'A title under your name, like Night Owl' },
-  { id: 'colour', icon: '◆', name: 'Card colour', price: 200, use: 'Your hunter card colour' },
+  { id: 'title', icon: '♛', name: 'Card title', price: 150, use: 'A title beside your name, like Night Owl' },
+  { id: 'colour', icon: '◆', name: 'Card colour', price: 200, use: 'Your hunter card accent colour' },
+  { id: 'ring', icon: '◎', name: 'Card ring', price: 250, use: 'A glowing ring around your card photo, your colour' },
   { id: 'photo', icon: '▣', name: 'Card photo', price: 300, use: 'Your own photo on your hunter card' },
 ];
+export const PERK_LIMITS = { bio: 120, title: 40, colour: 7, ring: 7, photo: 500 };
+const cardOf = (rec) => {
+  const g = ensureGame(rec);
+  if (!g.card || typeof g.card !== 'object') g.card = {};
+  return g.card;
+};
+// Owned = the key exists (colour/ring 0 = black is a real value).
+export const ownedPerks = (rec) => {
+  const card = rec?.game?.card || {};
+  return SHOP.filter(p => Object.hasOwn(card, p.id));
+};
+export const perkValueText = (rec, perkId) => {
+  const v = rec?.game?.card?.[perkId];
+  if (v === undefined || v === null) return '';
+  return (perkId === 'colour' || perkId === 'ring')
+    ? `#${Number(v).toString(16).padStart(6, '0')}` : String(v);
+};
+// Validate + normalise one perk value. Returns {ok, value} with
+// colour/ring stored as a number, the rest as clean text.
+export function validatePerkValue(perkId, value) {
+  const perk = SHOP.find(p => p.id === perkId);
+  if (!perk) return { ok: false, reason: 'unknown-perk' };
+  const v = String(value || '').trim().slice(0, PERK_LIMITS[perkId]);
+  if (!v) return { ok: false, reason: 'empty-value' };
+  if (perkId === 'photo') {
+    let url;
+    try { url = new URL(v); } catch { return { ok: false, reason: 'photo-must-be-https' }; }
+    if (url.protocol !== 'https:' || /\s/.test(v))
+      return { ok: false, reason: 'photo-must-be-https' };
+    return { ok: true, perk, value: v };
+  }
+  if (perkId === 'colour' || perkId === 'ring') {
+    if (!/^#?[0-9a-f]{6}$/i.test(v)) return { ok: false, reason: 'colour-must-be-hex' };
+    return { ok: true, perk, value: parseInt(v.replace('#', ''), 16) };
+  }
+  // Bio/title: one clean line, no mentions/links on the card.
+  const text = v.replace(/\s+/g, ' ')
+    .replace(/<@[!&]?\d+>/g, '').replace(/@(everyone|here)\b/g, '').trim();
+  if (!text) return { ok: false, reason: 'empty-value' };
+  return { ok: true, perk, value: text };
+}
+// Free change of an owned perk (/profile edit). Never charges.
+export function setPerkValue(rec, perkId, value) {
+  const card = cardOf(rec);
+  if (!Object.hasOwn(card, perkId)) return { ok: false, reason: 'not-owned' };
+  const r = validatePerkValue(perkId, value);
+  if (!r.ok) return r;
+  card[perkId] = r.value;
+  return { ok: true, perk: r.perk, balance: ensureGame(rec).coins, charged: 0 };
+}
 export function buyPerk(rec, perkId, value) {
   const perk = SHOP.find(p => p.id === perkId);
   if (!perk) return { ok: false, reason: 'unknown-perk' };
   const g = ensureGame(rec);
+  // Already owned: buying again is just a free edit, never a
+  // second charge for the same perk.
+  if (Object.hasOwn(cardOf(rec), perkId)) {
+    const r = setPerkValue(rec, perkId, value);
+    return r.ok ? { ...r, alreadyOwned: true } : r;
+  }
+  const r = validatePerkValue(perkId, value);
+  if (!r.ok) return r;
   if (g.coins < perk.price) return { ok: false, reason: 'not-enough', price: perk.price, balance: g.coins };
-  const v = String(value || '').trim().slice(0, perkId === 'photo' ? 500 : 80);
-  if (!v) return { ok: false, reason: 'empty-value' };
-  if (perkId === 'photo' && !/^https:\/\//.test(v)) return { ok: false, reason: 'photo-must-be-https' };
-  if (perkId === 'colour' && !/^#?[0-9a-f]{6}$/i.test(v)) return { ok: false, reason: 'colour-must-be-hex' };
   g.coins -= perk.price;
-  g.card[perkId] = perkId === 'colour' ? parseInt(v.replace('#', ''), 16) : v;
-  return { ok: true, perk, balance: g.coins };
+  cardOf(rec)[perkId] = r.value;
+  return { ok: true, perk, balance: g.coins, charged: perk.price };
 }
 
 // Guilds live in db.guilds: { nameLower: {name, leader, members:[], createdAt} }

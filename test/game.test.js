@@ -79,10 +79,12 @@ test('quest button acknowledges before slow work, shop/guild cards render', asyn
   const order = [];
   const rec = {};
   const ctx = { user: () => rec, save: () => order.push('save'),
+    buttons: (...rows) => rows,
+    embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
     getDb: () => ({ users: {} }) };
   const ix = { customId: 'quest:goal:exam', user: { id: 'u9', username: 'mykrwt' },
     member: null,
-    deferReply: async () => order.push('defer'),
+    deferUpdate: async () => order.push('defer'),
     editReply: async (p) => { order.push('edit'); assert.ok(p.files[0].attachment.length > 1000); } };
   assert.equal(await game.onButton(ix, ctx), true);
   assert.deepEqual(order.slice(0, 2), ['defer', 'save']);
@@ -97,11 +99,13 @@ test('system pages: fixed header + page image, arrows, purchase per item', async
     buttons: (...r) => r,
     client: { users: { cache: new Map([['u1', { username: 'mykrwt' }]]),
       fetch: async (id) => ({ username: id }) } } };
-  const shop1 = await shopPayload(ctx, 120, 0), shop2 = await shopPayload(ctx, 120, 1);
-  assert.equal(shop1.files[0].name, 'header.png');
-  assert.equal(shop1.files[1].attachment.subarray(1, 4).toString(), 'PNG');
-  assert.equal(shop1.components[0][0].label, 'Purchase Card bio');
-  assert.equal(shop2.components[0][0].label, 'Purchase Card photo');
+  const shop1 = await shopPayload(ctx, 120, 0, { ownerId: 'u1', owned: ['bio'] });
+  const shop2 = await shopPayload(ctx, 120, 1, { ownerId: 'u1' });
+  assert.equal(shop1.files[0].name, 'shop.png'); // purple frame card
+  assert.equal(shop1.files[0].attachment.subarray(1, 4).toString(), 'PNG');
+  assert.equal(shop1.components[0][0].label, 'Edit Card bio (free)');
+  assert.equal(shop1.components[0][0].customId, 'shop:buy:bio:u1');
+  assert.equal(shop2.components[0][0].label, 'Purchase Card ring');
   const db = { users: { u1: { xp: 5607 }, u2: { xp: 10 }, u3: { xp: 5 }, u4: { xp: 1 } } };
   const lb2 = await leaderboardPayload(ctx, db, 'u1', 1);
   assert.equal(lb2.components[0][1].label, 'Page 2 of 2');
@@ -159,10 +163,10 @@ test('progress-photo XP + ranks card + header-reuse pagination', async () => {
   const reuse = reuseHeader(existing);
   assert.deepEqual(reuse, { id: 'h1' });
   assert.equal(reuseHeader(null), null);
-  const shopPage2 = await shopPayload(pageCtx, 120, 1, { reuseHeader: reuse });
-  assert.deepEqual(shopPage2.attachments, [{ id: 'h1' }]);
-  assert.deepEqual(shopPage2.files.map(f => f.name), ['page.png']);
-  assert.equal(shopPage2.embeds[0].image, 'attachment://header.png');
+  const shopPage2 = await shopPayload(pageCtx, 120, 1, { ownerId: 'u1' });
+  assert.deepEqual(shopPage2.attachments, []);
+  assert.deepEqual(shopPage2.files.map(f => f.name), ['shop.png']);
+  assert.equal(shopPage2.embeds[0].image, 'attachment://shop.png');
   const db = { users: { u1: { xp: 5607 }, u2: { xp: 10 }, u3: { xp: 5 }, u4: { xp: 1 } } };
   const lbPage2 = await leaderboardPayload(pageCtx, db, 'u1', 1, { reuseHeader: reuse });
   assert.deepEqual(lbPage2.attachments, [{ id: 'h1' }]);
@@ -189,26 +193,23 @@ test('progress-photo XP + ranks card + header-reuse pagination', async () => {
     channelOf: (g, k) => k === 'storage' ? storage : null,
     client: { users: pageCtx.client.users,
       guilds: { cache: new Map([['g1', { id: 'g1' }]]) } } };
-  const shopFirst = await shopPayload(hostedCtx, 120, 0);
-  assert.equal(shopFirst.embeds[0].image, hostedUrl);
-  assert.deepEqual(shopFirst.files.map(f => f.name), ['page.png']);
-  assert.equal(shopFirst.attachments, undefined);
-  const shopAgain = await shopPayload(hostedCtx, 999, 0);
-  assert.equal(shopAgain.embeds[0].image, hostedUrl);
-  assert.equal(storageSends, 1); // static header: coins never re-host
+  const lbFirstHosted = await leaderboardPayload(hostedCtx, hostedDb, 'u1', 0);
+  assert.equal(lbFirstHosted.embeds[0].image, hostedUrl);
+  assert.deepEqual(lbFirstHosted.files.map(f => f.name), ['page.png']);
+  assert.equal(lbFirstHosted.attachments, undefined);
+  const lbAgain = await leaderboardPayload(hostedCtx, hostedDb, 'u1', 0);
+  assert.equal(lbAgain.embeds[0].image, hostedUrl);
+  assert.equal(storageSends, 1); // static header: never re-hosted
   assert.deepEqual(Object.keys(hostedDb.headerAssets),
-    ['Shop|Spend coins on card perks']);
+    ['Leaderboard|Top players by XP']);
   const hostedReuse = reuseHeader({ embeds: [{ image: { url: hostedUrl } }],
     attachments: new Map([['p1', { id: 'p1', name: 'page.png', url: 'x' }]]) });
   assert.deepEqual(hostedReuse, { url: hostedUrl });
-  const shopHosted2 = await shopPayload(hostedCtx, 120, 1,
+  const lbHosted2 = await leaderboardPayload(hostedCtx, hostedDb, 'u1', 0,
     { reuseHeader: hostedReuse });
-  assert.equal(shopHosted2.embeds[0].image, hostedUrl); // byte-identical
-  assert.deepEqual(shopHosted2.attachments, []);
-  assert.deepEqual(shopHosted2.files.map(f => f.name), ['page.png']);
-  const lbHosted = await leaderboardPayload(hostedCtx, hostedDb, 'u1', 0);
-  assert.equal(lbHosted.embeds[0].image, hostedUrl);
-  assert.deepEqual(lbHosted.files.map(f => f.name), ['page.png']);
+  assert.equal(lbHosted2.embeds[0].image, hostedUrl); // byte-identical
+  assert.deepEqual(lbHosted2.attachments, []);
+  assert.deepEqual(lbHosted2.files.map(f => f.name), ['page.png']);
   const guildHosted = await guildPayload(hostedCtx, hostedDb,
     { name: 'Night Owls', leader: 'u1', members: ['u1', 'u2'] }, 0);
   assert.equal(guildHosted.embeds[0].image, hostedUrl);
@@ -453,4 +454,171 @@ test('quest bank coverage, scaling, rotation without repeats', () => {
     { regenerate: true })[0];
   assert.notEqual(again.items[0].taskId, first.items[0].taskId);
   assert.notEqual(again.items[1].taskId, first.items[1].taskId);
+});
+
+import stickyModule from '../src/modules/sticky.js';
+import { questOptionsCardPng, progressStickyCardPng } from '../src/lib/playerCard.js';
+import { GOAL_BUTTONS } from '../src/lib/game.js';
+test('quest options buttons: owner lock, no reroll, no reward farm; progress sticky banner', async () => {
+  assert.equal(questOptionsCardPng({ username: 'mykrwt', goal: 'study',
+    goals: GOAL_BUTTONS }).subarray(1, 4).toString(), 'PNG');
+  assert.equal(progressStickyCardPng().subarray(1, 4).toString(), 'PNG');
+  const game = (await import('../src/modules/game.js')).default;
+  const today = (await import('../src/lib/social.js')).istDateString();
+  const rec = { xp: 0, game: { goal: 'study', coins: 0, questsDone: 0,
+    quests: [], recentTasks: [], guild: null, card: {}, lastCoinAt: {} } };
+  const ctx = { user: () => rec, save: () => {}, buttons: (...r) => r,
+    embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
+    getDb: () => ({ users: {} }) };
+  const click = async (customId, uid = 'u1') => {
+    let out = null;
+    const ok = await game.onButton({ customId,
+      user: { id: uid, username: 'da' }, member: null,
+      deferUpdate: async () => {}, reply: async (p) => { out = p; },
+      editReply: async (p) => { out = p; } }, ctx);
+    return { ok, out };
+  };
+  // First goal click builds today's list; same goal again must not
+  // reroll it, and another member cannot touch the card at all.
+  await click('quest:goal:study:u1');
+  const first = rec.game.quests[0].items.map(i => i.text);
+  await click('quest:goal:study:u1');
+  assert.deepEqual(rec.game.quests[0].items.map(i => i.text), first,
+    'same goal does not reroll');
+  const stranger = await click('quest:goal:body:u1', 'u2');
+  assert.equal(rec.game.goal, 'study', 'owner lock holds');
+  assert.match(JSON.stringify(stranger.out), /belongs to/);
+  // One task done, then change goal: list stays, reward pays once.
+  completeQuest(rec, today, 'progress-photo');
+  await click('quest:goal:body:u1');
+  assert.equal(rec.game.goal, 'body');
+  assert.deepEqual(rec.game.quests[0].items.map(i => i.text), first,
+    'part-done list survives goal change');
+  completeQuest(rec, today, 'progress-photo');
+  completeQuest(rec, today, 'progress-photo');
+  const last = completeQuest(rec, today);
+  assert.equal(last.complete, true); assert.equal(last.xp, 50);
+  assert.equal(completeQuest(rec, today).ok, false, 'no second reward');
+  // Progress sticky: banner embed + clear fake-proof text, one file.
+  stickyModule.ctx = { config: { stickyProgressText: '' }, SEP: '---',
+    embed: (t, d, o = {}) => ({ data: { title: t }, title: t,
+      description: d, ...o }),
+    channelId: (g, k) => k === 'progress' ? 'p1' : '' };
+  const payload = stickyModule.payloadFor({ id: 'p1', guild: {} });
+  assert.equal(payload.embeds.length, 2);
+  assert.equal(payload.embeds[0].image, 'attachment://progress-sticky.png');
+  assert.equal(payload.files[0].name, 'progress-sticky.png');
+  assert.match(payload.embeds[1].description, /Fake proof = punishment/);
+  assert.match(payload.embeds[1].description, /rank will go down/);
+  assert.ok(payload.embeds[1].description.endsWith(
+    'Check /streak to show your streak and /leaderboard to see the leaderboard.'));
+});
+
+// da full flow (2026-12-30): welcome/profile-edit/shop purple
+// cards, perks render + free edit after buying, owner locks.
+import { ownedPerks, setPerkValue } from '../src/lib/game.js';
+import { profileEditCardPng, coinsCardPng, shopFrameCardPng } from '../src/lib/playerCard.js';
+import { photoUrlOk } from '../src/lib/profile.js';
+import profileModule from '../src/modules/profile.js';
+test('shop perks owned once, edit free, profile edit states, purple cards', async () => {
+  const rec = { xp: 0, game: { coins: 1000, card: {} } };
+  assert.equal(buyPerk(rec, 'ring', '#f472b6').ok, true);
+  assert.equal(rec.game.coins, 750);
+  assert.equal(rec.game.card.ring, 0xf472b6);
+  const again = buyPerk(rec, 'ring', '#22c55e'); // owned: free edit
+  assert.equal(again.alreadyOwned, true);
+  assert.equal(rec.game.coins, 750, 'no second charge');
+  assert.equal(setPerkValue(rec, 'bio', 'hi').reason, 'not-owned');
+  buyPerk(rec, 'bio', 'boards 2027');
+  assert.equal(setPerkValue(rec, 'bio', 'new bio').ok, true);
+  assert.equal(rec.game.card.bio, 'new bio');
+  assert.deepEqual(ownedPerks(rec).map(p => p.id), ['bio', 'ring']);
+  assert.equal(photoUrlOk('https://example.com/a.png'), true);
+  assert.equal(photoUrlOk('https://127.0.0.1/a.png'), false);
+  assert.equal(photoUrlOk('http://example.com/a.png'), false);
+  for (const png of [
+    welcomeCardPng({ username: 'mykrwt' }),
+    profileEditCardPng({ username: 'mykrwt', owned: [], coins: 40 }),
+    profileEditCardPng({ username: 'mykrwt', coins: 340,
+      owned: [{ name: 'Card bio' }, { name: 'Card ring' }] }),
+    coinsCardPng({ username: 'mykrwt', coins: 340 }),
+    shopFrameCardPng({ coins: 340, owned: ['bio'],
+      items: [{ id: 'bio', icon: '✎', name: 'Card bio', price: 100,
+        use: 'One line about you' }] }),
+    hunterCardPng({ username: 'mykrwt', level: 5, rank: 'D', coins: 340,
+      bio: 'boards 2027', title: 'Night Owl', colour: 0xa855f7,
+      ring: 0xf472b6 }),
+  ]) assert.equal(png.subarray(1, 4).toString(), 'PNG');
+
+  // /profile edit: nothing bought vs bought, owner-locked modal.
+  const db = { users: { u1: { xp: 0, game: { coins: 40, card: {} } } },
+    guilds: {} };
+  const ctx = { getDb: () => db, save: () => {},
+    user: (id) => (db.users[id] ??= { xp: 0 }),
+    config: { supporterHelpTarget: 50, supporterLearnTarget: 3 },
+    embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
+    buttons: (...r) => r, roleOf: () => null, SEP: '---' };
+  const editIx = (uid = 'u1') => ({ commandName: 'profile',
+    user: { id: uid, username: 'da' },
+    guild: { members: { cache: new Map(), fetch: async () => null } },
+    options: { getSubcommand: () => 'edit' },
+    reply: async (p) => { editIx.out = p; } });
+  await profileModule.onCommand(editIx(), ctx);
+  assert.equal(editIx.out.flags, 64);
+  assert.match(editIx.out.embeds[0].description,
+    /bought nothing you can edit yet/);
+  assert.deepEqual(editIx.out.files.map(f => f.name),
+    ['profile-edit.png', 'hunter-card.png']);
+  assert.equal(editIx.out.components.flat()[0].customId, 'profile:shop:u1');
+  db.users.u1.game.card = { bio: 'old bio', ring: 0xf472b6 };
+  await profileModule.onCommand(editIx(), ctx);
+  // Bought state (da design): profile card on top ONLY — no
+  // embed/text above it — Edit buttons below it.
+  assert.equal(editIx.out.content, '');
+  assert.deepEqual(editIx.out.embeds, []);
+  assert.deepEqual(editIx.out.files.map(f => f.name), ['hunter-card.png']);
+  assert.deepEqual(editIx.out.components.flat().map(b => b.customId),
+    ['profile:edit:bio:u1', 'profile:edit:ring:u1']);
+  assert.deepEqual(editIx.out.components.flat().map(b => b.label),
+    ['Edit bio', 'Edit ring']);
+  const cardBefore = editIx.out.files[0].attachment;
+  // Stranger cannot open the edit modal.
+  let stranger = null;
+  await profileModule.onButton({ customId: 'profile:edit:bio:u1',
+    user: { id: 'u2', username: 'x' },
+    reply: async (p) => { stranger = p; },
+    showModal: async () => { stranger = 'modal'; } }, ctx);
+  assert.match(stranger.embeds[0].description, /someone else/);
+  // Owner modal submit: free bio change, SAME message updated —
+  // top card re-rendered with the new value, buttons still below.
+  let modalOut = null, modalReply = null;
+  await profileModule.onModal({ customId: 'profile:edit:bio:u1',
+    user: { id: 'u1', username: 'da' },
+    guild: { members: { cache: new Map(), fetch: async () => null } },
+    fields: { getTextInputValue: () => 'fresh bio' },
+    isFromMessage: () => true,
+    update: async (p) => { modalOut = p; },
+    reply: async (p) => { modalReply = p; } }, ctx);
+  assert.equal(db.users.u1.game.card.bio, 'fresh bio');
+  assert.equal(db.users.u1.game.coins, 40, 'edit charged nothing');
+  assert.equal(modalReply, null, 'no new message on save');
+  assert.deepEqual(modalOut.embeds, []);
+  assert.deepEqual(modalOut.attachments, [],
+    'old card image dropped, new one replaces it');
+  assert.deepEqual(modalOut.files.map(f => f.name), ['hunter-card.png']);
+  assert.notDeepEqual(modalOut.files[0].attachment, cardBefore,
+    'top card re-rendered with the new bio');
+  assert.deepEqual(modalOut.components.flat().map(b => b.customId),
+    ['profile:edit:bio:u1', 'profile:edit:ring:u1']);
+  // Saved value is what the next /profile show renders (anyone).
+  let showOut = null;
+  await profileModule.onCommand({ commandName: 'profile',
+    user: { id: 'u2', username: 'x' },
+    guild: { members: { cache: new Map(), fetch: async () => null } },
+    options: { getSubcommand: () => 'show',
+      getUser: () => ({ id: 'u1', username: 'da' }) },
+    reply: async (p) => { showOut = p; } }, ctx);
+  assert.deepEqual(showOut.files.map(f => f.name), ['hunter-card.png']);
+  assert.deepEqual(showOut.files[0].attachment,
+    modalOut.files[0].attachment, 'show renders the saved card');
 });

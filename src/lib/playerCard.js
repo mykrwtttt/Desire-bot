@@ -40,24 +40,56 @@ function fit(ctx, str, maxW, size) {
   return s;
 }
 
+const hexOf = (v) => v === undefined || v === null ? null
+  : `#${(Number(v) >>> 0).toString(16).padStart(6, '0').slice(-6)}`;
+
 // avatar: optional Buffer of the player's profile picture.
+// Shop perks (da, 2026-12-30) all render here: bio line under the
+// photo, title beside the name, colour = accent (name/title/bio/
+// XP bar), photo replaces the avatar in the circle, ring = glowing
+// ring around the circle in the chosen colour.
 export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
-  xp = 0, xpNext = 500, coins = 0, guild = '', avatar = null } = {}) {
+  xp = 0, xpNext = 500, coins = 0, guild = '', avatar = null,
+  bio = '', title = '', colour = null, photo = null, ring = null } = {}) {
   setup();
   const W = 1160, H = 544, S = W / 2320;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
   ctx.drawImage(template, 0, 0, W, H);
-  if (avatar) {
+  const accent = hexOf(colour);
+  const ringColour = hexOf(ring);
+  const pic = photo || avatar;
+  if (pic) {
     try {
-      const img = new Image(); img.src = avatar;
+      const img = new Image(); img.src = pic;
+      const side = Math.min(img.width, img.height);
       ctx.save();
       ctx.beginPath(); ctx.arc(400 * S, 470 * S, 235 * S, 0, Math.PI * 2); ctx.clip();
-      ctx.drawImage(img, 165 * S, 235 * S, 470 * S, 470 * S);
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2,
+        side, side, 165 * S, 235 * S, 470 * S, 470 * S);
       ctx.restore();
     } catch { /* silhouette stays */ }
   }
+  if (ringColour) {
+    ctx.save();
+    ctx.shadowColor = ringColour; ctx.shadowBlur = 34 * S;
+    ctx.beginPath(); ctx.arc(400 * S, 470 * S, 252 * S, 0, Math.PI * 2);
+    ctx.strokeStyle = ringColour; ctx.lineWidth = 13 * S; ctx.stroke();
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(400 * S, 470 * S, 240 * S, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3 * S; ctx.stroke();
+  }
   const name = clean(username, 20);
-  text(ctx, name, 862 * S, 345 * S, fit(ctx, name, 900 * S, 112 * S));
+  const titleText = clean(title, 40) === 'member' && !title ? '' : clean(title, 40);
+  text(ctx, name, 862 * S, 345 * S,
+    fit(ctx, name, (titleText ? 620 : 900) * S, 112 * S),
+    accent ? { color: accent, glowColor: accent } : {});
+  if (titleText) {
+    ctx.textAlign = 'right';
+    text(ctx, titleText, 2140 * S, 345 * S,
+      fit(ctx, titleText, 560 * S, 52 * S),
+      { color: accent || '#aae1ff', glowColor: accent || 'rgba(60,160,255,0.9)' });
+    ctx.textAlign = 'left';
+  }
   text(ctx, String(level), 1012 * S, 532 * S, 58 * S);
   text(ctx, clean(rank, 4), 1318 * S, 522 * S, 52 * S, { color: '#aae1ff' });
   text(ctx, clean(rank, 4), 1438 * S, 532 * S, 58 * S);
@@ -69,10 +101,32 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
   text(ctx, `${pct}%`, 1935 * S, 662 * S, 34 * S, { bold: false, color: '#96b4dc', glow: false });
   if (pct > 0) {
     const bw = 1080 * S * pct / 100;
-    ctx.fillStyle = 'rgba(30,130,255,0.95)';
+    ctx.fillStyle = accent || 'rgba(30,130,255,0.95)';
     ctx.beginPath(); ctx.roundRect(868 * S, 700 * S, bw, 48 * S, 10 * S); ctx.fill();
   }
   text(ctx, clean(guild || 'Desire', 18), 1115 * S, 912 * S, 48 * S);
+  // Bio + coins under the photo circle (empty template space):
+  // bio wrapped to two centered lines, coins below it.
+  const bioText = String(bio || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  ctx.textAlign = 'center';
+  if (bioText) {
+    ctx.font = `${40 * S}px DesireSans`;
+    const words = bioText.split(' '), lines = [];
+    let line = '';
+    for (const w of words) {
+      if (line && ctx.measureText(`${line} ${w}`).width > 560 * S) {
+        lines.push(line); line = w;
+      } else line = line ? `${line} ${w}` : w;
+    }
+    if (line) lines.push(line);
+    lines.slice(0, 2).forEach((l, i) =>
+      text(ctx, i === 1 && lines.length > 2 ? `${l}…` : l,
+        400 * S, (838 + i * 52) * S, 40 * S,
+        { bold: false, color: accent || '#cfe6ff', glow: false }));
+  }
+  text(ctx, `🪙 ${coins} coins`, 400 * S, 972 * S, 44 * S,
+    { color: '#f5d0fe', glowColor: 'rgba(168,85,247,0.9)' });
+  ctx.textAlign = 'left';
   return cv.toBuffer('image/png');
 }
 
@@ -340,18 +394,312 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
   return cv.toBuffer('image/png');
 }
 
-export function welcomeCardPng(name) {
+// Shared purple-frame stage for the quest-options and progress
+// sticky cards (da, 2026-12-30): same frame art, slice-stretched
+// like the quest card, same centered panel and fonts.
+function frameStage(W, H) {
   setup();
-  const W = 1160, H = 544;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
-  ctx.drawImage(template, 0, 0, W, H);
-  ctx.fillStyle = 'rgba(3,8,24,0.97)';
-  ctx.beginPath(); ctx.roundRect(400, 90, 720, 364, 18); ctx.fill();
-  ctx.strokeStyle = 'rgba(96,200,255,0.8)'; ctx.lineWidth = 2; ctx.stroke();
-  text(ctx, 'NOTIFICATION', 440, 170, 26, { color: '#96c8f0' });
-  const n = clean(name, 20);
-  text(ctx, `Welcome, ${n}`, 440, 265, fit(ctx, `Welcome, ${n}`, 640, 58));
-  text(ctx, 'You are now a Player.', 440, 340, 36, { color: '#8fd0ff' });
+  const fw = questFrame.width, fh = questFrame.height, bar = 100;
+  ctx.drawImage(questFrame, 0, 0, fw, bar, 0, 0, W, bar * 2);
+  ctx.drawImage(questFrame, 0, bar, fw, fh - bar * 2,
+    0, bar * 2, W, H - bar * 4);
+  ctx.drawImage(questFrame, 0, fh - bar, fw, bar, 0, H - bar * 2, W, bar * 2);
+  ctx.fillStyle = 'rgba(8,0,26,0.55)';
+  ctx.beginPath(); ctx.roundRect(176, 152, W - 352, H - 224, 26); ctx.fill();
+  ctx.strokeStyle = 'rgba(192,132,252,0.35)'; ctx.lineWidth = 2; ctx.stroke();
+  const cx = W / 2, purple = 'rgba(168,85,247,0.95)';
+  const DISPLAY = 'QuestDisplay, DesireBold', BODY = 'QuestBody, DesireSans';
+  const center = (str, y, size, { font = BODY, color = '#ffffff',
+    glow = false, spacing = 0 } = {}) => {
+    ctx.font = `${size}px ${font}`;
+    try { ctx.letterSpacing = `${spacing}px`; } catch {}
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (glow) { ctx.shadowColor = purple; ctx.shadowBlur = 16; }
+    ctx.fillStyle = color;
+    ctx.fillText(str, cx + spacing / 2, y);
+    ctx.shadowBlur = 0;
+    try { ctx.letterSpacing = '0px'; } catch {}
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  };
+  const divider = (y) => {
+    const div = ctx.createLinearGradient(cx - 110, 0, cx + 110, 0);
+    div.addColorStop(0, 'rgba(192,132,252,0)');
+    div.addColorStop(0.5, 'rgba(192,132,252,0.85)');
+    div.addColorStop(1, 'rgba(192,132,252,0)');
+    ctx.fillStyle = div; ctx.fillRect(cx - 110, y, 220, 2);
+  };
+  // Round pfp, exactly top-center, overlapping the top neon bar —
+  // identical treatment to the daily quest card.
+  const pfp = (username, avatar) => {
+    const pfpY = 188, pfpR = 84;
+    ctx.save();
+    ctx.shadowColor = purple; ctx.shadowBlur = 34;
+    ctx.beginPath(); ctx.arc(cx, pfpY, pfpR + 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#160733'; ctx.fill();
+    ctx.restore();
+    let drew = false;
+    if (avatar) {
+      try {
+        const img = new Image(); img.src = avatar;
+        const side = Math.min(img.width, img.height);
+        ctx.save();
+        ctx.beginPath(); ctx.arc(cx, pfpY, pfpR, 0, Math.PI * 2); ctx.clip();
+        ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2,
+          side, side, cx - pfpR, pfpY - pfpR, pfpR * 2, pfpR * 2);
+        ctx.restore();
+        drew = true;
+      } catch { /* placeholder below */ }
+    }
+    if (!drew) {
+      const grad = ctx.createLinearGradient(cx - pfpR, pfpY - pfpR,
+        cx + pfpR, pfpY + pfpR);
+      grad.addColorStop(0, '#7c3aed'); grad.addColorStop(1, '#2e1065');
+      ctx.beginPath(); ctx.arc(cx, pfpY, pfpR, 0, Math.PI * 2);
+      ctx.fillStyle = grad; ctx.fill();
+      center(clean(username, 1).toUpperCase(), pfpY + 2, 80,
+        { font: DISPLAY, color: '#f5f3ff' });
+    }
+    ctx.beginPath(); ctx.arc(cx, pfpY, pfpR + 4, 0, Math.PI * 2);
+    ctx.strokeStyle = '#c084fc'; ctx.lineWidth = 7;
+    ctx.shadowColor = purple; ctx.shadowBlur = 22; ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.arc(cx, pfpY, pfpR - 2, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(245,243,255,0.85)'; ctx.lineWidth = 3; ctx.stroke();
+  };
+  return { cv, ctx, cx, purple, DISPLAY, BODY, center, divider, pfp };
+}
+
+// Quest options card (da, 2026-12-30): every goal choice in the
+// purple frame — the selected goal lit up with a tick, the rest
+// muted — with the real goal buttons under the embed to change
+// it. No selected-goal or progress text on the card (da feedback:
+// it crowded the border); everything sits inside the panel with
+// margin on all sides.
+export function questOptionsCardPng({ username, goal = null, goals = [],
+  rank = 'E', avatar = null } = {}) {
+  const W = 1600, H = 1040;
+  const { cv, ctx, cx, purple, DISPLAY, BODY, center, divider, pfp } =
+    frameStage(W, H);
+  pfp(username, avatar);
+  center('QUEST OPTIONS', 334, 54,
+    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
+  const sub = [clean(username, 20), rank ? `Rank ${clean(rank, 4)}` : '']
+    .filter(Boolean).join('  ·  ');
+  center(sub, 382, 30, { color: '#d8b4fe' });
+  divider(414);
+  const labelOf = (id) => id ? id[0].toUpperCase() + id.slice(1) : '';
+  // Goal grid: 4 x 4 pills, selected filled bright, rest muted.
+  // Panel spans x 176..1424, y 152..968 — the grid keeps a wide
+  // margin inside it (x 236..1364, y 452..796).
+  const cols = 4, pillW = 276, pillH = 62, gapX = 24, gapY = 18;
+  const gridW = cols * pillW + (cols - 1) * gapX;
+  const x0 = cx - gridW / 2, y0 = 452;
+  goals.slice(0, 16).forEach((b, i) => {
+    const id = typeof b === 'string' ? b : b.id;
+    const label = typeof b === 'string' ? labelOf(b) : b.label;
+    const x = x0 + (i % cols) * (pillW + gapX);
+    const y = y0 + Math.floor(i / cols) * (pillH + gapY);
+    const selected = id === goal;
+    ctx.beginPath(); ctx.roundRect(x, y, pillW, pillH, pillH / 2);
+    if (selected) {
+      ctx.fillStyle = 'rgba(124,58,237,0.80)';
+      ctx.shadowColor = purple; ctx.shadowBlur = 22;
+      ctx.fill(); ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#e9d5ff'; ctx.lineWidth = 3; ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(30,10,60,0.55)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(192,132,252,0.35)'; ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.font = `30px ${selected ? DISPLAY : BODY}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = selected ? '#ffffff' : '#c4b5fd';
+    ctx.fillText(selected ? `✓ ${label}` : label, cx - gridW / 2 +
+      (i % cols) * (pillW + gapX) + pillW / 2, y + pillH / 2 + 1);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  });
+  center(goal ? 'Tap a goal button below to change your goal.'
+      : 'Tap one goal button below to start.', 852, 28,
+    { color: '#e9d5ff' });
+  center("Changing your goal rebuilds today's list only before any task is done.",
+    894, 24, { color: '#a78bfa' });
+  return cv.toBuffer('image/png');
+}
+
+// Progress sticky banner (da, 2026-12-30): same purple frame,
+// real-proof rule on the banner itself; the sticky embed text
+// under it carries the full explanation.
+export function progressStickyCardPng() {
+  const W = 1600, H = 900;
+  const { cv, ctx, cx, DISPLAY, center, divider } = frameStage(W, H);
+  center('DESIRE  ·  DAILY PROOF', 238, 26,
+    { font: DISPLAY, color: '#c4b5fd', spacing: 6 });
+  center('REAL PROOF ONLY', 318, 66,
+    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 5 });
+  divider(372);
+  center("Post your own real photo of today's work.", 448, 38,
+    { color: '#ffffff' });
+  center("Old, copied, edited or someone else's proof does not count.",
+    522, 34, { color: '#d8b4fe' });
+  center('Fake proof: XP and rank go down, quest rewards are removed,',
+    596, 34, { color: '#fda4af' });
+  center('and staff can warn, timeout or ban repeat cheaters.',
+    648, 34, { color: '#fda4af' });
+  const pill = 'No proof, no XP';
+  ctx.font = `34px ${DISPLAY}`;
+  const pillW = Math.ceil(ctx.measureText(pill).width) + 88, pillH = 60;
+  ctx.fillStyle = 'rgba(88,28,175,0.55)';
+  ctx.beginPath();
+  ctx.roundRect(cx - pillW / 2, 742 - pillH / 2, pillW, pillH, pillH / 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
+  center(pill, 743, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
+  return cv.toBuffer('image/png');
+}
+
+// Welcome join card (da flow, 2026-12-30): purple frame like the
+// quest cards, round pfp top-center, JOIN THE GAME, the spawned
+// line, and the /quest note as a pill — everything inside the
+// panel with margin. Accepts a plain name or {username, avatar}.
+// Profile edit card (da flow, 2026-12-30): purple frame, pfp,
+// owned perks as lit pills (nothing bought = plain message), the
+// edit buttons sit under the embed. Everything inside the panel.
+export function profileEditCardPng({ username, avatar = null,
+  owned = [], coins = 0 } = {}) {
+  const W = 1600, H = 900;
+  const { cv, ctx, cx, purple, DISPLAY, BODY, center, divider, pfp } =
+    frameStage(W, H);
+  pfp(username, avatar);
+  center('PROFILE EDIT', 356, 56,
+    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
+  center(clean(username, 20), 402, 30, { color: '#d8b4fe' });
+  divider(430);
+  if (!owned.length) {
+    center('You have bought nothing you can edit yet.', 512, 38,
+      { color: '#ffffff' });
+    center('Buy a card perk in /coins shop, then edit it here for free.', 568, 30,
+      { color: '#c4b5fd' });
+    center(`Your coins: ${coins}`, 646, 32,
+      { font: DISPLAY, color: '#f5d0fe', glow: true });
+  } else {
+    center('Tap a button below to edit it. Editing is free.', 472, 30,
+      { color: '#e9d5ff' });
+    const cols = Math.min(owned.length, 3), pillW = 340, pillH = 66,
+      gapX = 26, gapY = 22;
+    const rows = Math.ceil(owned.length / cols);
+    const y0 = 566 - ((rows - 1) * (pillH + gapY)) / 2;
+    owned.slice(0, 6).forEach((perk, i) => {
+      const inRow = Math.min(cols, owned.length - Math.floor(i / cols) * cols);
+      const rowW = inRow * pillW + (inRow - 1) * gapX;
+      const x = cx - rowW / 2 + (i % cols) * (pillW + gapX);
+      const y = y0 + Math.floor(i / cols) * (pillH + gapY);
+      ctx.beginPath(); ctx.roundRect(x, y, pillW, pillH, pillH / 2);
+      ctx.fillStyle = 'rgba(124,58,237,0.80)';
+      ctx.shadowColor = purple; ctx.shadowBlur = 20;
+      ctx.fill(); ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#e9d5ff'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.font = `30px ${DISPLAY}`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(`✓ ${perk.name || perk}`, x + pillW / 2, y + pillH / 2 + 1);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    });
+    center(`Your coins: ${coins}`, 716, 30,
+      { font: DISPLAY, color: '#f5d0fe', glow: true });
+  }
+  return cv.toBuffer('image/png');
+}
+
+// Coins balance card: same purple frame.
+export function coinsCardPng({ username, coins = 0, avatar = null } = {}) {
+  const W = 1600, H = 900;
+  const { cv, ctx, cx, DISPLAY, center, divider, pfp } = frameStage(W, H);
+  pfp(username, avatar);
+  center('YOUR COINS', 356, 56,
+    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
+  center(clean(username, 20), 402, 30, { color: '#d8b4fe' });
+  divider(430);
+  center(`🪙 ${coins} coins`, 512, 64,
+    { font: DISPLAY, color: '#f5d0fe', glow: true });
+  center('Earn: quest complete +20 · bump +10 · vote +15', 592, 32,
+    { color: '#ffffff' });
+  center('Spend in /coins shop on card bio, title, colour, ring and photo.', 646, 30,
+    { color: '#c4b5fd' });
+  return cv.toBuffer('image/png');
+}
+
+// Shop card: purple frame, one row per perk on this page, price
+// or OWNED on the right. Purchase/edit buttons sit under it.
+export function shopFrameCardPng({ coins = 0, items = [], owned = [] } = {}) {
+  const W = 1600, H = 1040;
+  const { cv, ctx, cx, purple, DISPLAY, BODY, center, divider } =
+    frameStage(W, H);
+  center('COIN SHOP', 268, 60,
+    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
+  center(`Your coins: ${coins}`, 322, 32,
+    { font: DISPLAY, color: '#f5d0fe', glow: true });
+  divider(356);
+  items.slice(0, 3).forEach((item, i) => {
+    const y = 396 + i * 168, x = 268, w = W - 536, h = 140;
+    const isOwned = owned.includes(item.id);
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 24);
+    ctx.fillStyle = isOwned ? 'rgba(88,28,175,0.45)' : 'rgba(30,10,60,0.55)';
+    ctx.fill();
+    ctx.strokeStyle = isOwned ? 'rgba(233,213,255,0.8)'
+      : 'rgba(192,132,252,0.35)';
+    ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + 78, y + h / 2, 44, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(124,58,237,0.75)';
+    ctx.shadowColor = purple; ctx.shadowBlur = 16; ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.font = `40px ${DISPLAY}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(item.icon || '★', x + 78, y + h / 2 + 2);
+    ctx.textAlign = 'left';
+    ctx.font = `38px ${DISPLAY}`; ctx.fillStyle = '#ffffff';
+    ctx.fillText(clean(item.name, 30), x + 152, y + 50);
+    ctx.font = `28px ${BODY}`; ctx.fillStyle = '#c4b5fd';
+    ctx.fillText(clean(item.use, 62), x + 152, y + 98);
+    ctx.textAlign = 'right';
+    ctx.font = `34px ${DISPLAY}`;
+    ctx.fillStyle = isOwned ? '#f5d0fe' : '#e9d5ff';
+    ctx.fillText(isOwned ? 'OWNED ✓' : `${item.price} coins`, x + w - 40, y + h / 2 + 1);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  });
+  center('Bought once, editing is free in /profile edit.', 920, 27,
+    { color: '#a78bfa' });
+  return cv.toBuffer('image/png');
+}
+
+export function welcomeCardPng(input) {
+  const { username, avatar = null } = typeof input === 'string'
+    ? { username: input } : (input || {});
+  const W = 1600, H = 900;
+  const { cv, ctx, cx, DISPLAY, center, divider, pfp } = frameStage(W, H);
+  pfp(username, avatar);
+  center('JOIN THE GAME', 356, 64,
+    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
+  divider(404);
+  const hey = `Hey ${clean(username, 20)}, you have spawned into the game`;
+  let size = 40;
+  ctx.font = `${size}px QuestBody, DesireSans`;
+  while (ctx.measureText(hey).width > 1080 && size > 26) {
+    size -= 2; ctx.font = `${size}px QuestBody, DesireSans`;
+  }
+  center(hey, 468, size, { color: '#ffffff' });
+  center('You are now a Player. Rank E. One quest every day.', 528, 32,
+    { color: '#d8b4fe' });
+  const pill = 'Run /quest in #cmds to pick your goal';
+  ctx.font = `34px ${DISPLAY}`;
+  const pillW = Math.ceil(ctx.measureText(pill).width) + 88, pillH = 62;
+  ctx.fillStyle = 'rgba(88,28,175,0.55)';
+  ctx.beginPath();
+  ctx.roundRect(cx - pillW / 2, 640 - pillH / 2, pillW, pillH, pillH / 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
+  center(pill, 641, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
   return cv.toBuffer('image/png');
 }
 

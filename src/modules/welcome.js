@@ -35,17 +35,31 @@ export default {
     async function sendWelcome(member) {
       const g = member.guild;
       const ch = channelOf(g, 'welcome') || channelOf(g, 'intro');
-      // Simple (da): welcome image with the player's name + mention
-      // text beside it. Nothing else. Then tell them /quest in #cmds.
-      const card = { attachment: welcomeCardPng(member.user.username), name: 'welcome.png' };
+      // da flow (2026-12-30): mention on top, purple game card
+      // below it (JOIN THE GAME — you have spawned into the game),
+      // and the /quest note under the photo (embed footer).
+      let avatar = null;
+      try {
+        const url = member.user.displayAvatarURL?.({ extension: 'png', size: 256 });
+        if (url) {
+          const res = await fetch(url);
+          if (res.ok) avatar = Buffer.from(await res.arrayBuffer());
+        }
+      } catch { /* placeholder initial on the card */ }
+      const card = { attachment: welcomeCardPng(
+        { username: member.user.username, avatar }), name: 'welcome.png' };
+      const note = `Run /quest in ${mention(g, 'cmds')} to pick your goal.`;
+      const payload = { content: `${member}`,
+        embeds: [ctx.embed('', '', { author: false,
+          image: 'attachment://welcome.png',
+          footer: 'Run /quest in #cmds to pick your goal.' })],
+        files: [card],
+        allowedMentions: { parse: [], users: [member.id] } };
       if (ch?.isTextBased())
-        await ch.send({ content: `${member} You are now a Player.\n` +
-            `Type \`/quest\` in ${mention(g, 'cmds')} and pick your goal.`,
-          files: [card],
-          allowedMentions: { parse: [], users: [member.id] } }).catch(() => null);
-      await member.send({ allowedMentions: { parse: [] },
-        content: `Welcome to Desire. Type \`/quest\` in ${mention(g, 'cmds')} and pick your goal.`,
-        files: [card] }).catch(() => {}); // DMs may be closed
+        await ch.send(payload).catch(() => null);
+      await member.send({ ...payload,
+        content: `Welcome to Desire. ${note}`,
+        allowedMentions: { parse: [] } }).catch(() => {}); // DMs may be closed
     }
 
     async function sendLeave(member) {

@@ -141,11 +141,12 @@ client.on(Events.InteractionCreate, async (interaction) => {
     // Commands only in #cmds (tickets exempt, owner exempt).
     const cmdsId = ctx.channelId(interaction.guild, 'cmds');
     // Moderation/utility act on the current channel, so they run anywhere.
-    const anywhere = ['help', 'stats', 'ping', 'leaderboard', 'streak', 'report', 'profile',
+    const anywhere = ['help', 'stats', 'ping', 'leaderboard', 'streak', 'report',
       'translate', 'Translate to English', // on-demand, ephemeral: useful in #chat itself
       'purge', 'ban', 'kick', 'timeout', 'untimeout', 'warn', 'slowmode', 'lock', 'unlock',
-      'warnings', 'announce', 'embed', // staff tools, ephemeral replies
-      'quest', 'coins', 'guild']; // staff force runs inside the forum post itself
+      'warnings', 'announce', 'embed']; // staff tools, ephemeral replies
+    // Game commands (quest, quest-list, profile, coins, guild) run
+    // in #cmds only (da flow, 2026-12-30).
     if (cmdsId && interaction.channel.id !== cmdsId &&
         !anywhere.includes(command) && !ctx.isOwner(interaction.member) &&
         !interaction.channel.name?.startsWith('ticket-'))

@@ -52,7 +52,9 @@ export function splitEmbedText(text, SEP, limit = 3800) {
   return chunks.length ? chunks : [String(text)];
 }
 
-// Guide = features/commands + what posting in each channel earns.
+// Guide (da trim, 2026-12-30) = help/partner/bump as-is, all member
+// slash commands, what posting earns, helper/supporter roles + ranks.
+// Text embed only — no photo/card. No level-role or member-role text.
 // Same visual style as the server map: bold heading, blank-line spacing,
 // divider between sections. (The map already explains the channels.)
 export function guideText(mention, SEP) {
@@ -74,14 +76,16 @@ export function guideText(mention, SEP) {
     `Vote on Top.gg from ${mention('bump')} to help Desire grow.\n\n` +
     `${SEP}\n\n` +
     `**features & commands**\n\n` +
-    `💡 **Advice** — create a post in ${mention('advice')} for advice and second opinions on study, fitness, habits or life. Be specific and kind. No links there — links only in #promotion.\n\n` +
-    `📣 **Promotion** — share your server, social or project link in ${mention('promotion')} only. One post every 24 hours, no repeat spam, no scams. Links in every other channel are removed.\n\n` +
-    `🔥 **Streak** — \`/streak show\` is your streak, \`/streak leaderboard\` is the top streaks. Only a photo in ${mention('progress')} on consecutive days counts. Text messages do not count, and neither do chat, help, resources or partner.\n\n` +
-    `⭐ **Levels** — chat gives no XP. A progress photo in ${mention('progress')} earns 15–25 XP, and quest rewards give XP + coins. \`/profile\` shows your hunter card, level, rank, streak, coins and guild; \`/leaderboard\` shows the top members. Level ups land in ${mention('lvl')}.\n\n` +
-    `🎧 **Music** — paused for now. \`/play\` in ${mention('cmds')} (for ${mention('lounge')}) will say it is being worked on.\n\n` +
-    `🌐 **Translate** — do not understand a message? Right-click it → Apps → **Translate to English**, or use \`/translate\` with any text. Only you see the result, nothing in chat changes.\n\n` +
-    `🆘 **Report** — \`/report\` opens a private support ticket with the staff. Use it for problems, reports or anything private. Inside the ticket, do not ping staff — support will reach out as fast as they can.\n\n` +
-    `💛 **Supporter progress** — \`/supporter\` shows how close you are to the supporter role. Every command is listed by \`/help\` in ${mention('cmds')}.\n\n` +
+    `Slash commands live in ${mention('cmds')}.\n\n` +
+    `⚔️ \`/quest\` — today's quest list (first time: pick your goal). \`/quest-list\` — pick or change your goal.\n\n` +
+    `🪪 \`/profile show [user]\` — hunter card: rank, level, streak, coins, guild. \`/profile edit\` — edit the card perks you bought, free.\n\n` +
+    `🪙 \`/coins balance\` — your coins. \`/coins shop\` — card perks to buy. \`/coins buy\` — buy a perk.\n\n` +
+    `🏰 \`/guild create\` · \`/guild join\` · \`/guild leave\` · \`/guild info\` · \`/guild invite\` — group with friends, level up together.\n\n` +
+    `🏆 \`/leaderboard\` — top members by XP. \`/streak show [user]\` — progress streak. \`/streak leaderboard\` — top streaks.\n\n` +
+    `🤝 \`/partner looking\` · \`/partner found\` — accountability partner role on/off. \`/supporter\` — your supporter progress.\n\n` +
+    `🆘 \`/report\` — private support ticket. 🌐 \`/translate\` — translate text to English (only you see it), or right-click a message → Apps → **Translate to English**.\n\n` +
+    `🧭 \`/help\` — all commands. \`/ping\` · \`/stats\` — bot latency and stats.\n\n` +
+    `🎧 Music is paused for now: \`/play\` · \`/skip\` · \`/stop\` · \`/pause\` · \`/resume\` · \`/queue\` · \`/volume\` · \`/nowplaying\` · \`/loop\` · \`/shuffle\`.\n\n` +
     `${SEP}\n\n` +
     `**what posting earns you**\n\n` +
     `📸 ${mention('progress')} — post a progress photo: that day counts for your **streak**, and you earn XP. Text-only posts do not count for the streak.\n\n` +
@@ -91,11 +95,9 @@ export function guideText(mention, SEP) {
     `🚀 ${mention('bump')} — **5 successful bumps** earn the **@supporter** role.\n\n` +
     `💬 ${mention('chat')} and ${mention('intro')} — talking and introducing yourself give no XP. XP comes from progress photos and quest rewards only. ${mention('advice')} is for discussion and second opinions — it does not count for the streak.\n\n` +
     `${SEP}\n\n` +
-    `**roles & perks**\n\n` +
-    `🌱 **@member** — given automatically when you join.\n\n` +
-    `⭐ **@lvl 5** — reach level 5: external emojis and stickers, attach files, embed links, threads, stream and soundboard.\n\n` +
-    `⭐ **@lvl 10** — reach level 10: everything from lvl 5, plus private threads, change your nickname and priority speaker in voice.\n\n` +
-    `💛 **@supporter** — 5 successful bumps in ${mention('bump')}, or 50 help replies plus 3 resource posts. Check progress with \`/supporter\`.\n\n` +
+    `**roles & ranks**\n\n` +
     `🛟 **Helper roles** — @help helper, @resources helper and @partner helper for 10 real contributions in that forum. Helpers get mentioned when someone still needs help.\n\n` +
+    `💛 **@supporter** — 5 successful bumps in ${mention('bump')}, or 50 help replies plus 3 resource posts. Check progress with \`/supporter\`.\n\n` +
+    `⭐ **Ranks** — everyone starts at **Rank E**. XP from progress photos and quest rewards raises your level, and your rank rises with it: **D** at level 5, **C** at 12, **B** at 23, **A** at 38, **S** at 57, **SS** at 85. Your rank shows on your hunter card and in your nickname, level ups land in ${mention('lvl')}, and rank ups are announced in ${mention('ranks')} with your rank-up card.\n\n` +
     `${SEP}\n\nGet a little better every day.`;
 }

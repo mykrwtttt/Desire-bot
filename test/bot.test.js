@@ -44,7 +44,7 @@ test('commands defined',()=>{
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
      'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
      'profile','leaderboard','xp','setlevel','level','partner','report','streak','supporter',
-     'nowplaying','loop','shuffle','translate','Translate to English','warnings','embed','quest','quest-test','coins','guild','announce']);
+     'nowplaying','loop','shuffle','translate','Translate to English','warnings','embed','quest','quest-list','quest-test','coins','guild','announce']);
 });
 test('music queue',()=>{
   const q=new GuildQueue(3), t=n=>({title:n,url:'https://youtu.be/'+n});
@@ -363,11 +363,14 @@ test('plain welcome, DM guide, leave DM only, join button',()=>{
   assert.doesNotMatch(leave,/channelOf|ch\.send/); // DM only, never #chat
   assert.doesNotMatch(src,/Save this link/);
   const welcome=src.slice(src.indexOf('async function sendWelcome'),src.indexOf('async function sendLeave'));
-  // Simple welcome: one image with name + mention text, /quest in cmds.
+  // da flow: mention on top, purple JOIN THE GAME card below,
+  // /quest note under the photo (embed footer), same in DM.
   assert.equal((welcome.match(/ch\.send\(/g)||[]).length,1);
   assert.equal((welcome.match(/member\.send\(/g)||[]).length,1);
-  assert.match(welcome,/You are now a Player/);
+  assert.match(welcome,/content: `\$\{member\}`/);
   assert.match(welcome,/welcomeCardPng/);
+  assert.match(welcome,/attachment:\/\/welcome\.png/);
+  assert.match(welcome,/footer: 'Run \/quest in #cmds to pick your goal\.'/);
   assert.match(welcome,/mention\(g, 'cmds'\)/);
   assert.doesNotMatch(welcome,/setTimeout|\.delete\(/);
   assert.doesNotMatch(welcome,/memberCount|you are member/);
@@ -383,22 +386,24 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     assert.match(map,new RegExp(`<#${ch}>`));
   assert.doesNotMatch(map,/bot-logs|mod-logs|storage|#learn|#pic/); // no staff, no old names
   const guide=guideText(mention,'---');
-  for(const f of ['features & commands','what posting earns you','roles & perks','Partner','Advice','Promotion','Streak','Levels','Music','Report','Translate'])
+  for(const f of ['features & commands','what posting earns you','roles & ranks','Partner','Ranks','Rank E','SS** at 85'])
     assert.match(guide,new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
   for(const c of ['help, partner, bump and mentions','After 2 days, the bot asks if it is resolved','mentions 2–3 helpers, online first, best match first','No reply for 7 days — the post closes','selected looking for a partner in onboarding','your role is removed and the post closes','the post closes, but your role stays','Bump 5 times and the bot gives you supporter','Vote on Top.gg'])
     assert.ok(guide.includes(c),c);
   assert.doesNotMatch(guide,/buddy/i);
-  for(const c of ['/partner found','/streak show','/profile','/leaderboard','/play','/report','/supporter','/help','/translate'])
+  for(const c of ['/quest','/quest-list','/profile show','/profile edit','/coins balance','/coins shop','/coins buy','/guild create','/guild join','/guild leave','/guild info','/guild invite','/leaderboard','/streak show','/streak leaderboard','/partner looking','/partner found','/supporter','/report','/translate','/help','/ping','/stats','/play','/skip','/stop','/pause','/resume','/queue','/volume','/nowplaying','/loop','/shuffle'])
     assert.ok(guide.includes(c),c);
-  for(const r of ['@help helper','@resources helper','@partner helper','@supporter','@lvl 5','@lvl 10','@member','@looking for partner','5 successful bumps','10 helpful replies'])
+  for(const r of ['@help helper','@resources helper','@partner helper','@supporter','@looking for partner','5 successful bumps','10 helpful replies'])
     assert.ok(guide.includes(r),r);
-  for(const ch of ['progress','help','resources','partner','promotion','advice','bump','chat','intro','cmds','lounge','lvl'])
+  // da trim: no level-role / member-role explanation in the guide.
+  assert.doesNotMatch(guide,/@lvl|@member/);
+  for(const ch of ['progress','help','resources','partner','promotion','advice','bump','chat','intro','cmds','lvl','ranks'])
     assert.match(guide,new RegExp(`<#${ch}>`));
-  // With real channel mentions the guide passes Discord's 4096
-  // embed limit, so it must split into chunks that each fit.
+  // Trimmed guide: every split chunk still fits Discord's 4096
+  // embed limit with real channel mentions.
   const realGuide=guideText(()=>'<#1586045686862970973>','━'.repeat(12));
   const chunks=splitEmbedText(realGuide,'━'.repeat(12));
-  assert.ok(chunks.length>=2,'guide splits');
+  assert.ok(chunks.length>=1,'guide chunks');
   for(const c of chunks) assert.ok(c.length<=4096,'chunk fits embed');
   assert.doesNotMatch(guide,/Start here|Silent focus/); // map explains channels, guide explains features
   const src=readFileSync(new URL('../src/modules/rules.js',import.meta.url),'utf8');
@@ -608,9 +613,11 @@ test('progress sticky last line forced exact, saved override rejected',()=>{
   assert.equal(cleanProgressText(
     PROGRESS_STICKY_LAST_LINE+'\n\nCasual photos go to #chat.'),'');
   assert.equal(cleanProgressText('Post daily: Day 1'),'');
-  // Saved text that already ends with the exact line is kept.
-  assert.equal(cleanProgressText('Custom top\n\n'+PROGRESS_STICKY_LAST_LINE),
-    'Custom top\n\n'+PROGRESS_STICKY_LAST_LINE);
+  // Saved text without the fake-proof rule (pre-banner) is rejected.
+  assert.equal(cleanProgressText('Custom top\n\n'+PROGRESS_STICKY_LAST_LINE),'');
+  // Saved text with the rule + exact final line is kept.
+  assert.equal(cleanProgressText('Fake proof = punishment.\n\n'+PROGRESS_STICKY_LAST_LINE),
+    'Fake proof = punishment.\n\n'+PROGRESS_STICKY_LAST_LINE);
 });
 
 import {config as botConfig} from '../src/config.js';
@@ -745,13 +752,13 @@ test('profile, warnings, announce commands',async()=>{
   await profileModule.onCommand({
     user:{id:'u1',username:'da',displayAvatarURL:()=>'ava'},
     guild:{members:{cache:new Map([['u1',member]]),fetch:async()=>member}},
-    options:{getUser:()=>null},reply:async p=>{payload=p;}},pctx);
+    options:{getSubcommand:()=>'show',getUser:()=>null},reply:async p=>{payload=p;}},pctx);
   assert.equal(payload.embeds,undefined); // photo only
   assert.equal(payload.files[0].name,'hunter-card.png');
   await profileModule.onCommand({
     user:{id:'u1',username:'da'},
     guild:{members:{cache:new Map(),fetch:async()=>null}},
-    options:{getUser:()=>({id:'b1',username:'botty',bot:true,displayAvatarURL:()=>'b'})},
+    options:{getSubcommand:()=>'show',getUser:()=>({id:'b1',username:'botty',bot:true,displayAvatarURL:()=>'b'})},
     reply:async p=>{payload=p;}},pctx);
   assert.equal(payload.flags,64);
   assert.match(payload.embeds[0].description,/Bots do not have/);
@@ -908,7 +915,11 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   assert.equal((sendWelcome.match(/ch\.send\(/g)||[]).length,1); // simple: one image + mention
   assert.equal((sendWelcome.match(/member\.send\(/g)||[]).length,1); // one DM guide
   assert.doesNotMatch(sendWelcome,/Welcome \$\{member\}/); // no inside repeat
-  assert.match(sendWelcome,/You are now a Player/); // mention + player line
+  assert.match(sendWelcome,/content: `\$\{member\}`/); // mention on top
+  const cardSrc=readFileSync(new URL('../src/lib/playerCard.js',import.meta.url),'utf8');
+  assert.match(cardSrc,/JOIN THE GAME/);
+  assert.match(cardSrc,/you have spawned into the game/);
+  assert.match(cardSrc,/You are now a Player/);
   const streakSrc=readFileSync(new URL('../src/lib/streak.js',import.meta.url),'utf8');
   assert.doesNotMatch(streakSrc,/started.*\$\{author\}/);
   const indexSrc=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
@@ -1337,7 +1348,6 @@ test('advice forum + promotion replace daily, link rules, 24h cooldown',()=>{
   assert.match(helpPage(0,3).description,/#promotion — one post every 24 hours/);
   const guide=guideText((k)=>`<#${k}>`,'---');
   assert.doesNotMatch(guide,/\/daily|<#daily>/);
-  assert.match(guide,/One post every 24 hours/);
   const sticky=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
   assert.match(sticky,/One post every 24 hours/);
   assert.match(sticky,/'promotion'/);
@@ -1478,7 +1488,8 @@ test('strict links: every channel except promotion, photo-only streak',()=>{
   assert.match(catchSrc,/hasProgressPhoto\(m\)/);
   assert.match(catchSrc,/streakPhotoOnlyMigrated/);
   const stickySrc=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
-  assert.match(stickySrc,/Only photos count/);
+  assert.match(stickySrc,/Real proof only/);
+  assert.match(stickySrc,/Fake proof = punishment/);
   assert.match(stickySrc,/Check \/streak to show your streak and \/leaderboard to see the leaderboard\./);
 });
 

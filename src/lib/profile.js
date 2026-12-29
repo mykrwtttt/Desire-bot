@@ -7,6 +7,41 @@ import { effectiveStreak, effectiveBest } from './streak.js';
 import { SUPPORTER_BUMPS } from './forum.js';
 
 export const HELPER_ROLE_KEYS = ['help-helper', 'resources-helper', 'partner-helper'];
+
+// Card-photo links are member-supplied, so the bot only fetches
+// public https image URLs: no private/local hosts, redirects are
+// followed by hand and re-checked, size and type are capped.
+const PRIVATE_HOST = /^(localhost|.*\.local|.*\.internal|0\.0\.0\.0|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[?::1\]?|\[?f[cd][0-9a-f]{2}:.*\]?)$/i;
+export const photoUrlOk = (value) => {
+  try {
+    const url = new URL(String(value || ''));
+    return url.protocol === 'https:' && !PRIVATE_HOST.test(url.hostname)
+      && !url.username && !url.password;
+  } catch { return false; }
+};
+export async function fetchCardPhoto(value, fetchFn = fetch) {
+  let url = String(value || '');
+  for (let hop = 0; hop <= 3; hop++) {
+    if (!photoUrlOk(url)) return null;
+    let res;
+    try {
+      res = await fetchFn(url, { redirect: 'manual',
+        signal: AbortSignal.timeout(5000) });
+    } catch { return null; }
+    if ([301, 302, 303, 307, 308].includes(res.status)) {
+      const next = res.headers?.get?.('location');
+      if (!next) return null;
+      url = new URL(next, url).href;
+      continue;
+    }
+    if (!res.ok) return null;
+    const type = res.headers?.get?.('content-type') || '';
+    if (!/^image\/(png|jpe?g|webp|gif)/i.test(type)) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length && buf.length <= 5 * 1024 * 1024 ? buf : null;
+  }
+  return null;
+}
 export const HELPER_ROLE_LABELS = {
   'help-helper': 'help helper',
   'resources-helper': 'resources helper',

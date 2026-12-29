@@ -1,17 +1,32 @@
-import { profileData, HELPER_ROLE_KEYS } from '../lib/profile.js';
+import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } from 'discord.js';
+import { profileData, HELPER_ROLE_KEYS, fetchCardPhoto } from '../lib/profile.js';
 import { progressBar, pct, UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 import { levelFromXp, levelProgress } from '../lib/xp.js';
 import { effectiveStreak, effectiveBest } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
-import { rankForLevel, nextRank } from '../lib/game.js';
-import { hunterCardPng } from '../lib/playerCard.js';
-import { leaderboardPayload } from '../lib/systemPages.js';
+import { rankForLevel, nextRank, SHOP, ownedPerks, setPerkValue,
+  perkValueText, PERK_LIMITS } from '../lib/game.js';
+import { hunterCardPng, profileEditCardPng } from '../lib/playerCard.js';
+import { leaderboardPayload, shopPayload } from '../lib/systemPages.js';
 
-// /profile [user] — one clean card: level/XP/rank, streak, supporter,
-// helper roles, looking-for-partner, bumps. Cache-first: the member comes
-// from cache when present, data from the in-memory store only.
-// Buttons (streak / leaderboard / partner / profile) are handled here:
-// ephemeral replies, no mentions, global button cooldown in index.js.
+// /profile show [user] — hunter card photo only, shop perks
+// rendered on it. /profile edit, bought state (da design,
+// 2026-12-30): your /profile card preview on TOP, below it one
+// owner-locked button per bought perk opening a modal; saving
+// re-renders that same message's top card with the new value.
+// Nothing bought = purple edit card + shop button, as previewed.
+// Buttons (streak / leaderboard / profile) are handled here too:
+// ephemeral replies, no mentions.
+async function fetchAvatar(user) {
+  try {
+    const url = user?.displayAvatarURL?.({ extension: 'png', size: 256 });
+    if (url) {
+      const res = await fetch(url);
+      if (res.ok) return Buffer.from(await res.arrayBuffer());
+    }
+  } catch { /* silhouette stays */ }
+  return null;
+}
 async function renderProfile(interaction, ctx, target) {
   const guild = interaction.guild;
   const member = guild?.members.cache.get(target.id)
@@ -30,26 +45,77 @@ async function renderProfile(interaction, ctx, target) {
     },
   });
   const game = ctx.getDb().users[target.id]?.game || {};
-  // Photo only (da): hunter card image, no text/embed beside it.
-  // Name, level, rank, streak, XP change inside the photo per player.
-  let avatar = null;
-  try {
-    const url = target.displayAvatarURL({ extension: 'png', size: 256 });
-    const res = await fetch(url);
-    if (res.ok) avatar = Buffer.from(await res.arrayBuffer());
-  } catch { /* silhouette stays */ }
+  const card = game.card || {};
+  const avatar = await fetchAvatar(target);
+  // Bought photo replaces the avatar; a dead link falls back to
+  // the avatar instead of breaking the card.
+  const photo = card.photo ? await fetchCardPhoto(card.photo) : null;
   const prog = levelProgress(d.xp);
-  const card = hunterCardPng({ username: target.username, level: d.level,
+  const png = hunterCardPng({ username: target.username, level: d.level,
     rank: rankForLevel(d.level), streak: d.streak, xp: prog.intoLevel,
     xpNext: prog.intoLevel + prog.neededForNext,
-    coins: game.coins || 0, avatar,
+    coins: game.coins || 0, avatar, photo,
+    bio: card.bio || '', title: card.title || '',
+    colour: card.colour ?? null, ring: card.ring ?? null,
     guild: game.guild ? ctx.getDb().guilds?.[game.guild]?.name || '' : '' });
-  return { files: [{ attachment: card, name: 'hunter-card.png' }] };
+  return { files: [{ attachment: png, name: 'hunter-card.png' }] };
 }
+
+// /profile edit payload. Bought: ONLY the hunter card (top) +
+// one Edit button per bought perk below it — no embed/text above
+// the card. Nothing bought: purple edit card + hunter card +
+// shop button, exactly as previewed. edit=true re-renders the
+// same message after a modal save: attachments: [] drops the old
+// card image so the new one replaces it instead of stacking.
+async function editPayload(interaction, ctx, { edit = false } = {}) {
+  const user = interaction.user;
+  const rec = ctx.getDb().users[user.id] || {};
+  const owned = ownedPerks(rec);
+  const profile = await renderProfile(interaction, ctx, user);
+  if (owned.length) return {
+    content: '',
+    allowedMentions: { parse: [] },
+    embeds: [],
+    ...(edit ? { attachments: [] } : {}),
+    files: profile.files,
+    components: ctx.buttons ? ctx.buttons(owned.map(perk => actionButton(
+      `profile:edit:${perk.id}:${user.id}`,
+      `Edit ${perk.name.replace('Card ', '')}`))) : [],
+  };
+  const coins = rec.game?.coins || 0;
+  const avatar = await fetchAvatar(user);
+  return {
+    allowedMentions: { parse: [] },
+    embeds: [ctx.embed('profile edit',
+      'You have bought nothing you can edit yet.\n\nBuy a card perk in `/coins shop` — bio, title, colour, ring or photo — then edit it here any time for free.',
+      { image: 'attachment://profile-edit.png' })],
+    files: [
+      { attachment: profileEditCardPng({ username: user.username,
+        avatar, owned, coins }), name: 'profile-edit.png' },
+      ...profile.files,
+    ],
+    components: ctx.buttons
+      ? ctx.buttons([actionButton(`profile:shop:${user.id}`,
+          'Open coin shop', 'Primary')]) : [],
+  };
+}
+
+const PERK_LABEL = {
+  bio: 'Your card bio (one line about you)',
+  title: 'Your card title, like Night Owl',
+  colour: 'Card colour hex, like #7c5cff',
+  ring: 'Ring colour hex, like #7c5cff',
+  photo: 'Photo link (direct https image)',
+};
+
 export default {
   name: 'profile',
   commands: ['profile'],
   async onCommand(interaction, ctx) {
+    const sub = interaction.options.getSubcommand?.(false) || 'show';
+    if (sub === 'edit')
+      return interaction.reply({ flags: 64,
+        ...(await editPayload(interaction, ctx)) });
     const target = interaction.options.getUser?.('user') || interaction.user;
     if (target.bot)
       return interaction.reply({ allowedMentions: { parse: [] }, flags: 64, embeds: [ctx.embed('profile',
@@ -58,9 +124,50 @@ export default {
     const payload = await renderProfile(interaction, ctx, target);
     return interaction.reply({ allowedMentions: { parse: [] }, ...payload });
   },
-  // ui:streak:<id> · ui:leaderboard · ui:profile:<id> — ephemeral, safe.
   async onButton(interaction, ctx) {
     const id = interaction.customId || '';
+    // Profile edit buttons: profile:edit:<perk>:<owner>,
+    // profile:shop:<owner> — owner-locked.
+    const editBtn = /^profile:(edit|shop)(?::([a-z]+))?:([^:]+)$/.exec(id);
+    if (editBtn) {
+      const [, action, perkId, ownerId] = editBtn;
+      if (ownerId !== interaction.user.id) {
+        await interaction.reply({ flags: 64, allowedMentions: { parse: [] },
+          embeds: [ctx.embed('profile edit',
+            'This profile belongs to someone else. Run `/profile edit` for your own.')] });
+        return true;
+      }
+      if (action === 'shop') {
+        const rec = ctx.user(interaction.user.id);
+        await interaction.deferUpdate();
+        await interaction.editReply(await shopPayload(ctx,
+          rec.game?.coins || 0, 0, { ownerId: interaction.user.id,
+            owned: ownedPerks(rec).map(x => x.id) }));
+        return true;
+      }
+      const perk = SHOP.find(p => p.id === perkId);
+      if (!perk) return false;
+      const rec = ctx.getDb().users[interaction.user.id] || {};
+      if (!ownedPerks(rec).some(x => x.id === perkId)) {
+        await interaction.reply({ flags: 64, allowedMentions: { parse: [] },
+          embeds: [ctx.embed('profile edit',
+            `You have not bought **${perk.name}** yet. Buy it in \`/coins shop\`, then edit it here for free.`)] });
+        return true;
+      }
+      const modal = new ModalBuilder()
+        .setCustomId(`profile:edit:${perkId}:${ownerId}`)
+        .setTitle(`Edit ${perk.name}`)
+        .addComponents(new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('value')
+            .setLabel(PERK_LABEL[perkId])
+            .setStyle(perkId === 'bio'
+              ? TextInputStyle.Paragraph : TextInputStyle.Short)
+            .setRequired(true)
+            .setMaxLength(PERK_LIMITS[perkId])
+            .setValue(perkValueText(rec, perkId).slice(0, PERK_LIMITS[perkId]))));
+      await interaction.showModal(modal);
+      return true;
+    }
     if (id !== UI_BUTTONS.leaderboard &&
         !id.startsWith('ui:streak:') && !id.startsWith('ui:profile:')) return false;
     const db = ctx.getDb();
@@ -94,6 +201,44 @@ export default {
           actionButton(UI_BUTTONS.leaderboard, 'Leaderboard'),
           ...(ctx.channelButtons ? ctx.channelButtons(interaction.guild, [['Post progress', 'progress']]) : []),
         ]) : [] });
+    return true;
+  },
+  async onModal(interaction, ctx) {
+    const m = /^profile:edit:([a-z]+):([^:]+)$/
+      .exec(interaction.customId || '');
+    if (!m) return false;
+    const [, perkId, ownerId] = m;
+    if (ownerId !== interaction.user.id) {
+      await interaction.reply({ flags: 64, allowedMentions: { parse: [] },
+        embeds: [ctx.embed('profile edit',
+          'This profile belongs to someone else. Run `/profile edit` for your own.')] });
+      return true;
+    }
+    const value = interaction.fields.getTextInputValue('value');
+    if (perkId === 'photo' && !(await fetchCardPhoto(value))) {
+      await interaction.reply({ flags: 64, allowedMentions: { parse: [] },
+        embeds: [ctx.embed('profile edit',
+          'That photo link did not load as an image, so your card was not changed. Use a direct https image link.')] });
+      return true;
+    }
+    const rec = ctx.user(interaction.user.id);
+    const r = setPerkValue(rec, perkId, value);
+    if (!r.ok) {
+      await interaction.reply({ flags: 64, allowedMentions: { parse: [] },
+        embeds: [ctx.embed('profile edit', r.reason === 'not-owned'
+          ? 'You have not bought that perk yet. Buy it in `/coins shop` first.'
+          : 'That value does not work. Bio/title: short text. Colour/ring: hex like #7c5cff. Photo: https image link.')] });
+      return true;
+    }
+    ctx.save();
+    // Saved first, then the SAME message re-renders: top card
+    // shows the new value right away, buttons stay below it.
+    // The saved value is what every later /profile show renders.
+    const fromMessage = !!interaction.isFromMessage?.();
+    const payload = await editPayload(interaction, ctx,
+      { edit: fromMessage });
+    if (fromMessage) await interaction.update(payload);
+    else await interaction.reply({ flags: 64, ...payload });
     return true;
   },
 };

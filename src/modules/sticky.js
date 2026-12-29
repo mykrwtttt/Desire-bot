@@ -1,6 +1,7 @@
 import { Events } from 'discord.js';
 import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js';
 import { BUMP_STICKY_TEXT, BUMP_STICKY_TITLE } from '../config.js';
+import { progressStickyCardPng } from '../lib/playerCard.js';
 
 // Sticky embeds in #intro, #progress, #bump and #promotion. Posted on boot,
 // after setup-on-boot has had time to create/fix channels) and reposted at
@@ -19,9 +20,19 @@ export const PROGRESS_STICKY_LAST_LINE =
 // outright so the current default below is used instead.
 export const cleanProgressText = (t) => {
   const text = cleanText(t)?.trim();
+  // Saved text from before the real-proof banner (2026-12-30) has
+  // no fake-proof rule, so it must not override the new default.
   return text && text.endsWith(PROGRESS_STICKY_LAST_LINE) &&
+    /fake proof/i.test(text) &&
     !/Casual photos|Post daily: Day 1|Check \/streak show/.test(text) ? text : '';
 };
+// Progress banner (purple quest frame) rendered once per boot and
+// reused on every sticky refresh; the message still edits/reposts
+// in place exactly like the other stickies, never duplicated.
+let progressBanner = null;
+const progressBannerFile = () => ({
+  attachment: progressBanner ??= progressStickyCardPng(),
+  name: 'progress-sticky.png' });
 const TITLES = {
   intro: 'introduce yourself',
   progress: 'your daily progress',
@@ -86,12 +97,21 @@ export default {
         `🔕 **No mass mentions** — do not ping everyone, here or roles.\n\n${SEP}\n\n` +
         `Staff may remove posts that break these rules.`)] };
     if (key === 'progress')
-      return { allowedMentions: { parse: [] }, embeds: [embed(TITLES.progress, cleanProgressText(config.stickyProgressText) ||
-        `${SEP}\n\nPost your progress photo here, however small.\n\n${SEP}\n\n` +
-        `📸 **Only photos count** — a photo keeps your streak, text messages do not\n\n` +
-        `✅ **Daily wins** — setup, food, workout, study desk, goal done\n\n` +
-        `🤝 **Support others** — react and reply, small wins count too\n\n${SEP}\n\n` +
-        `${PROGRESS_STICKY_LAST_LINE}`)] };
+      // Banner embed first (purple frame, REAL PROOF ONLY), then
+      // the full rule in plain English under it (da, 2026-12-30).
+      return { allowedMentions: { parse: [] },
+        embeds: [
+          embed('', '', { author: false,
+            image: 'attachment://progress-sticky.png' }),
+          embed(TITLES.progress, cleanProgressText(config.stickyProgressText) ||
+            `${SEP}\n\nPost real proof of today's work here — your own photo, taken today, however small.\n\n${SEP}\n\n` +
+            `📸 **Real proof only** — workout, study desk, food, setup, goal done\n\n` +
+            `✅ **One photo per task** — each quest task needs its own proof photo. No proof, no XP\n\n` +
+            `🤝 **Support others** — react and reply to real work, small wins count too\n\n${SEP}\n\n` +
+            `⚠️ **Fake proof = punishment** — old, copied, edited or someone else's photo does not count. Your XP and rank will go down, quest rewards will be removed, and staff can warn or timeout you. Repeat cheating can get you banned.\n\n${SEP}\n\n` +
+            `${PROGRESS_STICKY_LAST_LINE}`),
+        ],
+        files: [progressBannerFile()] };
     return null;
   },
   schedule(channel, delay = 3_000) {
@@ -119,18 +139,21 @@ export default {
     this.scanned ??= {};
     let oldId = db.sticky[channel.id];
     if (!this.scanned[channel.id]) {
-      const title = payload.embeds[0].data.title;
+      const title = payload.embeds.map(e => e.data.title).find(Boolean);
       const hist = await channel.messages.fetch({ limit: 50 }).catch(() => null);
       if (hist) this.scanned[channel.id] = true; // failed scan retries next refresh
       oldId = hist?.find(m => m.author.id === client.user.id &&
-        [title, `🤍 ${title}`, `📸 ${title}`].includes(m.embeds[0]?.title))?.id
+        m.embeds.some(e =>
+          [title, `🤍 ${title}`, `📸 ${title}`].includes(e.title)))?.id
         || oldId;
     }
     // Edit in place when the sticky is already the bottom message
     // (boot/content refresh); only repost when it must move to bottom.
     if (oldId && channel.lastMessageId === oldId) {
       const old = await channel.messages.fetch(oldId).catch(() => null);
-      if (old && await old.edit(payload).then(() => true).catch(() => false)) {
+      if (old && await old.edit(payload.files
+          ? { ...payload, attachments: [] } : payload)
+          .then(() => true).catch(() => false)) {
         this.lastRefreshAt[channel.id] = Date.now();
         db.sticky[channel.id] = old.id; save();
         return;

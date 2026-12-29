@@ -2,7 +2,7 @@
 // Leaderboard: 3 players per page. Shop: 3 items per page, no
 // numbering, item icon + info, price where XP sits, purchase button
 // changes with the first item on the page. Guild: 3 members per page.
-import { headerCardPng, pageCardPng } from './playerCard.js';
+import { headerCardPng, pageCardPng, shopFrameCardPng } from './playerCard.js';
 import { actionButton } from './ui.js';
 import { SHOP, guildXp, rankForLevel } from './game.js';
 import { levelFromXp } from './xp.js';
@@ -169,18 +169,28 @@ export async function leaderboardPayload(ctx, db, userId, page = 0, { reuseHeade
     buttons: [arrows('lb', p, pageCount(sorted.length))] });
 }
 
-export async function shopPayload(ctx, coins, page = 0, { reuseHeader: reuse = null } = {}) {
+// Shop (da flow, 2026-12-30): one purple-frame card like the
+// quest cards, purchase/edit buttons owner-locked under it.
+// Owned perks show OWNED and their button edits for free.
+export async function shopPayload(ctx, coins, page = 0,
+  { ownerId = null, owned = [] } = {}) {
   const p = clampPage(page, SHOP.length);
   const items = SHOP.slice(p * PAGE_SIZE, p * PAGE_SIZE + PAGE_SIZE);
-  const rows = items.map(item => ({ icon: item.icon, title: item.name,
-    sub: item.use, value: `${item.price} coins` }));
-  // Static header (hosted once); the coin balance rides the footer.
-  return payload(ctx, { title: 'Shop', sub: 'Spend coins on card perks',
-    rows, footer: `Your coins: ${coins} · Press purchase, then write your value.`, reuse,
-    buttons: [
-      items.map(item => actionButton(`shop:buy:${item.id}`, `Purchase ${item.name}`, 'Primary')),
-      arrows('shop', p, pageCount(SHOP.length)),
-    ] });
+  const suffix = ownerId ? `:${ownerId}` : '';
+  return {
+    allowedMentions: { parse: [] },
+    attachments: [],
+    embeds: [ctx.embed('coin shop',
+      `🪙 **${coins} coins**\n\nPress a button below, then write your value. Bought once, editing is free in \`/profile edit\`.`,
+      { image: 'attachment://shop.png' })],
+    files: [{ attachment: shopFrameCardPng({ coins, items, owned }),
+      name: 'shop.png' }],
+    components: ctx.buttons(
+      items.map(item => actionButton(`shop:buy:${item.id}${suffix}`,
+        owned.includes(item.id) ? `Edit ${item.name} (free)`
+          : `Purchase ${item.name}`, 'Primary')),
+      arrows('shop', p, pageCount(SHOP.length))),
+  };
 }
 
 export async function guildPayload(ctx, db, guild, page = 0, { reuseHeader: reuse = null } = {}) {
