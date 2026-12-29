@@ -45,7 +45,7 @@ export function startControlApi(client, config) {
   // /context ek hi call me sab deta hai: signal, #chat ke last 8
   // message (slim), bande ki short memory, dead-chat pe mention
   // suggestion. Recent chat memory me rakha hai, Discord fetch ni.
-  const signal = { seq: 0, at: null, reason: null, userId: null, messageId: null, channelId: null };
+  const signal = { seq: 0, at: null, reason: null, userId: null, messageId: null, channelId: null, test: false };
   const recentChat = []; // {id, author, authorId, bot, content, at}
   let chatCh = null;
   const chatChannel = () => {
@@ -79,16 +79,23 @@ export function startControlApi(client, config) {
     };
     tick();
   };
-  const fire = (reason, userId = null, msg = null) => {
+  const fire = (reason, userId = null, msg = null, test = false) => {
     // Koi coalesce/wait ni (da rule) — har signal turant.
     const now = Date.now();
     signal.seq += 1; signal.at = new Date(now).toISOString(); signal.reason = reason;
+    signal.test = test;
     signal.userId = userId; // Brew sirf isi bande ki user file padhe
     signal.messageId = msg?.id ?? null;
     signal.channelId = msg?.channelId ?? chatChannel()?.id ?? null;
     startTyping();
   };
   const newMembers = new Map(); // memberId -> uski last activity time
+  // Test session (da, 2026-12-29): /welcome-test pe bot ko lage naya
+  // banda aaya hai — welcome embed module bhejta hai, signal yaha se
+  // jata hai taaki Brew asli naye bande jaisi baat kare. Conversation
+  // ki koi time limit ni — jitni ho sake utni chale; session sirf
+  // 2 ghante ki chuppi pe khatam hota hai, har message pe refresh.
+  const testSessions = new Map(); // memberId -> expiresAt
   let lastChatAt = Date.now();
   let lastDeadFireAt = 0;
   setInterval(() => {
@@ -98,6 +105,7 @@ export function startControlApi(client, config) {
       lastDeadFireAt = now; fire('dead-chat');
     }
     for (const [id, t] of newMembers) if (now - t > 2 * 3600000) newMembers.delete(id);
+    for (const [id, t] of testSessions) if (now > t) testSessions.delete(id);
   }, 10000).unref?.();
   client.on('guildMemberAdd', (mem) => {
     try {
@@ -107,6 +115,21 @@ export function startControlApi(client, config) {
       fire('new-member-join', mem.id);
     } catch { /* signal kabhi bot na giraye */ }
   });
+  client.on('interactionCreate', (i) => {
+    try {
+      if (!i.isChatInputCommand?.() || i.commandName !== 'welcome-test') return;
+      if (i.guildId !== config.guildId) return;
+      // Sirf owner/admin — command module bhi admin-only hai.
+      const isAdmin = i.user.id === i.guild?.ownerId ||
+        i.member?.permissions?.has?.('Administrator');
+      if (!isAdmin) return;
+      const target = i.options.getMember('user') || i.member;
+      if (!target || target.user.bot) return;
+      userDb.touchUser(target.user, target);
+      testSessions.set(target.id, Date.now() + 2 * 3600000);
+      fire('new-member-join', target.id, null, true);
+    } catch { /* signal kabhi bot na giraye */ }
+  });
   client.on('messageCreate', async (m) => {
     try {
       if (!m.guild || m.guildId !== config.guildId) return;
@@ -114,14 +137,19 @@ export function startControlApi(client, config) {
         recentChat.push({ id: m.id, author: m.author.username, authorId: m.author.id,
           bot: m.author.bot, content: (m.content || '').slice(0, 240),
           at: m.createdAt.toISOString() });
-        if (recentChat.length > 8) recentChat.shift();
+        if (recentChat.length > 5) recentChat.shift();
       }
       if (m.author.bot) return;
       userDb.recordMessage(m); // short memory update, message text save ni hota
       if (m.channel?.name !== 'chat') return;
       lastChatAt = Date.now();
-      // Sirf naya member — uske har message pe turant signal.
-      if (newMembers.has(m.author.id)) {
+      // Sirf naya member (ya welcome-test wala banda) — har message
+      // pe turant signal.
+      const test = testSessions.get(m.author.id);
+      if (test && Date.now() <= test) {
+        testSessions.set(m.author.id, Date.now() + 2 * 3600000); // refresh, limit ni
+        fire('new-member-chat', m.author.id, m, true);
+      } else if (newMembers.has(m.author.id)) {
         newMembers.set(m.author.id, Date.now()); // session refresh
         fire('new-member-chat', m.author.id, m);
       }
@@ -135,7 +163,7 @@ export function startControlApi(client, config) {
       if (url.pathname === '/latest') {
         // Public hai — sirf seq/time/reason, content/memory ni.
         return json(res, 200, { seq: signal.seq, at: signal.at,
-          reason: signal.reason, userId: signal.userId });
+          reason: signal.reason, userId: signal.userId, test: signal.test });
       }
       if (req.headers.authorization !== `Bearer ${key}`) return json(res, 401, { error: 'unauthorized' });
       const g = client.guilds.cache.get(url.searchParams.get('guild')) || guild();
