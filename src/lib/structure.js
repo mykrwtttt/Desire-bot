@@ -14,9 +14,10 @@ const staff = { view: false };
 
 export const STRUCTURE = [
   { category: 'start', channels: [
-    { name: 'rules', type: 'text', topic: 'Read this first. Be kind, no spam, no drama.', perms: read },
+    { name: 'entrance', type: 'text', topic: 'Start here. Rules, server map, guide and tickets.', perms: read },
     { name: 'news', type: 'text', topic: 'Server updates and announcements.', perms: read },
     { name: 'intro', type: 'text', topic: 'Introduce yourself: name, goal, current problem. No links — links only in #promotion.', perms: post },
+    { name: 'ranks', type: 'text', topic: 'How XP, levels and hunter ranks work.', perms: read },
     { name: 'lvl', type: 'text', topic: 'Level ups land here. Keep going.', perms: read },
     { name: 'bump', type: 'text', topic: 'Bump the server here and help Desire grow.', slowmode: 5,
       perms: { ...post, appCommands: true } },
@@ -68,7 +69,11 @@ export const STRUCTURE = [
   { category: 'tickets', channels: [], private: true },
 ];
 export const styledCategory = (name) => `《 ${name} 》`;
-export const normalizeName = (s) => String(s || '').toLowerCase().replace(/[《》]/g, '').trim().replace(/\s+/g, ' ').replace(/^[^a-z0-9]+・/, '');
+// Decoration-proof name: ﹒entrance -> entrance, ﹒mod-logs -> mod-logs,
+// ~ 𝘁𝗶𝗰𝗸𝗲𝘁𝘀 -> tickets (NFKD turns the bold letters back to ascii).
+export const normalizeName = (s) => String(s || '').normalize('NFKD')
+  .toLowerCase().replace(/[《》]/g, '').trim().replace(/\s+/g, ' ')
+  .replace(/^[^a-z0-9]+/, '').replace(/[^a-z0-9]+$/, '');
 
 // Removed channel cleanup: exact #daily, only inside self improvement.
 export const isRemovedDailyChannel = (ch, selfImprovementCategoryId) =>

@@ -149,8 +149,11 @@ test('structure hardcoded Desire',()=>{
   const ticketsCat=STRUCTURE.at(-1);
   assert.equal(ticketsCat.private,true); assert.deepEqual(ticketsCat.channels,[]); // only tickets go here
   const names=STRUCTURE.flatMap(g=>g.channels.map(c=>c.name));
-  for(const n of ['rules','news','intro','lvl','bump','chat','cmds','advice','progress','help','resources','partner','promotion','lounge','focus','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage'])
+  for(const n of ['entrance','news','intro','ranks','lvl','bump','chat','cmds','advice','quest','guilds','progress','help','resources','partner','promotion','lounge','focus','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage'])
     assert.ok(names.includes(n),n);
+  assert.equal(normalizeName('﹒entrance'),'entrance');
+  assert.equal(normalizeName('﹒mod-logs'),'mod-logs');
+  assert.equal(normalizeName('~   𝘁𝗶𝗰𝗸𝗲𝘁𝘀'),'tickets');
   const bump=STRUCTURE[0].channels.find(c=>c.name==='bump');
   assert.equal(bump.slowmode,5); assert.equal(bump.perms.appCommands,true); assert.equal(bump.perms.send,true); assert.equal(bump.perms.reactions,true);
   const focus=STRUCTURE[3].channels.find(c=>c.name==='focus');
@@ -372,7 +375,7 @@ import {RULES_BUTTONS,serverMapText,guideText} from '../src/lib/rulesGuide.js';
 test('rules map/guide buttons open accurate ephemeral content',()=>{
   const mention=(k)=>`<#${k}>`;
   const map=serverMapText(mention,'---');
-  for(const ch of ['rules','news','intro','lvl','bump','chat','cmds','advice','progress','help','resources','partner','promotion','lounge','focus'])
+  for(const ch of ['entrance','news','intro','ranks','lvl','bump','chat','cmds','advice','quest','guilds','progress','help','resources','partner','promotion','lounge','focus'])
     assert.match(map,new RegExp(`<#${ch}>`));
   assert.doesNotMatch(map,/bot-logs|mod-logs|storage|#learn|#pic/); // no staff, no old names
   const guide=guideText(mention,'---');
@@ -398,6 +401,19 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   assert.equal(RULES_BUTTONS.ticket,'rules:ticket');
   assert.match(src,/setCustomId\(RULES_BUTTONS\.ticket\)/);
   assert.match(src,/showModal/);
+  // Entrance card: da's exact text, banner embed below it, buttons
+  // Ticket / Server map / Guide, same message edited in place.
+  assert.match(src,/# Welcome to the server\./);
+  assert.match(src,/### ━━━ SERVER RULES/);
+  assert.match(src,/\*\*08\. Listen to staff\.\*\*/);
+  assert.match(src,/### ━━━ BEFORE YOU START/);
+  assert.match(src,/\*\*Break a rule, face the consequences\. Simple\.\*\*/);
+  assert.ok(src.indexOf('ENTRANCE_TEXT') < src.indexOf('entrance-banner.jpg'),
+    'banner below the text embed');
+  const btnOrder=[...src.matchAll(/setLabel\('(Ticket|Server map|Guide)'\)/g)].map(m=>m[1]);
+  assert.deepEqual(btnOrder,['Ticket','Server map','Guide']);
+  assert.match(src,/msg\.edit\(payload\)/); // editable, no delete + repost
+  assert.match(src,/isOwnEntranceCard/);
   const tsrc=readFileSync(new URL('../src/modules/tickets.js',import.meta.url),'utf8');
   assert.match(tsrc,/onModal/); assert.match(tsrc,/ticket:create/);
   assert.match(tsrc,/checkCooldown\?\.\('report'/);
@@ -1105,11 +1121,11 @@ test('ui buttons have handlers: streak/leaderboard/profile ephemeral',async()=>{
   }
   assert.equal(await profileModule.onButton({customId:'ticket_close'},ctx),false);
 });
-test('preserved surfaces: rules wording, bump sticky, progress last line',()=>{
+test('preserved surfaces: entrance wording, bump sticky, progress last line',()=>{
   const rules=readFileSync(new URL('../src/modules/rules.js',import.meta.url),'utf8');
-  assert.match(rules,/Respect everyone\. No hate/);
-  assert.match(rules,/Break a rule and you are out\. Simple\./);
-  assert.match(rules,/attachment:\/\/rules-banner\.jpg/);
+  assert.match(rules,/\*\*01\. Respect everyone\.\*\* No hate/);
+  assert.match(rules,/\*\*Break a rule, face the consequences\. Simple\.\*\*/);
+  assert.match(rules,/attachment:\/\/entrance-banner\.jpg/);
   assert.match(botConfig.stickyBumpText,/\[Vote on Top\.gg\]\(https:\/\/top\.gg/);
   assert.match(botConfig.stickyBumpText,/Type \/bump here/);
   assert.doesNotMatch(botConfig.stickyBumpText,/Discord\.me/);
@@ -1423,10 +1439,13 @@ test('strict links: every channel except promotion, photo-only streak',()=>{
   assert.match(auto,/Links are allowed only in #promotion/);
   assert.match(auto,/isStaff\(msg\.member\)/);
   // No contradictory wording left.
+  // Entrance text is da's exact wording (no link line there); the
+  // link rule itself stays in structure/guide/help/sticky + automod.
   for(const f of ['src/lib/structure.js','src/lib/rulesGuide.js','src/lib/help.js','src/modules/sticky.js','src/modules/rules.js']){
     const src=readFileSync(new URL('../'+f,import.meta.url),'utf8');
     assert.doesNotMatch(src,/useful links|educational\/context|self-promotion links/,f);
-    assert.match(src,/only in (?:#promotion|\$\{mention)|except #promotion|Links belong here only/,f);
+    if(f!=='src/modules/rules.js')
+      assert.match(src,/only in (?:#promotion|\$\{mention)|except #promotion|Links belong here only/,f);
   }
   // Photo-only streak matrix.
   const att=(name,contentType,size=100)=>({name,contentType,size});

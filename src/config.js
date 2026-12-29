@@ -40,7 +40,8 @@ export const config = {
     partner: chan('PARTNER_CHANNEL_ID', 'partner'),
     chat: chan('CHAT_CHANNEL_ID', 'chat'),
     news: chan('NEWS_CHANNEL_ID', 'news'),
-    rules: chan('RULES_CHANNEL_ID', 'rules'),
+    // Internal key stays 'rules'; the channel itself is ﹒entrance.
+    rules: chan('RULES_CHANNEL_ID', 'entrance'),
     welcome: chan('WELCOME_CHANNEL_ID', 'chat'),
     lounge: chan('LOUNGE_CHANNEL_ID', 'lounge'),
     focus: chan('FOCUS_CHANNEL_ID', 'focus'),

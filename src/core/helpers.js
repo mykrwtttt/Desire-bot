@@ -45,9 +45,12 @@ export function makeContext(client, config, store, extra = {}) {
     if (!c || !guild) return null;
     const ck = `${guild.id}:${key}`, hit = channelIds.get(ck);
     if (hit && guild.channels.cache.has(hit)) return guild.channels.cache.get(hit);
+    // Decoration-proof: ﹒chat matches chat, ﹒mod-logs matches
+    // mod-logs, ~ 𝘁𝗶𝗰𝗸𝗲𝘁𝘀 matches tickets.
+    const norm = (s) => String(s || '').normalize('NFKD')
+      .toLowerCase().replace(/[^a-z0-9]/g, '');
     const found = (c.id && guild.channels.cache.get(c.id)) ||
-      (c.name && guild.channels.cache.find(x => x.name.toLowerCase() === c.name ||
-        x.name.toLowerCase().endsWith('・' + c.name))) || null;
+      (c.name && guild.channels.cache.find(x => norm(x.name) === norm(c.name))) || null;
     if (found) channelIds.set(ck, found.id); else channelIds.delete(ck);
     return found;
   };
