@@ -21,6 +21,13 @@ const msgView = (m) => ({
   author: { id: m.author.id, name: m.author.username, bot: m.author.bot },
   content: m.content, createdAt: m.createdAt.toISOString(),
   attachments: [...m.attachments.values()].map((a) => a.url),
+  // Kisne kisko bola — Brew hallucinate na kare (da, 2026-12-29).
+  replyTo: m.reference?.messageId ? {
+    messageId: m.reference.messageId,
+    authorId: m.mentions?.repliedUser?.id ?? null,
+    author: m.mentions?.repliedUser?.username ?? null,
+  } : null,
+  mentions: [...(m.mentions?.users?.keys() ?? [])],
 });
 
 export function startControlApi(client, config) {
@@ -174,30 +181,63 @@ export function startControlApi(client, config) {
       if (m.channel?.name === 'chat') {
         recentChat.push({ id: m.id, author: m.author.username, authorId: m.author.id,
           bot: m.author.bot, content: (m.content || '').slice(0, 240),
-          at: m.createdAt.toISOString() });
+          at: m.createdAt.toISOString(),
+          // Kisne kisko bola pakka dikhe — hallucinate ni (da, 2026-12-29).
+          replyTo: m.reference?.messageId ? {
+            messageId: m.reference.messageId,
+            authorId: m.mentions?.repliedUser?.id ?? null,
+            author: m.mentions?.repliedUser?.username ?? null,
+          } : null,
+          mentions: [...(m.mentions?.users?.keys() ?? [])] });
         if (recentChat.length > 5) recentChat.shift();
       }
       if (m.author.bot) return;
       userDb.recordMessage(m); // short memory update, message text save ni hota
+      // Hallucinate fix (da, 2026-12-29): da ne Aarush ko reply
+      // karke "wait ruk" bola, bot ne apne liye samajh ke reply kar
+      // diya. Wajah: session (mention/test/new-member/revive) khula
+      // ho to bande ka HAR #chat message signal bhejta tha, chahe
+      // wo kisi aur ko reply kar raha ho. Ab pakka rule:
+      // message kisi aur ke message ka reply hai -> wo usi bande
+      // ke liye hai, bot ke liye ni. Signal bilkul ni jayega,
+      // session ho ya na ho. Sirf do case bot ke hain:
+      // 1) reply bot ke APNE message id pe ho (author id check),
+      // 2) text me saaf @Desire mention likha ho.
+      // Dhyaan: reply-ping se mentions.users me replied banda aa
+      // jata hai, isliye mention sirf content ke <@id> se check
+      // karo, mentions list se ni.
+      const botId = client.user?.id;
+      const explicitMention = botId &&
+        (m.content || '').includes(`<@${botId}>`);
+      if (botId && m.reference?.messageId && !explicitMention) {
+        // repliedUser cache se mil jata hai; na mile to fetch.
+        let refAuthorId = m.mentions?.repliedUser?.id ?? null;
+        if (!refAuthorId) {
+          const ref = await m.channel.messages
+            .fetch(m.reference.messageId).catch(() => null);
+          refAuthorId = ref?.author?.id ?? null;
+        }
+        if (refAuthorId === botId) {
+          // Bot ke message ko reply: @mention jaisa hi, turant
+          // signal, koi wait ni, session khul jata hai.
+          if (m.channel?.name === 'chat') lastChatAt = Date.now();
+          testSessions.set(m.author.id, Date.now() + 2 * 3600000);
+          fire('reply-to-bot', m.author.id, m);
+        } else {
+          // Dusre bande ko reply — bot ka kaam ni, signal ni.
+          // Chat active hai bas itna note karo.
+          if (m.channel?.name === 'chat') lastChatAt = Date.now();
+        }
+        return;
+      }
       // @Desire mention: kisi bhi text channel me, turant signal,
       // koi wait ni. Session bhi khul jata hai taaki uske agle
       // #chat message pe baat chalti rahe (2 ghante chuppi = band).
-      if (client.user && m.mentions?.users?.has(client.user.id)) {
+      if (explicitMention) {
         if (m.channel?.name === 'chat') lastChatAt = Date.now();
         testSessions.set(m.author.id, Date.now() + 2 * 3600000);
         fire('mention', m.author.id, m);
         return;
-      }
-      // Bot ke message ko reply (da, 2026-12-29): @mention jaisa hi,
-      // turant signal, koi wait ni, session khul jata hai.
-      if (client.user && m.reference?.messageId) {
-        const ref = await m.channel.messages.fetch(m.reference.messageId).catch(() => null);
-        if (ref && ref.author.id === client.user.id) {
-          if (m.channel?.name === 'chat') lastChatAt = Date.now();
-          testSessions.set(m.author.id, Date.now() + 2 * 3600000);
-          fire('reply-to-bot', m.author.id, m);
-          return;
-        }
       }
       if (m.channel?.name !== 'chat') return;
       lastChatAt = Date.now();
