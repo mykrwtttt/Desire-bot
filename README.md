@@ -1,118 +1,13 @@
-# Desire Bot — Node.js (discord.js) for HostMyBot
+# Desire bot
 
-Custom Desire bot: server ka sab kuch ek hi bot manage karta hai — welcome,
-levels, automod, tickets, sticky, supporter, partner, streak **aur real
-music**. **Sab Desire ke liye hardcoded hai** — guild, channels/roles by
-name, setup-on-boot. Sirf bot token host env/secret se aata hai.
-Settings hardcoded/stateless defaults hai (koi /setup command ni).
-HostMyBot free default is 256MB RAM / 50% CPU / 512MB storage, so the stack
-is kept light (see Music).
+Custom Discord bot for Desire | Self Improvement.
+Gamified self-improvement: daily quests, proof photos, XP, coins,
+ranks E to SS, streaks, guilds, shop and hunter profile cards.
 
-## Features (src/modules/, one file per feature)
+Node.js + discord.js. Hosted on HostMyBot.
+Start: `npm start` (needs DISCORD_TOKEN in the host env).
+Tests: `npm test`.
 
-- **welcome**: single welcome embed in #chat (auto-delete 30 minutes) + DM embed; leave embed is DM only, with a blue [Click here to join again] rejoin link. English, no timestamp/title emoji; admin `/welcome-test [user]` and `/leave-test [user]` simulate them
-  + log; autorole `member` + `updates` on join. Leave DM is best-effort
-  (Discord may block DMs after leaving); the log always happens.
-- **levels**: 15–25 XP/message, 60s cooldown, level-ups in #lvl, roles at
-  lvl 5 / lvl 10 / lvl 25 (`mod`). `/rank [user]`, admin `/xp add|remove|set`, `/setlevel`.
-- **automod**: invite links, mention spam, flood, repeats (caps allowed).
-  Flagged message delete + log. Staff exempt.
-- **social**: `/ping`, `/partner`,
-  `/partner looking|found` looking-for-partner role.
-- **tickets**: `/report [reason]` private channel (user + mod/admin + owner), grey
-  close button, no panel, one open ticket per user.
-- **sticky**: #intro + #pic sticky embeds, reposted (debounced).
-- **supporter**: exact target — **50 messages in #help threads + 3 posts in
-  #learn** = `supporter` role. `/supporter` progress.
-- **music**: real playback, below.
-
-## Music
-
-`/play /skip /stop /pause /resume /queue /volume /nowplaying /loop /shuffle /247`
-(commands run in #cmds like everything else).
-
-- `play <name>` = YouTube search with autocomplete suggestions;
-  YouTube links/playlists work too (YouTube only — other
-  links get a clean refusal)
-  (playlist capped at 50, queue capped by `MUSIC_MAX_QUEUE`, default 100).
-- Bot joins **your** voice channel, or **#lounge** if you're not in voice
-  (`LOUNGE_CHANNEL_ID` env, else channel named `lounge`). **#focus stays
-  silent** — music there is refused. Auto-leaves when the channel empties
-  (60s) or the queue ends (`MUSIC_IDLE_LEAVE_SEC`, default 120).
-- Stack, chosen light for 256MB: **yt-dlp** extractor engine for
-  YouTube search + stream (`scripts/fetch-ytdlp.mjs` fetches the
-  verified standalone yt-dlp on install) + **@discordjs/voice** +
-  **opusscript** + **ffmpeg-static**.
-- Honest limits: if a YouTube song fails the bot reports instead
-  of crashing. Keep yt-dlp updated (reinstall).
-  One stream at a time per server; no volume control (keeps CPU low).
-
-## Adding upcoming features
-
-1. Copy `src/modules/_template.js.example` → `src/modules/<name>.js`
-   (hooks: `register`, `onMessage`, `onThreadCreate`, `onVoiceState`,
-   `onCommand`, `onButton`; ctx = client/config/db/embed/roleOf/log/isStaff/isOwner).
-2. Add one import + line in `src/modules/index.js`.
-3. Add its slash definition in `src/lib/commands.js`.
-Turn any feature off without code change: `DISABLE_FEATURES=music,sticky`.
-
-## Setup (pehle ye karo)
-
-1. Bot ko server me add karo, `normal bot` role do (roles it grants se
-   upar rakho). Permissions: View/Send/Embed/Read History, Manage Messages,
-   Manage Channels, Manage Roles, Connect + Speak (music).
-   Developer Portal me **Server Members** + **Message Content** intents ON.
-2. Host env me sirf `DISCORD_TOKEN` dalo (kabhi chat/files me ni).
-3. Bot khud server state dekh ke setup kar lega (channels/roles by name).
-4. Test: `/ping /rank /partner /supporter` cmds me, `/report`
-   ticket open/close, join/leave log, sticky intro/progress, `/play`.
-   Purane bots tab tak rakho jab tak har feature verify na ho; listing/bump
-   bots kabhi mat hatao iske liye.
-
-## GitHub Actions temp test (try karne ke liye)
-
-Repo secret `DISCORD_TOKEN` add karo (Settings → Secrets and variables →
-Actions; optional `OWNER_ID`), fir Actions tab → **temp-test bot** →
-Run workflow → duration. Bot utni der online rahega, `/setup` wahi se
-try karo. Ye permanent hosting ni hai: run khatam = bot offline, aur
-`data/` save ni rehta, isliye setup/XP har run fresh hoga.
-
-## HostMyBot deploy
-
-Folder upload karo bina `node_modules/`, `bin/`, `.env`, `data/`.
-Startup `src/index.js`, install `npm install`, Node ≥ 18, env me sirf
-`DISCORD_TOKEN`. Baaki sab `/setup` se.
-
-## Data
-
-Stateless boot: server hi source of truth hai. Token daal ke naye host
-pe chalao to rules/sticky embeds history scan se mil jate hai, levels
-level-roles se seed hote hai, supporter counts help/resources forums
-scan karke rebuild hote hai, open tickets channels se rediscover hote
-hai. `data/db.json` sirf streak, warnings aur exact XP ke liye
-chahiye; `data/config.json` /setup settings ke liye. Dono backup rakho,
-par data kho bhi jaye to server setup dobara ban jata hai.
-Music startup pe YouTube search self-test karta hai aur result #bot-logs me bhejta hai.
-Music queue is in-memory only (restart = queue clear, by design).
-
-## Tests
-
-```sh
-npm test   # XP, automod, streak, partner, supporter, commands, queue, music, setup
-```
-
-## Hardcoded Desire setup (2026-12-28)
-Guild 1586045686862970973, channels/roles by name, invite, bump sticky — sab hardcoded.
-Naye host pe: files copy karo, sirf `DISCORD_TOKEN` set karo. Bot boot pe khud
-setup-on-boot chalata hai: missing 《 category 》/channels/roles banata hai, topics,
-permissions, slowmode (progress+bump 5s), forum tags/guidelines, order fix karta hai.
-Kuch delete ni karta, dobara chalana safe hai.
-GitHub Actions temporary hosting: `.github/workflows/desire-bot.yml`
-(schedule har 6 ghante, ek run ~5h50m, data actions/cache me persist).
-Bot invite permissions chahiye: Manage Channels, Manage Roles, Manage Messages,
-Send Messages, Embed Links, Attach Files, Read Message History, Connect, Speak.
-Developer Portal intents: Server Members + Message Content ON.
-
-## Music source
-
-YouTube only. SoundCloud/other links are refused cleanly.
+Server structure is owner-managed; the bot finds channels and roles
+by name and never reorders or recreates the template.
+Member links are not allowed anywhere.

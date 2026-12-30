@@ -4,10 +4,6 @@ import {xpForLevel,levelFromXp,levelProgress,xpGain,canGainXp} from '../src/lib/
 import {checkContent,isFlooding,hasLink} from '../src/lib/automod.js';
 import {nextStreak,istDateString} from '../src/lib/social.js';
 import {bumpSupporter,supporterProgress} from '../src/lib/supporter.js';
-import {GuildQueue,formatDuration} from '../src/lib/queue.js';
-import {parseQuery,autocompleteChoices} from '../src/lib/musicQuery.js';
-import {trackFromVideo} from '../src/lib/youtube.js';
-import {applySetting,parseValue,serializeSettings,applySettingsFile} from '../src/lib/settings.js';
 
 test('xp curve',()=>{
   assert.equal(xpForLevel(0),0); assert.equal(xpForLevel(1),100);
@@ -42,107 +38,10 @@ test('supporter help50+learn3',()=>{
 test('commands defined',()=>{
   assert.deepEqual(COMMANDS.map(c=>c.name),
     ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
-     'slowmode','lock','unlock','play','skip','stop','queue','pause','resume','247','volume',
+     'slowmode','lock','unlock',
      'profile','leaderboard','xp','setlevel','level','partner','report','streak','supporter',
-     'nowplaying','loop','shuffle','translate','Translate to English','warnings','embed','quest','quest-list','quest-test','coins','guild','announce']);
+     'translate','Translate to English','warnings','embed','quest','quest-list','quest-test','coins','guild','announce']);
 });
-test('music queue',()=>{
-  const q=new GuildQueue(3), t=n=>({title:n,url:'https://youtu.be/'+n});
-  assert.equal(q.add([t('a'),t('b'),t('c'),t('d')]),3); // cap
-  assert.equal(q.next().title,'a');
-  assert.equal(q.skip().title,'b');
-  q.loop='track'; assert.equal(q.next().title,'b'); // repeat
-  assert.equal(q.skip().title,'c');                 // skip ignores track loop
-  q.loop='off'; assert.equal(q.next(),null);
-  q.add([t('x'),t('y')]); q.next(); q.loop='queue';
-  assert.equal(q.next().title,'y'); assert.equal(q.next().title,'x'); // wraps
-  assert.equal(q.remove(1).title,'y'); assert.equal(q.remove(9),null);
-  q.clear(); assert.equal(q.size,0); assert.equal(q.loop,'off');
-  assert.equal(formatDuration(0),'live'); assert.equal(formatDuration(65),'1:05');
-  assert.equal(formatDuration(3661),'1:01:01');
-});
-test('music query parse (YouTube only)',()=>{
-  assert.deepEqual(parseQuery('lofi beats'),{kind:'search',source:'youtube',target:'lofi beats'});
-  assert.deepEqual(parseQuery('yt: lofi'),{kind:'search',source:'youtube',target:'lofi'});
-  assert.equal(parseQuery('sc: lofi').kind,'unsupported');
-  assert.deepEqual(parseQuery('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),{kind:'url',source:'youtube',target:'dQw4w9WgXcQ'});
-  assert.deepEqual(parseQuery('https://www.youtube.com/playlist?list=PLabc123'),{kind:'playlist',source:'youtube',target:'PLabc123'});
-  assert.equal(parseQuery('https://soundcloud.com/a/b').kind,'unsupported');
-  assert.equal(parseQuery('https://example.com/x').kind,'unsupported');
-  const tracks=[trackFromVideo({id:'dQw4w9WgXcQ',title:'B',duration:{seconds:125}},'u1')];
-  assert.equal(tracks[0].source,'youtube');
-  const choices=autocompleteChoices(tracks);
-  assert.match(choices[0].name,/B · 2:05 · YouTube/);
-  assert.equal(choices[0].value,'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
-  assert.ok(choices.every(c=>c.name.length<=100&&c.value.length<=100));
-});
-
-import {musicFailText} from '../src/lib/youtube.js';
-test('music fail text is YouTube only',()=>{assert.match(musicFailText(),/YouTube/);});
-
-import {MUSIC_PAUSED,MUSIC_PAUSED_TEXT} from '../src/lib/musicQuery.js';
-import musicModule from '../src/modules/music.js';
-test('music paused: commands say Working on it, no play attempt',async()=>{
-  assert.equal(MUSIC_PAUSED,true);
-  assert.match(MUSIC_PAUSED_TEXT,/^Working on it\./);
-  const ctx={embed:(title,desc)=>({title,desc}),config:{guildId:'g1'}};
-  for(const commandName of musicModule.commands){
-    let payload=null;
-    const interaction={commandName,guild:{id:'g1'},
-      // Any play/search attempt would read options first; make it blow up.
-      options:{getString(){throw new Error('must not read options while paused');},
-               getInteger(){throw new Error('must not read options while paused');}},
-      reply:async(p)=>{payload=p;}};
-    await musicModule.onCommand(interaction,ctx);
-    assert.equal(payload.flags,64,commandName);
-    assert.equal(payload.embeds[0].title,'music',commandName);
-    assert.equal(payload.embeds[0].desc,MUSIC_PAUSED_TEXT,commandName);
-  }
-  // Autocomplete suggests nothing and does not search.
-  let choices=null;
-  await musicModule.onAutocomplete({options:{getFocused(){throw new Error('must not search while paused');}},
-    respond:async(c)=>{choices=c;}},ctx);
-  assert.deepEqual(choices,[]);
-  // !prefix music commands route to the same paused reply.
-  let sent=null;
-  const handled=await musicModule.onMessage(
-    {content:'!play lofi beats',guild:{id:'g1'},member:{},author:{id:'u1'},
-     channel:{send:async(p)=>{sent=p; return {edit:async()=>{}};}}},ctx);
-  assert.equal(handled,false);
-  assert.equal(sent.embeds[0].desc,MUSIC_PAUSED_TEXT);
-});
-
-test('internal settings (hardcoded Desire defaults)',()=>{
-  const cfg={channels:{cmds:{id:'',name:'cmds'}},
-    roles:{member:{id:'',name:'member'}},disabledFeatures:[],xpExcludeIds:['9'],
-    automodDelete:false,invite:'',ownerId:'',musicMaxQueue:100,musicIdleLeaveSec:120,
-    supporterHelpTarget:50,supporterLearnTarget:3,xpCooldownSec:60,
-    stickyBumpTitle:'x'};
-  // fill rest of channel/role keys like real config
-  for(const k of ['help','resources','intro','progress','advice','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage']) cfg.channels[k]={id:'',name:k};
-  for(const k of ['updates','supporter','mod','admin','bump']) cfg.roles[k]={id:'',name:k};
-  assert.equal(applySetting(cfg,'channel','cmds','111').ok,true);
-  assert.equal(cfg.channels.cmds.id,'111');
-  assert.equal(applySetting(cfg,'channel','nope','1').ok,false);
-  assert.equal(applySetting(cfg,'role','member','222').ok,true);
-  assert.equal(applySetting(cfg,'value','automod-delete','on').value,true);
-  assert.equal(cfg.automodDelete,true);
-  assert.equal(applySetting(cfg,'value','supporter-help','10').ok,true);
-  assert.equal(cfg.supporterHelpTarget,10);
-  assert.equal(parseValue('music-max-queue','9999').ok,false);
-  assert.equal(parseValue('automod-delete','maybe').ok,false);
-  assert.equal(applySetting(cfg,'feature','music',false).ok,true);
-  assert.deepEqual(cfg.disabledFeatures,['music']);
-  const saved=serializeSettings(cfg);
-  assert.equal(saved.channels.cmds,'111'); assert.equal(saved.features.music,false);
-  const cfg2=JSON.parse(JSON.stringify(cfg));
-  cfg2.channels.cmds.id=''; cfg2.disabledFeatures=[]; cfg2.supporterHelpTarget=50;
-  applySettingsFile(cfg2,saved);
-  assert.equal(cfg2.channels.cmds.id,'111');
-  assert.deepEqual(cfg2.disabledFeatures,['music']);
-  assert.equal(cfg2.supporterHelpTarget,10);
-});
-
 import {STRUCTURE,ROLES,styledCategory,normalizeName,isRemovedDailyChannel} from '../src/lib/structure.js';
 test('structure hardcoded Desire',()=>{
   assert.deepEqual(STRUCTURE.map(g=>g.category),['start','social','self improvement','voice','staff','tickets']);
@@ -198,10 +97,6 @@ test('ui + help fields',()=>{
   assert.equal(progressBar(0,10),'▱'.repeat(12));
   assert.equal(progressBar(10,10),'▰'.repeat(12));
   assert.equal(pct(1,4),25);
-});
-test('track thumbnail kept',()=>{
-  const t=trackFromVideo({id:'dQw4w9WgXcQ',title:'A',thumbnails:[{url:'https://i.ytimg.com/x.jpg'}]},'u1');
-  assert.equal(t.thumbnail,'https://i.ytimg.com/x.jpg');
 });
 
 import {nextProgressStreak,streakNoticeKind,markStreakNotice,streakNoticeText} from '../src/lib/streak.js';
@@ -280,11 +175,6 @@ test('admin xp commands + settings',()=>{
   for (const n of ['welcome-test','leave-test','partner-test','support-test','test'])
     assert.equal(COMMANDS.find(x=>x.name===n),undefined,n+' removed');
 });
-test('247 command + music-247 setting',()=>{
-  const c=COMMANDS.find(x=>x.name==='247');
-  assert.ok(c); assert.equal(c.default_member_permissions,'16');
-  assert.equal(COMMANDS.find(x=>x.name==='setup'),undefined);
-});
 
 import {validateCommands,isMeaningful,contentHash,dailyCap} from '../src/lib/anticheat.js';
 test('anticheat: meaningful, hash, caps, automod bypass, command validation',()=>{
@@ -355,11 +245,8 @@ test('forum roles + lifecycle', () => {
   assert.doesNotMatch(ssrc,/buddy/i);
 });
 
-import {WELCOME_DELETE_MS,cleanWelcomeText} from '../src/lib/welcomeText.js';
 import {readFileSync} from 'node:fs';
 test('plain welcome, DM guide, leave DM only, join button',()=>{
-  assert.equal(WELCOME_DELETE_MS,30*60_000);
-  assert.equal(cleanWelcomeText('Hi\n\nA small, real community. People here actually know each other.'),'Hi');
   assert.doesNotMatch(APP_DESCRIPTION,/small.*community|know each other/i);
   const src=readFileSync(new URL('../src/modules/welcome.js',import.meta.url),'utf8');
   assert.doesNotMatch(src,/A small, real community\. People here actually know each other/);
@@ -379,8 +266,6 @@ test('plain welcome, DM guide, leave DM only, join button',()=>{
   assert.doesNotMatch(welcome,/setTimeout|\.delete\(/);
   assert.match(welcome,/memberCount: g\.memberCount/); // count on card
   assert.doesNotMatch(welcome,/you are member/);
-  assert.equal(cleanWelcomeText('Welcome, you are member **#18**.\n\n👋 Give us your intro in <#123>.'),'');
-  assert.equal(cleanWelcomeText('Stay consistent.\n\nGive us your intro in <#123>.'),'Stay consistent.');
 });
 
 import {RULES_BUTTONS,serverMapText,guideText,splitEmbedText} from '../src/lib/rulesGuide.js';
@@ -850,7 +735,7 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   // handler gate must match the real permission, prefix included.
   for(const name of ['purge','kick','timeout','untimeout','warn','warnings','announce'])
     assert.equal(canUseCommand(name,mod,gates),true,`mod ${name}`);
-  for(const name of ['ban','slowmode','lock','unlock','247'])
+  for(const name of ['ban','slowmode','lock','unlock'])
     assert.equal(canUseCommand(name,mod,gates),false,`mod lacks perm ${name}`);
   // A stray permission without staff role is not staff.
   assert.equal(canUseCommand('ban',permOnly,gates),false);
@@ -865,7 +750,6 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   assert.equal(cd.check('k',10,11000),0);
   assert.equal(cooldownKey('partner',{userId:'u1',subcommand:'looking'}),
     cooldownKey('partner',{userId:'u1',subcommand:'found'}));
-  assert.equal(cooldownKey('play',{userId:'u1'}),cooldownKey('skip',{userId:'u1'}));
   assert.equal(cooldownKey('translate',{userId:'u1'}),
     cooldownKey('Translate to English',{userId:'u1'}));
   assert.notEqual(cooldownKey('ban',{userId:'m1',targetId:'a'}),
@@ -1138,24 +1022,23 @@ import {HELP_PAGES,helpPagesFor,helpPage,helpComponents,helpCustomId,parseHelpCu
 test('paginated help: pages, visibility, buttons, invoker-only, expiry',()=>{
   // Page order/count per visibility level.
   assert.deepEqual(helpPagesFor(0).map(p=>p.id),
-    ['overview','member','progress','support','utility','music']);
+    ['overview','member','progress','support','utility']);
   assert.deepEqual(helpPagesFor(1).map(p=>p.id),
-    ['overview','member','progress','support','utility','music','staff']);
+    ['overview','member','progress','support','utility','staff']);
   assert.deepEqual(helpPagesFor(2).map(p=>p.id),
-    ['overview','member','progress','support','utility','music','staff','admin']);
+    ['overview','member','progress','support','utility','staff','admin']);
   // Members never see staff/admin commands, overview included.
   for(let i=0;i<helpPagesFor(0).length;i++){
     const v=helpPage(0,i);
     assert.doesNotMatch(v.description,/\/purge|\/ban|\/xp|\/welcome-test|Staff|Admin/,v.id);
-    assert.equal(v.footer,`${i+1} of 6 • Desire`);
+    assert.equal(v.footer,`${i+1} of 5 • Desire`);
     assert.match(v.title,/^Help — /);
     assert.doesNotMatch(v.title,/[\p{Extended_Pictographic}]/u);
     assert.doesNotMatch(v.description,/<@[!&]?\d+>|@everyone|@here/);
   }
-  assert.match(helpPage(1,6).description,/\/purge/);
-  assert.doesNotMatch(helpPage(1,6).description,/\/xp/); // staff, not admin
-  assert.match(helpPage(2,7).description,/\/xp/);
-  assert.match(helpPage(0,5).description,/paused for now/); // music truthful
+  assert.match(helpPage(1,5).description,/\/purge/);
+  assert.doesNotMatch(helpPage(1,5).description,/\/xp/); // staff, not admin
+  assert.match(helpPage(2,6).description,/\/xp/);
   // Prev/Home disabled on first page, Next disabled on last.
   const first=helpComponents({ownerId:'111',level:0,page:0,issuedAt:1000});
   assert.equal(first[0][0].kind,'select');
@@ -1163,7 +1046,7 @@ test('paginated help: pages, visibility, buttons, invoker-only, expiry',()=>{
   assert.equal(first[0][0].options[0].default,true);
   assert.deepEqual(first[1].map(b=>[b.label,b.disabled]),
     [['Previous',true],['Home',true],['Next',false]]);
-  const last=helpComponents({ownerId:'111',level:2,page:7,issuedAt:1000});
+  const last=helpComponents({ownerId:'111',level:2,page:6,issuedAt:1000});
   assert.deepEqual(last[1].map(b=>[b.label,b.disabled]),
     [['Previous',false],['Home',false],['Next',true]]);
   // Press resolution: next/prev/home/select, clamped at both ends.
@@ -1172,16 +1055,16 @@ test('paginated help: pages, visibility, buttons, invoker-only, expiry',()=>{
   assert.equal(resolveHelpPress(st('next'),{userId:'111',currentLevel:0,now:2000}).page,1);
   assert.equal(resolveHelpPress(st('prev'),{userId:'111',currentLevel:0,now:2000}).page,0);
   assert.equal(resolveHelpPress(st('home',4),{userId:'111',currentLevel:0,now:2000}).page,0);
-  assert.equal(resolveHelpPress(st('select'),{userId:'111',currentLevel:0,selectValue:'music',now:2000}).page,5);
-  assert.equal(resolveHelpPress(st('next',5),{userId:'111',currentLevel:0,now:2000}).page,5);
+  assert.equal(resolveHelpPress(st('select'),{userId:'111',currentLevel:0,selectValue:'utility',now:2000}).page,4);
+  assert.equal(resolveHelpPress(st('next',4),{userId:'111',currentLevel:0,now:2000}).page,4);
   // Invoker-only, expiry, garbage state, demoted staff cannot keep browsing.
   assert.equal(resolveHelpPress(st('next'),{userId:'222',currentLevel:0,now:2000}).error,'not-yours');
   assert.equal(resolveHelpPress(st('next',0,'111',1000),{userId:'111',currentLevel:0,now:1000+HELP_TTL_MS+1}).error,'expired');
   assert.equal(resolveHelpPress(parseHelpCustomId('help:v1:bad'),{userId:'111',now:2000}).error,'expired');
-  assert.equal(resolveHelpPress(st('select',6),{userId:'111',currentLevel:0,selectValue:'staff',now:2000}).error,'expired');
+  assert.equal(resolveHelpPress(st('select',5),{userId:'111',currentLevel:0,selectValue:'staff',now:2000}).error,'expired');
   // Footer renders through the shared embed builder, still no timestamp.
   const e=buildEmbed(helpPage(0,0).title,helpPage(0,0).description,{footer:helpPage(0,0).footer});
-  assert.equal(e.data.footer.text,'1 of 6 • Desire');
+  assert.equal(e.data.footer.text,'1 of 5 • Desire');
   assert.equal(e.data.timestamp,undefined);
   assert.equal(e.data.author.name,'Desire');
 });
@@ -1197,7 +1080,7 @@ test('paginated help module: invoker-only buttons edit same message',async()=>{
   await mod.run('help',{},{guild,member,channel:{id:'c1'},reply:async p=>{payload=p;}},ctx);
   assert.equal(payload.files[0].name,'help.png'); // HELP panel overview
   assert.equal(payload.embeds[0].title,'');
-  assert.equal(payload.embeds[0].footer,'1 of 6 • Desire');
+  assert.equal(payload.embeds[0].footer,'1 of 5 • Desire');
   assert.deepEqual(payload.allowedMentions,{parse:[]});
   assert.equal(payload.components[0][0].kind,'select');
   const nextId=payload.components[1][2].customId;
@@ -1207,7 +1090,7 @@ test('paginated help module: invoker-only buttons edit same message',async()=>{
     update:async p=>{updated=p;},reply:async()=>{throw new Error('should update');}};
   assert.equal(await mod.onButton(press,ctx),true);
   assert.equal(updated.embeds[0].title,'Help — Member');
-  assert.equal(updated.embeds[0].footer,'2 of 6 • Desire');
+  assert.equal(updated.embeds[0].footer,'2 of 5 • Desire');
   // Someone else presses: ephemeral denial, no update.
   let denied=null;
   const other={...press,user:{id:'222'},member:{id:'222',staff:false,admin:false},
@@ -1220,7 +1103,7 @@ test('paginated help module: invoker-only buttons edit same message',async()=>{
   let staffPayload=null;
   await mod.run('help',{},{guild,member:{id:'333',staff:true,admin:false},
     channel:{id:'c1'},reply:async p=>{staffPayload=p;}},ctx);
-  assert.equal(staffPayload.embeds[0].footer,'1 of 7 • Desire');
+  assert.equal(staffPayload.embeds[0].footer,'1 of 6 • Desire');
   assert.ok(staffPayload.components[0][0].options.some(o=>o.value==='staff'));
   assert.ok(!staffPayload.components[0][0].options.some(o=>o.value==='admin'));
 });
@@ -1281,7 +1164,7 @@ test('button spam guard: rapid clicks register once, latest select wins',async()
   const g4=new ButtonGuard();
   const h1=g4.acquire({interactionId:'h1',customId:'help:v1:u1:0:0:next',userId:'u1',messageId:'mh',channelId:'c1',now:0,payload:{id:'h1'}});
   assert.equal(h1.ok,true);
-  const q1=g4.acquire({interactionId:'h2',customId:'help:v1:u1:0:1:select',userId:'u1',messageId:'mh',channelId:'c1',now:0,payload:{id:'h2',values:['music']}});
+  const q1=g4.acquire({interactionId:'h2',customId:'help:v1:u1:0:1:select',userId:'u1',messageId:'mh',channelId:'c1',now:0,payload:{id:'h2',values:['utility']}});
   const q2=g4.acquire({interactionId:'h3',customId:'help:v1:u1:0:1:select',userId:'u1',messageId:'mh',channelId:'c1',now:0,payload:{id:'h3',values:['support']}});
   assert.equal(q1.queued,true); assert.equal(q2.queued,true);
   assert.deepEqual(h1.release(0),{id:'h3',values:['support']}); // latest only

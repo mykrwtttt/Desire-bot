@@ -4,7 +4,6 @@
 import { SEP, bullets, polishedBody, section } from './ui.js';
 
 export const HELP_TTL_MS = 15 * 60_000;
-export const HELP_LEVEL = { member: 0, staff: 1, admin: 2 };
 
 const cmd = (name, use) => `**\`${name}\`** — ${use}`;
 
@@ -64,18 +63,6 @@ export const HELP_PAGES = [
     note: 'Prefix also works for utility: `!ping`, `!stats`, `!help`.',
   },
   {
-    id: 'music', title: 'Music', level: 0, emoji: '🎧',
-    intro: 'Music is paused for now — working on it. It will be back soon.',
-    lines: [
-      cmd('/play <song>', 'play or queue a song'),
-      cmd('/skip · /stop · /pause · /resume', 'playback controls'),
-      cmd('/queue', 'show the queue'),
-      cmd('/volume <0-150>', 'set volume'),
-      cmd('/nowplaying · /loop · /shuffle', 'now playing, loop mode, shuffle'),
-    ],
-    note: 'While music is paused, every music command replies with the working-on-it message.',
-  },
-  {
     id: 'staff', title: 'Staff', level: 1, emoji: '🛡️',
     intro: 'Staff tools. Each command also needs its matching Discord permission.',
     lines: [
@@ -89,7 +76,6 @@ export const HELP_PAGES = [
       cmd('/announce <message> [channel] [ping]', 'post an announcement, default #news'),
       cmd('/embed type:welcome|leave|greet', 'edit that message with live preview, then save'),
       cmd('/slowmode <seconds> · /lock · /unlock', 'channel controls'),
-      cmd('/247', 'music 24/7 toggle, while music is paused it replies working-on-it'),
     ],
     note: 'Prefix works too: `!purge 100`, `!ban @user reason`, `!timeout @user 1h`, `!lock`. Every action logs once to #mod-logs.',
   },
@@ -156,7 +142,6 @@ export function parseHelpCustomId(customId) {
   };
 }
 
-export const isHelpCustomId = (customId) => !!parseHelpCustomId(customId);
 
 // Resolve a button/select press to the next page, or a clean error.
 // currentLevel is recomputed live so a demoted member can never keep

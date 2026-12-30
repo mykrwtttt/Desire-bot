@@ -1,4 +1,5 @@
 import { Events, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, EmbedBuilder } from 'discord.js';
+import { fetchAvatar } from '../lib/shared.js';
 import { createHash } from 'node:crypto';
 import { istDateString, graceDateFor } from '../lib/social.js';
 import { proofFreshness, perceptualHash, nearDuplicateProof,
@@ -6,18 +7,10 @@ import { proofFreshness, perceptualHash, nearDuplicateProof,
 import { ageGate } from '../lib/anticheat.js';
 import { emptyState, PANEL_COLORS } from '../lib/ui.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
-import { levelFromXp, levelProgress } from '../lib/xp.js';
+import { levelFromXp } from '../lib/xp.js';
 import { hasProgressPhoto } from '../lib/streak.js';
-import { progressBar, pct } from '../lib/ui.js';
-import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, questFor,
-  questsFor, ensureGame, ensureQuests, completeQuest, revokeQuestItem, applyPenalty, QUEST_DAILY_CAP, awardCoins, SHOP, buyPerk,
-  createGuild, joinGuild, leaveGuild, renameGuild,
-  deleteGuild, kickGuildMember, transferGuild, guildLeaderboard,
-  guildInviteBlock, guildInviteState, GUILD_MAX,
-  guildXp, helpProofOk, replyProofOk,
-  focusProofOk, GOAL_BUTTONS, ownedPerks, activeGoals, questTaskCount,
-  selectedGoals, toggleGoal, startGoals, promoteNextGoals, rankLabel,
-  refundGracePenalty, perkValueText } from '../lib/game.js';
+
+import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, GOALS, questsFor, ensureGame, ensureQuests, completeQuest, revokeQuestItem, applyPenalty, awardCoins, SHOP, buyPerk, createGuild, joinGuild, leaveGuild, renameGuild, deleteGuild, kickGuildMember, transferGuild, guildLeaderboard, guildInviteBlock, guildInviteState, GUILD_MAX, guildXp, helpProofOk, replyProofOk, focusProofOk, GOAL_BUTTONS, ownedPerks, activeGoals, selectedGoals, toggleGoal, startGoals, promoteNextGoals, rankLabel, refundGracePenalty, perkValueText } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
 import { questCardPng, questOptionsCardPng, coinsCardPng, guildInviteCardPng,
   topGuildsCardPng, guildMembersCardPng } from '../lib/playerCard.js';
@@ -75,16 +68,6 @@ const nextQuest = (quests) => quests[0];
 // the purple-frame quest card image with the round pfp top-center.
 // ping=true for channel posts; interaction replies show the mention
 // without pinging the player themselves.
-async function fetchAvatar(user) {
-  try {
-    const url = user?.displayAvatarURL?.({ extension: 'png', size: 256 });
-    if (url) {
-      const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
-      if (res.ok) return Buffer.from(await res.arrayBuffer());
-    }
-  } catch { /* placeholder initial on the card */ }
-  return null;
-}
 
 async function questPayload(user, q, { done = false, note = '',
   ping = false, edit = false, prestige = 0 } = {}) {
@@ -119,7 +102,6 @@ async function questPayload(user, q, { done = false, note = '',
   };
   });
 }
-
 
 // Quest options (da flow, 2026-12-30): first /quest (no goals
 // yet) and /quest-list open this card — every goal choice in the

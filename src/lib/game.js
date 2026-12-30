@@ -2,7 +2,7 @@
 // Solo Leveling style, clear words: personalized daily quest from the
 // member's own goal, slow ranks, coins, guilds, anti-cheat proof rules.
 import { levelFromXp } from './xp.js';
-import { buildQuestBank, pickBankTask, bankTaskText, goalKind } from './questBank.js';
+import { buildQuestBank, pickBankTask, bankTaskText } from './questBank.js';
 
 // Many ranks, slow climb. Role name = `rank ${name}` (bootsetup creates).
 export const RANKS = [
@@ -558,11 +558,6 @@ export function refundGracePenalty(rec, graceDate) {
 // Coins from bump/vote, cooldown so spam cannot farm them.
 export const COIN_REWARDS = { bump: { coins: 10, cooldownMs: 2 * 3600e3 },
   vote: { coins: 15, cooldownMs: 12 * 3600e3 } };
-export const coinReadyInMs = (rec, kind, now = Date.now()) => {
-  const r = COIN_REWARDS[kind]; if (!r) return 0;
-  const last = rec?.game?.lastCoinAt?.[kind] || 0;
-  return Math.max(0, r.cooldownMs - (now - last));
-};
 export function awardCoins(rec, kind, now = Date.now()) {
   const r = COIN_REWARDS[kind]; if (!r) return { ok: false, reason: 'unknown' };
   const g = ensureGame(rec);

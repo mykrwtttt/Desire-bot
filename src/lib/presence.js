@@ -10,10 +10,6 @@ export const PRESENCE = {
   }],
 };
 
-export function applyPresence(client) {
-  client.user?.setPresence(PRESENCE);
-}
-
 // Status rotation (da, 2026-12-30): the streaming line cycles
 // every 3 minutes so the member list quietly shows what Desire
 // is about — quest, streak, progress, focus, help, invite.

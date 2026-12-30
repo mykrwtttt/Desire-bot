@@ -1,4 +1,5 @@
 import { Events, EmbedBuilder } from 'discord.js';
+import { normalizeKey as norm } from '../lib/shared.js';
 import { PANEL_COLORS } from '../lib/ui.js';
 import { levelProgress } from '../lib/xp.js';
 import { rankUpCardPng } from '../lib/playerCard.js';
@@ -16,7 +17,6 @@ import { logger } from '../lib/logger.js';
 export function findRanksChannel(guild, ctx) {
   const direct = ctx.channelOf?.(guild, 'ranks');
   if (direct?.isTextBased?.()) return direct;
-  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   return [...(guild?.channels?.cache?.values?.() || [])]
     .find(c => norm(c.name) === 'ranks' && c.isTextBased?.()) || null;
 }

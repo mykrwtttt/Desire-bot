@@ -2,6 +2,7 @@ import { EmbedBuilder, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, But
 import { SEP, EMBED_COLOR, AUTHOR, cleanTitle, polishedBody, channelButton, buttonRow } from '../lib/ui.js';
 import { AutomodDeleteGuard } from '../lib/logs.js';
 import { Cooldowns, NO_MENTIONS, canUseCommand, accessFor, cooldownKey } from '../lib/access.js';
+import { normalizeKey as norm } from '../lib/shared.js';
 
 export { SEP };
 // Every Desire embed: author 'Desire' + bot logo, dark colour, NO date/timestamp,
@@ -28,7 +29,7 @@ export const embed = (title, description, opts = {}) => {
   return e;
 };
 // ctx = { client, config, db helpers, embed, SEP, roleOf, channelOf,
-//         channelId, log, logTo, isStaff, isOwner, isEnabled, saveSettings }
+//         channelId, log, logTo, isStaff, isOwner, isEnabled }
 export function makeContext(client, config, store, extra = {}) {
   // Resolved-id caches: name scans are linear; ids are stable. Entries are
   // validated against the live cache, so deletes/renames self-heal.
@@ -50,8 +51,6 @@ export function makeContext(client, config, store, extra = {}) {
     if (hit && guild.channels.cache.has(hit)) return guild.channels.cache.get(hit);
     // Decoration-proof: ﹒chat matches chat, ﹒mod-logs matches
     // mod-logs, ~ 𝘁𝗶𝗰𝗸𝗲𝘁𝘀 matches tickets.
-    const norm = (s) => String(s || '').normalize('NFKD')
-      .toLowerCase().replace(/[^a-z0-9]/g, '');
     const found = (c.id && guild.channels.cache.get(c.id)) ||
       (c.name && guild.channels.cache.find(x => norm(x.name) === norm(c.name))) || null;
     if (found) channelIds.set(ck, found.id); else channelIds.delete(ck);

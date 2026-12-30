@@ -11,14 +11,6 @@ import { levelFromXp } from '../lib/xp.js';
 // tags/guidelines, order. Idempotent. Only deletion: exact obsolete
 // staff #logs/#report after rerouting — #storage/kept logs stay.
 // Needs bot permissions: Manage Channels, Manage Roles, Manage Messages.
-const FLAG = {
-  view: P.ViewChannel, history: P.ReadMessageHistory, reactions: P.AddReactions,
-  externalEmoji: P.UseExternalEmojis, send: P.SendMessages,
-  threads: P.CreatePublicThreads, threadSend: P.SendMessagesInThreads,
-  attach: P.AttachFiles, embed: P.EmbedLinks, appCommands: P.UseApplicationCommands,
-  connect: P.Connect, speak: P.Speak, soundboard: P.UseSoundboard, stream: P.Stream,
-};
-
 async function setupGuild(guild, ctx) {
   const done = [], errors = [];
   let bootMembers = null;

@@ -1,3 +1,4 @@
+import { normalizeKey as norm } from './shared.js';
 // Boot health check: missing/duplicate channels, missing rank
 // roles, bot role too low, missing permissions — reported once
 // to #bot-logs instead of features failing silently.
@@ -5,8 +6,6 @@ export function healthProblems(guild, config, ctx) {
   const problems = [];
   if (!guild) return ['Configured guild not found — check GUILD_ID. ' +
     'The bot will not work in any other server.'];
-  const norm = (s) => String(s || '').normalize('NFKD')
-    .toLowerCase().replace(/[^a-z0-9]/g, '');
   for (const [key, c] of Object.entries(config.channels || {})) {
     if (!c?.name && !c?.id) continue;
     const found = ctx.channelOf(guild, key);

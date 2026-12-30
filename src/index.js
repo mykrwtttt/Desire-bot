@@ -11,9 +11,8 @@ const cmdErrors = validateCommands(COMMANDS);
 if (cmdErrors.length) logger.error('commands', 'command validation', cmdErrors.join('; '));
 import { makeContext } from './core/helpers.js';
 import { enabledModules } from './modules/index.js';
-import { loadSettings, persistSettings } from './settings.js';
 import { startPresenceRotation, applyAppDescription } from './lib/presence.js';
-import { NO_MENTIONS, accessFor, denialText, cooldownText } from './lib/access.js';
+import { accessFor, denialText, cooldownText } from './lib/access.js';
 import { ButtonGuard } from './lib/buttonGuard.js';
 import { logger } from './lib/logger.js';
 import { startOwnerApi } from './lib/ownerApi.js';
@@ -24,11 +23,10 @@ const buttonGuard = new ButtonGuard();
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers,
   GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent,
-  GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildPresences, // music: who is in voice
+  GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildPresences
 ]});
 client.setMaxListeners(30); // many modules listen on ready
-loadSettings(config); // saved internal settings (data/config.json)
-const ctx = makeContext(client, config, store, { saveSettings: () => persistSettings(config) });
+const ctx = makeContext(client, config, store, {});
 const modules = enabledModules(config.disabledFeatures);
 const byCommand = new Map();
 for (const m of modules) {

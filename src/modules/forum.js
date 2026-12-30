@@ -1,5 +1,5 @@
 import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
-import { FORUMS, LIFECYCLE_FORUMS, HELPER_ROLE, countContribution, countBump, isBumpSuccess, nextStage, dueAction, rankMatches, promptSpec, forceTargetError } from '../lib/forum.js';
+import { FORUMS, LIFECYCLE_FORUMS, HELPER_ROLE, countContribution, countBump, isBumpSuccess, nextStage, dueAction, rankMatches, promptSpec } from '../lib/forum.js';
 import { isMeaningful, contentHash, dailyCap, threadCap, ageGate } from '../lib/anticheat.js';
 import { DISBOARD_BOT_ID } from '../lib/moderation.js';
 import { istDateString } from '../lib/social.js';
@@ -7,7 +7,7 @@ import { forumPromptState } from '../lib/catchup.js';
 import { lookingRole, addLooking, partnerDone, addToPartnerWaitlist,
   partnerWaitersToPing, markPartnerWaitersPinged,
   prunePartnerWaitlist } from '../lib/partner.js';
-import { NO_MENTIONS, userMentions, denialText } from '../lib/access.js';
+import { userMentions } from '../lib/access.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
 

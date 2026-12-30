@@ -27,4 +27,3 @@ export function createSemaphore(max = 2) {
 }
 const renderSlots = createSemaphore(2);
 export const withRenderSlot = (fn) => renderSlots.run(fn);
-export const renderStats = () => renderSlots.stats();

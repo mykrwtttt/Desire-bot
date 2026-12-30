@@ -55,19 +55,12 @@ export const config = {
     'partner-helper': role('ROLE_PARTNER_HELPER_ID', 'partner helper'),
     'looking-partner': role('ROLE_LOOKING_PARTNER_ID', 'looking for partner'),
   },
-  xpExcludeIds: env('XP_EXCLUDE_CHANNEL_IDS').split(',').map(s => s.trim()).filter(Boolean),
-  automodDelete: env('AUTOMOD_DELETE') === 'true', // default: log only
   invite: env('INVITE_URL', 'https://discord.gg/ZUUQAH487w'),
-  musicMaxQueue: Number(env('MUSIC_MAX_QUEUE', '100')) || 100,
-  music247: env('MUSIC_247') === 'true',
-  musicIdleLeaveSec: Number(env('MUSIC_IDLE_LEAVE_SEC', '120')) || 120,
   supporterHelpTarget: 50,
   supporterLearnTarget: 3,
   xpCooldownSec: 60,
   xpMin: 15,
   xpMax: 25,
-  welcomeText: '',
-  stickyBumpTitle: BUMP_STICKY_TITLE,
   disabledFeatures: env('DISABLE_FEATURES').split(',').map(s => s.trim()).filter(Boolean),
 };
 // Importing config must never exit: tests and tooling import modules that

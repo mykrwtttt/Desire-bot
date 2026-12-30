@@ -28,16 +28,6 @@ export const COMMANDS = [
     { name: 'seconds', description: 'Seconds (0-21600)', type: 4, required: true, min_value: 0, max_value: 21600 }] },
   { name: 'lock', description: 'Mod only: lock this channel' },
   { name: 'unlock', description: 'Mod only: unlock this channel' },
-  { name: 'play', description: 'Play music from YouTube (song name or link, in lounge)', options: [
-    { name: 'query', description: 'Song name (pick a suggestion) or YouTube link', type: 3, required: true, autocomplete: true }] },
-  { name: 'skip', description: 'Skip the current song' },
-  { name: 'stop', description: 'Stop music and clear the queue' },
-  { name: 'queue', description: 'Show the music queue' },
-  { name: 'pause', description: 'Pause the music' },
-  { name: 'resume', description: 'Resume the music' },
-  { name: '247', description: 'Mod only: toggle 24/7 stay in lounge voice' },
-  { name: 'volume', description: 'Music volume (0-150)', options: [
-    { name: 'percent', description: 'Volume percent', type: 4, required: true, min_value: 0, max_value: 150 }] },
   { name: 'profile', description: 'Hunter card: rank, level, streak, coins, guild', options: [
     sub('show', 'Show a hunter card', [{ name: 'user', description: 'Whose profile to show', type: 6, required: false }]),
     sub('edit', 'Edit the card perks you bought')] },
@@ -71,11 +61,6 @@ export const COMMANDS = [
     sub('show', 'Your streak', [{ name: 'user', description: 'Whose streak', type: 6, required: false }]),
     sub('leaderboard', 'Top streaks')] },
   { name: 'supporter', description: 'Show your supporter progress (help 50 + resources 3)' },
-  { name: 'nowplaying', description: 'Show the current song' },
-  { name: 'loop', description: 'Loop mode: off, track or queue', options: [
-    { name: 'mode', description: 'off / track / queue', type: 3, required: true,
-      choices: [{ name: 'off', value: 'off' }, { name: 'track', value: 'track' }, { name: 'queue', value: 'queue' }] }] },
-  { name: 'shuffle', description: 'Shuffle the music queue' },
   { name: 'translate', description: 'Translate text to English (only you see the result)', options: [
     { name: 'text', description: 'Text to translate', type: 3, required: true, max_length: 1000 }] },
   // Message context menu: right-click / long-press a message -> Apps.

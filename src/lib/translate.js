@@ -103,7 +103,6 @@ const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || 
 // "definitely" before sending, and clean any leftover in the output.
 export const glossPakka = (text) =>
   String(text || '').replace(/\bpakk[ai]+\b/gi, 'definitely');
-export const fixPakkaGloss = glossPakka;
 
 // Chat spelling -> standard Roman Hindi, so sl=hi actually understands it
 // ("samaj ayaa" / "merko" / "haina" used to come back echoed or mangled).

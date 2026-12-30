@@ -11,7 +11,6 @@
 // these cooldowns only stop command/mention spam bursts.
 export const NO_MENTIONS = Object.freeze({ parse: [] });
 export const userMentions = (ids) => ({ parse: [], users: [...new Set(ids.filter(Boolean))] });
-export const roleMentions = (ids) => ({ parse: [], roles: [...new Set(ids.filter(Boolean))] });
 export const withNoMentions = (payload) => {
   if (!payload || typeof payload !== 'object') return payload;
   return payload.allowedMentions ? payload : { ...payload, allowedMentions: NO_MENTIONS };
@@ -59,18 +58,6 @@ export const COMMAND_ACCESS = {
   report: M(60, 'ticket owner only; staff see ticket channel', { group: 'report' }),
   translate: M(10, 'none', { group: 'translate' }),
   'Translate to English': M(10, 'none', { group: 'translate' }),
-  // Music member controls (paused replies share one cooldown so cycling
-  // through all 10 commands cannot spam). 247 is staff below.
-  play: M(10, 'none', { group: 'music' }),
-  skip: M(10, 'none', { group: 'music' }),
-  stop: M(10, 'none', { group: 'music' }),
-  queue: M(10, 'none', { group: 'music' }),
-  pause: M(10, 'none', { group: 'music' }),
-  resume: M(10, 'none', { group: 'music' }),
-  volume: M(10, 'none', { group: 'music' }),
-  nowplaying: M(10, 'none', { group: 'music' }),
-  loop: M(10, 'none', { group: 'music' }),
-  shuffle: M(10, 'none', { group: 'music' }),
 
   // Staff / mod commands. Cooldowns are anti-double-click, keyed by
   // target/channel where urgent work on a different target must not wait.
@@ -84,7 +71,6 @@ export const COMMAND_ACCESS = {
   slowmode: S(PERM.ManageChannels, 5, 'none', { channel: true }),
   lock: S(PERM.ManageChannels, 5, 'none', { channel: true }),
   unlock: S(PERM.ManageChannels, 5, 'none', { channel: true }),
-  247: S(PERM.ManageChannels, 30),
   announce: S(PERM.ManageMessages, 30, '@updates role only when ping:updates is chosen'),
 
   // Admin / owner commands.
@@ -129,7 +115,7 @@ export function denialText(command) {
 }
 
 // Cooldown key: user + group/command (+ subcommand, target, channel as
-// the table says). Partner looking/found and all music commands share a
+// the table says). Partner looking/found share a
 // group key so alternating commands cannot dodge the cooldown.
 export function cooldownKey(command, { userId, targetId, channelId, subcommand } = {}) {
   const access = accessFor(command) || {};

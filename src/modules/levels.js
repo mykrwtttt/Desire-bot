@@ -1,15 +1,15 @@
-import { Events } from 'discord.js';
+
 import { xpGain, canGainXp, levelFromXp, levelProgress, xpForLevel, xpToNextLevel, isProgressXpPost, XP_DAILY_GAIN_CAP, applyProgressXp, progressXpCapped } from '../lib/xp.js';
-import { progressBar, pct, UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
-import { contentHash, dailyCap } from '../lib/anticheat.js';
+import { progressBar, pct, UI_BUTTONS, actionButton } from '../lib/ui.js';
+import { dailyCap } from '../lib/anticheat.js';
 import { syncRankRole } from './game.js';
 import { announceRankUp, rankUpCardFor } from './ranks.js';
 import { RANKS, rankForLevel } from '../lib/game.js';
 import { istDateString } from '../lib/social.js';
-import { logger } from '../lib/logger.js';
+
 import { leaderboardPayload } from '../lib/systemPages.js';
 import { PANEL_COLORS } from '../lib/ui.js';
-import { withRenderSlot } from '../lib/renderQueue.js';
+
 import { cardPayload } from '../lib/cardReply.js';
 
 // Rank roles, /leaderboard. No level-up card (da). Chat gives NO XP:

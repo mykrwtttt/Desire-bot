@@ -3,7 +3,7 @@
 import { shopFrameCardPng, leaderboardCardPng,
   guildInfoCardPng } from './playerCard.js';
 import { actionButton, PANEL_COLORS } from './ui.js';
-import { SHOP, guildXp, rankForLevel, rankLabel, prestigeSuffix } from './game.js';
+import { SHOP, guildXp, rankForLevel, rankLabel } from './game.js';
 import { withRenderSlot } from './renderQueue.js';
 import { levelFromXp } from './xp.js';
 

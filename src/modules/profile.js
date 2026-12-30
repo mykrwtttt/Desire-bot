@@ -1,11 +1,11 @@
 import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } from 'discord.js';
+import { fetchAvatar } from '../lib/shared.js';
 import { profileData, HELPER_ROLE_KEYS, fetchCardPhoto, photoHash, isGif } from '../lib/profile.js';
-import { progressBar, pct, UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
-import { levelFromXp, levelProgress } from '../lib/xp.js';
+import { UI_BUTTONS, actionButton } from '../lib/ui.js';
+import { levelProgress } from '../lib/xp.js';
 import { effectiveStreak, effectiveBest } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
-import { rankForLevel, nextRank, SHOP, ownedPerks, setPerkValue,
-  perkValueText, PERK_LIMITS, rankLabel, prestigeSuffix } from '../lib/game.js';
+import { rankForLevel, SHOP, ownedPerks, setPerkValue, perkValueText, PERK_LIMITS, rankLabel } from '../lib/game.js';
 import { emptyState, PANEL_COLORS } from '../lib/ui.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { hunterCardPng, profileEditCardPng } from '../lib/playerCard.js';
@@ -22,16 +22,6 @@ import { streakFrameCardPng } from '../lib/playerCard.js';
 // hunter/profile preview image (da, 2026-12-30).
 // Buttons (streak / leaderboard / profile) are handled here too:
 // ephemeral replies, no mentions.
-async function fetchAvatar(user) {
-  try {
-    const url = user?.displayAvatarURL?.({ extension: 'png', size: 256 });
-    if (url) {
-      const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
-      if (res.ok) return Buffer.from(await res.arrayBuffer());
-    }
-  } catch { /* silhouette stays */ }
-  return null;
-}
 async function renderProfile(interaction, ctx, target) {
   return withRenderSlot(() => renderProfileInner(interaction, ctx, target));
 }

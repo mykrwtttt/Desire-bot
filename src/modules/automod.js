@@ -69,7 +69,6 @@ function queueDelete(ctx, msg, reasons, { edited = false } = {}) {
   });
 }
 
-
 const linkNoticeAt = new Map(); // userId -> last notice ts (anti-spam)
 async function linkNotice(ctx, member, channel) {
   if (!member) return;
