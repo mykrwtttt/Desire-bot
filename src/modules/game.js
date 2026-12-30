@@ -6,7 +6,7 @@ import { progressBar, pct } from '../lib/ui.js';
 import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, questFor,
   questsFor, ensureGame, ensureQuests, completeQuest, applyPenalty, QUEST_DAILY_CAP, awardCoins, SHOP, buyPerk,
   createGuild, joinGuild, leaveGuild, guildXp, helpProofOk, replyProofOk,
-  focusProofOk, GOAL_BUTTONS, tipForDay, ownedPerks, activeGoals,
+  focusProofOk, GOAL_BUTTONS, ownedPerks, activeGoals,
   selectedGoals, toggleGoal, startGoals, promoteNextGoals } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
 import { questCardPng, questOptionsCardPng, coinsCardPng } from '../lib/playerCard.js';
@@ -15,7 +15,6 @@ import { announceRankUp } from './ranks.js';
 import { shopPayload, guildPayload, reuseHeader } from '../lib/systemPages.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
-import { infoCardPng } from '../lib/playerCard.js';
 
 // Guided game: personalized daily quest, slow ranks, coins, guilds,
 // hunter card. Rewards only from verified proof — never from a claim.
@@ -166,20 +165,39 @@ async function finishQuest(msg, ctx, proof) {
   return true;
 }
 
-const GUIDE = [
-  '**How Desire works**',
-  '1. First time: `/quest` in #cmds — tap as many goals as you like (the card stays open), then **Start quest** and your quest arrives right away. Later, `/quest` shows today\'s quest list, and `/quest-list` changes your goals — new picks start from tomorrow\'s quest, today\'s list never changes.',
-  '2. Every morning you get ONE quest card in this channel with your name. `/quest` in #cmds shows it again any time.',
-  '3. The card is a DO THIS list of 4 tasks: a body task, tasks from your picked goals (they rotate, so every goal gets its turn), and one server task (help someone, reply to progress, or build a guild). Small note under the list: post a proof photo in #progress for each task — no proof, no XP.',
-  'Tasks match your rank: E rank is about 1 hour of study, higher ranks ask more, SS up to 6 hours. Tasks rotate, so you will not get the same task day after day.',
-  'Finish the whole list: +50 XP and +20 coins, paid once. Doing even one item avoids the missed-day penalty.',
-  'Chat gives no XP. A progress photo in #progress earns 15-25 XP, but progress photos can level you up only once a day — after that they give no XP until tomorrow (your streak still counts). Quest XP still pays.',
-  '4. XP makes your level grow slowly. Level makes your rank grow: E → D → C → B → A → S and above.',
-  '5. `/profile show` — your hunter card. Flex it, share it. `/profile edit` changes the card perks you bought.',
-  '6. Coins: daily quest +20, bump +10, vote +15. Spend in `/coins shop` on card bio, title, colour, ring and photo. Bought once, editing is free.',
-  '7. `/guild create` — make a group with friends and level up together.',
-  'Miss the whole list in a day: -20 XP once. New list tomorrow. No shame.',
-].join('\n');
+// Old morning guide embeds (removed 2026-12-30, explained in the
+// entrance Guide instead): the bot's own message in #quest whose
+// embed starts "**How Desire works**". Quest cards are a mention +
+// image with no embed, so they can never match; member messages
+// never match either (author must be the bot).
+export function isOldQuestGuideMessage(m, botId) {
+  if (!m || m.author?.id !== botId) return false;
+  return (m.embeds || []).some(e =>
+    String(e.description || '').trimStart()
+      .startsWith('**How Desire works**'));
+}
+
+// One scan per boot: delete every old guide embed still sitting in
+// #quest (today's and earlier days'), newest 500 messages. Nothing
+// else in the channel is touched.
+export async function cleanupOldQuestGuides(guild, ctx) {
+  const ch = ctx.channelOf(guild, 'quest');
+  if (!ch?.isTextBased() || !ch.messages?.fetch) return 0;
+  let deleted = 0, before;
+  for (let page = 0; page < 5; page++) {
+    const hist = await ch.messages.fetch(
+      { limit: 100, ...(before ? { before } : {}) }).catch(() => null);
+    const msgs = [...(hist?.values?.() || [])];
+    if (!msgs.length) break;
+    for (const m of msgs)
+      if (isOldQuestGuideMessage(m, ctx.client.user.id) &&
+          await m.delete().then(() => true).catch(() => false))
+        deleted++;
+    before = msgs.at(-1).id;
+    if (msgs.length < 100) break;
+  }
+  return deleted;
+}
 
 export default {
   name: 'game',
@@ -198,13 +216,9 @@ export default {
         const ch = ctx.channelOf(guild, 'quest');
         if (!ch?.isTextBased()) return;
         db.questPostedDate = today; ctx.save();
-        await ch.send({ allowedMentions: { parse: [] },
-          files: [{ attachment: infoCardPng({ title: 'daily quest',
-            lines: ['One quest card every day', 'Do the 4 tasks, post proof',
-              'No proof, no XP', tipForDay(today)] }),
-            name: 'daily-quest.png' }],
-          embeds: [ctx.embed('daily quest', GUIDE + '\n\n' + tipForDay(today),
-            { image: 'attachment://daily-quest.png' })] }).catch(() => {});
+        // No guide embed here (da, 2026-12-30): the quest system
+        // is explained in the entrance Guide. Morning = quest
+        // cards only.
         for (const [id, rec] of Object.entries(db.users)) {
           if (!activeGoals(rec).length) continue; // only set-up players get a quest ping
           const quests = todaysQuests(rec, id, today);
@@ -220,7 +234,17 @@ export default {
         ctx.save();
       } catch (e) { logger.error('quest-daily', e.message); }
     };
-    ctx.client.once(Events.ClientReady, () => { setTimeout(tick, 15_000); setInterval(tick, 3600e3).unref?.(); });
+    ctx.client.once(Events.ClientReady, () => {
+      // Delete the old guide embed(s) left in #quest, then the
+      // normal morning quest cards.
+      setTimeout(async () => {
+        const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
+        if (guild && ctx.isEnabled('game'))
+          await cleanupOldQuestGuides(guild, ctx)
+            .catch(e => logger.error('quest-guide-cleanup', e.message));
+      }, 10_000);
+      setTimeout(tick, 15_000); setInterval(tick, 3600e3).unref?.();
+    });
     // Bump/vote coins: listing bot success message mentions the member.
     ctx.client.on(Events.MessageCreate, async (msg) => {
       try {

@@ -63,13 +63,12 @@ test('nickname bracket rank clear', () => {
   assert.equal(nicknameWithRank('mykrwt', 'E'), 'mykrwt [E Rank]');
   assert.equal(nicknameWithRank('mykrwt [E Rank]', 'S'), 'mykrwt [S Rank]');
 });
-import { GOALS, QUEST_DB, tipForDay } from '../src/lib/game.js';
+import { GOALS, QUEST_DB } from '../src/lib/game.js';
 import { welcomeCardPng, hunterCardPng, shopCardPng, guildCardPng } from '../src/lib/playerCard.js';
 test('quest buttons 12 goals, quest db every goal x rank, cards render', () => {
   assert.equal(GOALS.length, 16);
   for (const g of GOALS) for (const r of ['E','D','C','B','A','S','SS'])
     assert.equal(QUEST_DB[g][r].length, 8);
-  assert.ok(tipForDay('2026-12-30').startsWith('Tip:'));
   assert.equal(welcomeCardPng('mykrwt').subarray(1,4).toString(), 'PNG');
   assert.equal(hunterCardPng({username:'mykrwt',level:5,rank:'D'}).subarray(1,4).toString(), 'PNG');
 });
@@ -696,4 +695,32 @@ test('shop perks owned once, edit free, profile edit states, purple cards', asyn
   assert.deepEqual(showOut.files.map(f => f.name), ['hunter-card.png']);
   assert.deepEqual(showOut.files[0].attachment,
     modalOut.files[0].attachment, 'show renders the saved card');
+});
+
+import { readFileSync } from 'node:fs';
+import { isOldQuestGuideMessage, cleanupOldQuestGuides }
+  from '../src/modules/game.js';
+test('no morning guide embed; boot cleanup deletes only old guide embeds', async () => {
+  const src = readFileSync(new URL('../src/modules/game.js', import.meta.url), 'utf8');
+  // Morning tick posts quest cards only — no guide embed send left.
+  assert.doesNotMatch(src, /const GUIDE|ctx\.embed\('daily quest|daily-quest\.png/);
+  assert.match(src, /questPayload\(user, q,\s*\{ ping: true \}\)/);
+  const guide = { id: '1', author: { id: 'bot' },
+    embeds: [{ title: 'daily quest',
+      description: '**How Desire works**\n1. ...' }] };
+  const card = { id: '2', author: { id: 'bot' }, content: '<@u1>',
+    embeds: [] }; // quest card: mention + image, never matches
+  const member = { id: '3', author: { id: 'u1' },
+    embeds: [{ description: '**How Desire works**' }] };
+  assert.equal(isOldQuestGuideMessage(guide, 'bot'), true);
+  assert.equal(isOldQuestGuideMessage(card, 'bot'), false);
+  assert.equal(isOldQuestGuideMessage(member, 'bot'), false);
+  const deleted = [];
+  const msgs = [guide, card, member].map(m =>
+    ({ ...m, delete: async () => { deleted.push(m.id); } }));
+  const ctx = { client: { user: { id: 'bot' } },
+    channelOf: () => ({ isTextBased: () => true,
+      messages: { fetch: async () => new Map(msgs.map(m => [m.id, m])) } }) };
+  assert.equal(await cleanupOldQuestGuides({}, ctx), 1);
+  assert.deepEqual(deleted, ['1']);
 });

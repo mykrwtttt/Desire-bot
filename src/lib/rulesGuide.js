@@ -52,13 +52,23 @@ export function splitEmbedText(text, SEP, limit = 3800) {
   return chunks.length ? chunks : [String(text)];
 }
 
-// Guide (da trim, 2026-12-30) = help/partner/bump as-is, all member
-// slash commands, what posting earns, helper/supporter roles + ranks.
+// Guide (da trim, 2026-12-30) = the daily quest system in full
+// (it lives here, not as a morning embed in #quest), help/partner/
+// bump as-is, all member slash commands, what posting earns,
+// helper/supporter roles + ranks.
 // Text embed only — no photo/card. No level-role or member-role text.
 // Same visual style as the server map: bold heading, blank-line spacing,
 // divider between sections. (The map already explains the channels.)
 export function guideText(mention, SEP) {
   return `${SEP}\n\n` +
+    `**daily quest — how Desire works**\n\n` +
+    `⚔️ **Start:** first time, \`/quest\` in ${mention('cmds')} — tap as many goals as you like (the card stays open, tap again to remove one), then **Start quest** and today's quest arrives right away. After that, \`/quest\` shows today's list any time, and \`/quest-list\` changes your goals — new picks start from **tomorrow's quest**, today never changes.\n\n` +
+    `🌅 **Every morning** your one quest card lands in ${mention('quest')} with your name: **4 tasks** — a body task, tasks from your picked goals (they rotate, so every goal gets its turn), and one server task. Tasks match your rank — **E** is about 1 hour of study, higher ranks ask more, **SS** up to 6 hours — and rotate, so you do not get the same task day after day.\n\n` +
+    `📸 **Proof:** post a proof photo in ${mention('progress')} for each task — **no proof, no XP**. Finish the whole list: **+50 XP and +20 coins**, paid once. Miss the whole list: **-20 XP** once, no shame — doing even one task avoids it, and a new list comes tomorrow.\n\n` +
+    `⭐ **Progress XP:** a progress photo earns **15–25 XP** and counts for your streak, but progress photos can level you up only **once a day** — after that they give no XP until tomorrow (your streak still counts, and quest XP still pays). Chat gives no XP.\n\n` +
+    `🪙 **Coins:** quest +20, bump +10, vote +15. Spend them in \`/coins shop\` on hunter-card perks — bio, title, colour, ring and photo. Bought once, editing is free with \`/profile edit\`; see your card any time with \`/profile show\`.\n\n` +
+    `🏰 **Guild:** \`/guild create\` — make a group with friends and level up together.\n\n` +
+    `${SEP}\n\n` +
     `**help, partner, bump and mentions**\n\n` +
     `🆘 **Help**\n\n` +
     `Post in ${mention('help')}. After 2 days, the bot asks if it is resolved.\n\n` +

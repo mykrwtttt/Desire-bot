@@ -397,8 +397,12 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     assert.ok(guide.includes(r),r);
   // da trim: no level-role / member-role explanation in the guide.
   assert.doesNotMatch(guide,/@lvl|@member/);
-  for(const ch of ['progress','help','resources','partner','promotion','advice','bump','chat','intro','cmds','lvl','ranks'])
+  for(const ch of ['progress','help','resources','partner','promotion','advice','bump','chat','intro','cmds','quest','lvl','ranks'])
     assert.match(guide,new RegExp(`<#${ch}>`));
+  // Quest system explained in full in the guide (da, 2026-12-30) —
+  // the morning guide embed in #quest is gone, this is its home.
+  for(const c of ['daily quest — how Desire works','tap as many goals as you like','Start quest',"today's list",'/quest-list',"tomorrow's quest",'Every morning','4 tasks','match your rank','about 1 hour of study','SS** up to 6 hours','no proof, no XP','+50 XP and +20 coins','-20 XP','15–25 XP','level you up only **once a day**','Chat gives no XP','quest +20, bump +10, vote +15','/coins shop','Bought once, editing is free','/guild create'])
+    assert.ok(guide.includes(c),c);
   // Trimmed guide: every split chunk still fits Discord's 4096
   // embed limit with real channel mentions.
   const realGuide=guideText(()=>'<#1586045686862970973>','━'.repeat(12));

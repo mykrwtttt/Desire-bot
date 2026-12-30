@@ -226,15 +226,6 @@ export function questFor(userId, dateStr, rec = {}) {
 }
 export const questsFor = (userId, dateStr, rec = {}) =>
   [questFor(userId, dateStr, rec)];
-export const TIPS = [
-  'Tip: /profile show shows your hunter card.',
-  'Tip: /quest shows today\'s quest again.',
-  'Tip: post progress photo daily, streak grows.',
-  'Tip: spend coins on card perks in /coins shop.',
-  'Tip: create a group with friends using /guild create.',
-];
-export const tipForDay = (dateStr) =>
-  TIPS[[...String(dateStr)].reduce((a, c) => a + c.charCodeAt(0), 0) % TIPS.length];
 export const ensureGame = (rec) => (rec.game ??= { coins: 0, questsDone: 0,
   goal: null, goals: [], draftGoals: [], nextGoals: null,
   nextGoalsFrom: null, task: '', quests: [], recentTasks: [],
