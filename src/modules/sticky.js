@@ -2,8 +2,9 @@ import { Events } from 'discord.js';
 import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js';
 import { BUMP_STICKY_TITLE, TOPGG_VOTE_URL } from '../config.js';
 import { BUMP_STICKY_B64, INTRO_STICKY_B64, PROGRESS_STICKY_B64,
-  ADVICE_BANNER_B64, HELP_FORUM_BANNER_B64, RESOURCES_BANNER_B64,
-  PARTNER_BANNER_B64, CMDS_BANNER_B64 } from '../lib/cardAssets.js';
+  ADVICE_BANNER_B64, HELP_FORUM_BANNER_B64 } from '../lib/cardAssetsBanners.js';
+import { RESOURCES_BANNER_B64,
+  PARTNER_BANNER_B64, CMDS_BANNER_B64 } from '../lib/cardAssetsBanners2.js';
 import { logger } from '../lib/logger.js';
 import { linkButton, PANEL_COLORS } from '../lib/ui.js';
 

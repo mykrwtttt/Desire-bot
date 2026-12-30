@@ -6,19 +6,35 @@ import { HUNTER_TEMPLATE_B64, QUEST_FRAME_B64,
   FONT_BOLD_B64, FONT_REG_B64, QUEST_FONT_DISPLAY_B64,
   QUEST_FONT_BODY_B64, FONT_DEVANAGARI_B64,
   FONT_DEVANAGARI_BOLD_B64, GUILD_INVITE_PANEL_B64,
-  WELCOME_TEMPLATE_B64, QUEST_PANEL_B64, RANKUP_PANEL_B64,
-  LEVELUP_PANEL_B64, STREAK_PANEL_B64, SHOP_PANEL_B64,
-  GUILD_INFO_PANEL_B64, TOP_GUILDS_PANEL_B64,
+  WELCOME_TEMPLATE_B64, GUILD_MEMBERS_PANEL_B64 } from './cardAssetsCore.js';
+import { QUEST_PANEL_B64, RANKUP_PANEL_B64,
+  STREAK_PANEL_B64, SHOP_PANEL_B64,
+  GUILD_INFO_PANEL_B64 } from './cardAssetsPanels.js';
+import { TOP_GUILDS_PANEL_B64,
   LEADERBOARD_PANEL_B64, SUPPORTER_PANEL_B64, HELP_PANEL_B64,
-  STATS_PANEL_B64, QUEST_LIST_PANEL_B64, COINS_PANEL_B64,
-  GUILD_MEMBERS_PANEL_B64 } from './cardAssets.js';
+  STATS_PANEL_B64 } from './cardAssetsPanels2.js';
+import { QUEST_LIST_PANEL_B64, COINS_PANEL_B64 } from './cardAssetsBanners2.js';
 
 let ready = false, template = null, questFrame = null, welcomeTemplate = null;
-let questPanel = null, rankUpPanel = null, levelUpPanel = null, streakPanel = null, shopPanel = null;
-let guildInfoPanel = null, topGuildsPanel = null, leaderboardPanel = null;
-let supporterPanel = null, helpPanel = null, statsPanel = null;
-let questListPanel = null, coinsPanel = null, guildInvitePanel = null;
-let guildMembersPanel = null;
+// Panels decode lazily on first use (da cleanup): boot does not
+// hold every panel image in RAM, only the ones actually rendered.
+const PANEL_B64 = () => ({ quest: QUEST_PANEL_B64, rankUp: RANKUP_PANEL_B64,
+  streak: STREAK_PANEL_B64, shop: SHOP_PANEL_B64,
+  guildInfo: GUILD_INFO_PANEL_B64, topGuilds: TOP_GUILDS_PANEL_B64,
+  leaderboard: LEADERBOARD_PANEL_B64, supporter: SUPPORTER_PANEL_B64,
+  help: HELP_PANEL_B64, stats: STATS_PANEL_B64,
+  questList: QUEST_LIST_PANEL_B64, coins: COINS_PANEL_B64,
+  guildInvite: GUILD_INVITE_PANEL_B64,
+  guildMembers: GUILD_MEMBERS_PANEL_B64 });
+const panelCache = new Map();
+function panelImage(key) {
+  if (!panelCache.has(key)) {
+    const i = new Image();
+    i.src = Buffer.from(PANEL_B64()[key], 'base64');
+    panelCache.set(key, i);
+  }
+  return panelCache.get(key);
+}
 function setup() {
   if (ready) return;
   GlobalFonts.register(Buffer.from(FONT_BOLD_B64, 'base64'), 'DesireBold');
@@ -39,23 +55,6 @@ function setup() {
   questFrame.src = Buffer.from(QUEST_FRAME_B64, 'base64');
   welcomeTemplate = new Image();
   welcomeTemplate.src = Buffer.from(WELCOME_TEMPLATE_B64, 'base64');
-  const panel = (b64) => { const i = new Image();
-    i.src = Buffer.from(b64, 'base64'); return i; };
-  questPanel = panel(QUEST_PANEL_B64);
-  rankUpPanel = panel(RANKUP_PANEL_B64);
-  levelUpPanel = panel(LEVELUP_PANEL_B64);
-  streakPanel = panel(STREAK_PANEL_B64);
-  shopPanel = panel(SHOP_PANEL_B64);
-  guildInfoPanel = panel(GUILD_INFO_PANEL_B64);
-  topGuildsPanel = panel(TOP_GUILDS_PANEL_B64);
-  leaderboardPanel = panel(LEADERBOARD_PANEL_B64);
-  supporterPanel = panel(SUPPORTER_PANEL_B64);
-  helpPanel = panel(HELP_PANEL_B64);
-  statsPanel = panel(STATS_PANEL_B64);
-  questListPanel = panel(QUEST_LIST_PANEL_B64);
-  coinsPanel = panel(COINS_PANEL_B64);
-  guildInvitePanel = panel(GUILD_INVITE_PANEL_B64);
-  guildMembersPanel = panel(GUILD_MEMBERS_PANEL_B64);
   ready = true;
 }
 // Encode then release the native canvas surface: without this
@@ -270,13 +269,7 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
 const PANEL_CREAM = '#f3e9d2';
 function panelStage(key) {
   setup();
-  const templateImg = { quest: questPanel, rankUp: rankUpPanel,
-    levelUp: levelUpPanel, streak: streakPanel, shop: shopPanel,
-    guildInfo: guildInfoPanel, topGuilds: topGuildsPanel,
-    leaderboard: leaderboardPanel, supporter: supporterPanel,
-    help: helpPanel, stats: statsPanel, questList: questListPanel,
-    coins: coinsPanel, guildInvite: guildInvitePanel,
-    guildMembers: guildMembersPanel }[key];
+  const templateImg = panelImage(key);
   const W = 1600, H = 800;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
   ctx.drawImage(templateImg, 0, 0, W, H);
