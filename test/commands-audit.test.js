@@ -52,7 +52,7 @@ test('da flow: first /quest multi-pick + Start, today list, /quest-list for tomo
   // (disabled until a goal is picked) + 16 goal buttons.
   await game.onCommand(interaction, ctx);
   assert.ok(reply, 'quest replies');
-  assert.deepEqual(reply.embeds, [], 'options photo only');
+  assert.equal(reply.embeds[0].data.image.url, 'attachment://quest-options.png');
   assert.equal(reply.files[0].name, 'quest-options.png');
   assert.equal(reply.components.flat().length, 17, 'start + 16 goals');
   assert.equal(reply.components.flat()[0].customId, 'quest:start:u1');
@@ -104,11 +104,11 @@ test('da flow: first /quest multi-pick + Start, today list, /quest-list for tomo
   assert.equal(flat[0].customId, 'quest:today:u1');
   assert.deepEqual(lit(reply), ['✓ Study', '✓ Chess']);
   assert.equal(flat.length, 17, 'today button + 16 goals');
-  assert.deepEqual(reply.embeds, [], 'options photo only');
+  assert.equal(reply.embeds[0].data.image.url, 'attachment://quest-options.png');
   card = await tap('quest:goal:coding:u1');
   assert.equal(card.files[0].name, 'quest-options.png', 'stays open');
   assert.deepEqual(lit(card), ['✓ Study', '✓ Chess', '✓ Coding']);
-  assert.deepEqual(card.embeds, [], 'options photo only on tap');
+  assert.equal(card.embeds[0].data.image.url, 'attachment://quest-options.png');
   assert.deepEqual(db.users.u1.game.goals, ['study', 'chess'],
     'active set unchanged today');
   assert.deepEqual(db.users.u1.game.nextGoals,

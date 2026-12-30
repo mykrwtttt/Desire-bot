@@ -9,7 +9,7 @@ const reasonOpt = { name: 'reason', description: 'Reason', type: 3, required: fa
 export const COMMANDS = [
   { name: 'ping', description: 'Check Desire bot is alive' },
   { name: 'help', description: 'List of all commands' },
-  { name: 'stats', description: 'Bot uptime, memory, CPU load, members' },
+  { name: 'stats', description: 'Your level, XP, coins, streak and quests done' },
   { name: 'purge', description: 'Mod only: clear messages (max 1000)', options: [
     { name: 'amount', description: 'How many messages (1-1000)', type: 4, required: true, min_value: 1, max_value: 1000 },
     userOpt(false),

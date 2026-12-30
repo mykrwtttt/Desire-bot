@@ -114,6 +114,8 @@ async function sweep(ctx) {
     const forum = ctx.channelOf(guild, f);
     const active = await forum?.threads?.fetchActive().catch(() => null);
     for (const thread of active?.threads.values() ?? []) {
+      // Bot-owned threads are forum banners: never prompt/close.
+      if (thread.ownerId === ctx.client.user.id) continue;
       // #resources has no lifecycle: drop any old state, never prompt there.
       if (!LIFECYCLE_FORUMS.includes(f)) {
         if (db.forums[thread.id]) { delete db.forums[thread.id]; ctx.save(); }
@@ -194,7 +196,8 @@ export default {
   },
   async onThreadCreate(thread, ctx) {
     const forum = forumOf(ctx, thread.guild, thread.parentId);
-    if (forum && LIFECYCLE_FORUMS.includes(forum) && thread.ownerId) {
+    if (forum && LIFECYCLE_FORUMS.includes(forum) && thread.ownerId &&
+        thread.ownerId !== ctx.client.user.id) {
       // First prompt after 2 days (sweep sends it), never immediately.
       const db = ctx.getDb(); db.forums ??= {};
       db.forums[thread.id] = { owner: thread.ownerId, parent: thread.parentId, forum,

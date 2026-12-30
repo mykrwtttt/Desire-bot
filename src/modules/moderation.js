@@ -1,14 +1,19 @@
 import { PermissionFlagsBits } from 'discord.js';
-import { loadavg, totalmem, freemem } from 'node:os';
 import {
-  PREFIX, parseDuration, MAX_TIMEOUT_MS, formatUptime,
+  PREFIX, parseDuration, MAX_TIMEOUT_MS,
   purgeBatches, PURGE_MAX, PURGE_OLD_INDIVIDUAL_CAP,
 } from '../lib/moderation.js';
 import { helpPage, helpComponents, parseHelpCustomId, resolveHelpPress } from '../lib/help.js';
 import { addWarning, warningsToShow, clearWarnings } from '../lib/warnings.js';
 import { announceTargetError } from '../lib/announce.js';
 import { NO_MENTIONS, denialText, cooldownText, withNoMentions } from '../lib/access.js';
-import { UI_BUTTONS, actionButton, linkButton } from '../lib/ui.js';
+import { UI_BUTTONS, actionButton, linkButton, CARD_EMBED_COLOR } from '../lib/ui.js';
+import { helpCardPng, statsCardPng } from '../lib/playerCard.js';
+import { ensureGame } from '../lib/game.js';
+import { levelFromXp } from '../lib/xp.js';
+import { effectiveStreak } from '../lib/streak.js';
+import { istDateString } from '../lib/social.js';
+import { withRenderSlot } from '../lib/renderQueue.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
 
@@ -29,7 +34,7 @@ const MOD_COMMANDS = Object.keys(NEED);
 const helpLevel = (ctx, member) =>
   ctx.isAdmin?.(member) ? 2 : ctx.isStaff?.(member) ? 1 : 0;
 
-function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), edit = false) {
+async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), edit = false) {
   const level = helpLevel(ctx, member);
   const view = helpPage(level, page);
   const quickSpecs = view.overview
@@ -39,9 +44,24 @@ function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), edit =
          [['Find a partner', 'partner'], ['Get help', 'help']]) : [])]
     : (ctx.channelButtons && view.links.length
         ? ctx.channelButtons(guild, view.links) : []);
+  // Overview = da's HELP panel (2026-12-30): embed image only,
+  // 5 main commands on the panel; category menu below still
+  // opens the full text pages. Other pages stay embed-only text.
+  if (view.overview) return {
+    ...(edit ? { attachments: [] } : {}),
+    embeds: [ctx.embed('', '', { author: false,
+      image: 'attachment://help.png', color: CARD_EMBED_COLOR,
+      footer: view.footer })],
+    files: [{ attachment: await withRenderSlot(async () => helpCardPng({})),
+      name: 'help.png' }],
+    components: ctx.buttons
+      ? ctx.buttons(...helpComponents({
+          ownerId: member.id, level, page: view.page, issuedAt, quickSpecs }))
+      : [],
+    allowedMentions: NO_MENTIONS,
+  };
   return {
     ...(edit ? { attachments: [] } : {}),
-    // Embed only (da): commands stay in the embed, no help photo below.
     embeds: [ctx.embed(view.title, view.description,
       { footer: view.footer })],
     components: ctx.buttons
@@ -125,25 +145,25 @@ export default {
     const err = (desc) => reply(cardPayload(ctx,
       { title: 'not allowed', desc }));
     if (cmd === 'help')
-      return reply(helpPayload(ctx, guild, member));
+      return reply(await helpPayload(ctx, guild, member));
     if (cmd === 'stats') {
-      const mem = process.memoryUsage();
-      const mb = (n) => `${(n / 1048576).toFixed(0)} MB`;
-      const statLines = [`Ping ${Math.max(0, ctx.client.ws.ping)}ms · Uptime ${formatUptime(process.uptime())}`,
-        `Members ${guild.memberCount} · Channels ${guild.channels.cache.size}`,
-        `Memory ${mb(mem.rss)} (heap ${mb(mem.heapUsed)})`,
-        `CPU load ${loadavg().map(n => n.toFixed(2)).join(' / ')}`];
+      // YOUR STATS panel (da, 2026-12-30): the member's own
+      // level/XP/coins/streak/quests. Bot uptime/memory stats
+      // no longer show here.
+      const rec = ctx.user(member.id);
+      const g = ensureGame(rec);
       return reply({
-        embeds: [ctx.embed('stats', null, { fields: [
-        { name: 'Ping', value: `**${Math.max(0, ctx.client.ws.ping)}ms**`, inline: true },
-        { name: 'Uptime', value: formatUptime(process.uptime()), inline: true },
-        { name: 'Members', value: `${guild.memberCount}`, inline: true },
-        { name: 'Memory', value: `${mb(mem.rss)} (heap ${mb(mem.heapUsed)})`, inline: true },
-        { name: 'CPU load', value: loadavg().map(n => n.toFixed(2)).join(' / '), inline: true },
-        { name: 'Channels', value: `${guild.channels.cache.size}`, inline: true },
-        { name: 'System RAM free', value: `${mb(freemem())} / ${mb(totalmem())}`, inline: true },
-        { name: 'Server', value: guild.name, inline: true },
-      ] })] });
+        allowedMentions: { parse: [] },
+        embeds: [ctx.embed('', '', { author: false,
+          image: 'attachment://stats.png', color: CARD_EMBED_COLOR })],
+        files: [{ attachment: await withRenderSlot(async () =>
+            statsCardPng({ level: levelFromXp(rec.xp || 0),
+              xp: rec.xp || 0, coins: g.coins || 0,
+              streak: effectiveStreak(rec.progressStreak || {},
+                istDateString()),
+              questsDone: g.questsDone || 0 })),
+          name: 'stats.png' }],
+      });
     }
     if (!allowed(ctx, member, cmd))
       return err(denialText(cmd));
@@ -309,7 +329,7 @@ export default {
         .catch(() => {});
       return true;
     }
-    await interaction.update(helpPayload(
+    await interaction.update(await helpPayload(
       ctx, interaction.guild, interaction.member, resolved.page, resolved.issuedAt, true))
       .catch(() => {});
     return true;

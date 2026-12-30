@@ -40,9 +40,8 @@ export default {
     async function sendWelcome(member) {
       const g = member.guild;
       const ch = channelOf(g, 'welcome') || channelOf(g, 'intro');
-      // da flow (2026-12-30): mention on top, purple game card
-      // below it (JOIN THE GAME — you have spawned into the game),
-      // and the /quest note under the photo (embed footer).
+      // da flow (2026-12-30): mention on top, his WELCOME TO
+      // DESIRE panel below it (pfp, name, Member #, @handle).
       let avatar = null;
       try {
         const url = member.user.displayAvatarURL?.({ extension: 'png', size: 256 });
@@ -55,6 +54,7 @@ export default {
       const returning = !!(rec?.game?.goals?.length || rec?.xp > 0);
       const card = { attachment: welcomeCardPng(
         { username: member.user.username, avatar, returning,
+          memberCount: g.memberCount,
           rank: rankForLevel(levelFromXp(rec?.xp || 0)) }),
         name: 'welcome.png' };
       // Photo embed only: mention on top, card below — no

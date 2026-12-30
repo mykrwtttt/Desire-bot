@@ -64,7 +64,7 @@ test('nickname bracket rank clear', () => {
   assert.equal(nicknameWithRank('mykrwt [E Rank]', 'S'), 'mykrwt [S Rank]');
 });
 import { GOALS, QUEST_DB } from '../src/lib/game.js';
-import { welcomeCardPng, hunterCardPng, shopCardPng, guildCardPng } from '../src/lib/playerCard.js';
+import { welcomeCardPng, hunterCardPng } from '../src/lib/playerCard.js';
 test('quest buttons 12 goals, quest db every goal x rank, cards render', () => {
   assert.equal(GOALS.length, 16);
   for (const g of GOALS) for (const r of ['E','D','C','B','A','S','SS'])
@@ -73,7 +73,7 @@ test('quest buttons 12 goals, quest db every goal x rank, cards render', () => {
   assert.equal(hunterCardPng({username:'mykrwt',level:5,rank:'D'}).subarray(1,4).toString(), 'PNG');
 });
 
-test('quest button acknowledges before slow work, shop/guild cards render', async () => {
+test('quest button acknowledges before slow work', async () => {
   const game = (await import('../src/modules/game.js')).default;
   const order = [];
   const rec = {};
@@ -91,12 +91,10 @@ test('quest button acknowledges before slow work, shop/guild cards render', asyn
   // Owner-less legacy buttons are dead: nothing toggles.
   assert.match(JSON.stringify(legacyReply), /old quest card/);
   assert.deepEqual(rec.game?.draftGoals || [], []);
-  assert.equal(shopCardPng({ coins: 50, items: [{ name: 'Card bio', price: 100 }] }).subarray(1,4).toString(), 'PNG');
-  assert.equal(guildCardPng({ name: 'Night Owls', members: 3, xp: 900 }).subarray(1,4).toString(), 'PNG');
 });
 
 import { shopPayload, leaderboardPayload, guildPayload } from '../src/lib/systemPages.js';
-test('system pages: fixed header + page image, arrows, purchase per item', async () => {
+test('system pages: da panels, arrows, purchase per item', async () => {
   const ctx = { embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
     buttons: (...r) => r,
     client: { users: { cache: new Map([['u1', { username: 'mykrwt' }]]),
@@ -108,22 +106,27 @@ test('system pages: fixed header + page image, arrows, purchase per item', async
   assert.equal(shop1.components[0][0].label, 'Edit Card bio (free)');
   assert.equal(shop1.components[0][0].customId, 'shop:buy:bio:u1');
   assert.equal(shop2.components[0][0].label, 'Purchase Card ring');
-  const db = { users: { u1: { xp: 5607 }, u2: { xp: 10 }, u3: { xp: 5 }, u4: { xp: 1 } } };
+  assert.equal(shop1.embeds[0].image, 'attachment://shop.png');
+  assert.match(shop1.embeds[0].footer, /Your coins: 120/);
+  const db = { users: Object.fromEntries(Array.from({ length: 7 },
+    (_, i) => [`u${i + 1}`, { xp: 100 - i }])) };
   const lb2 = await leaderboardPayload(ctx, db, 'u1', 1);
-  assert.equal(lb2.components[0][1].label, 'Page 2 of 2');
+  assert.equal(lb2.components[0][1].label, 'Page 2 of 2'); // 5 rows/page
+  assert.deepEqual(lb2.files.map(f => f.name), ['leaderboard.png']);
+  assert.equal(lb2.embeds[0].image, 'attachment://leaderboard.png');
   const gp = await guildPayload(ctx, db,
-    { name: 'Night Owls', leader: 'u1', members: ['u1', 'u2'] }, 0);
-  assert.equal(gp.files[1].name, 'page.png');
+    { name: 'Night Owls', leader: 'u1', members: ['u1', 'u2'] });
+  assert.deepEqual(gp.files.map(f => f.name), ['guild-info.png']);
+  assert.equal(gp.embeds[0].image, 'attachment://guild-info.png');
 });
 
 // 2026-12-29 port onto quest/shop v2: progress-photo-only message XP
 // (chat no XP, quest rewards kept), ranks card, leaderboard/shop
 // pagination header reuse. One merged block.
 import { isProgressXpPost, XP_DAILY_GAIN_CAP } from '../src/lib/xp.js';
-import { reuseHeader } from '../src/lib/systemPages.js';
 import levelsModule from '../src/modules/levels.js';
 import { findRanksChannel } from '../src/modules/ranks.js';
-test('progress-photo XP + ranks card + header-reuse pagination', async () => {
+test('progress-photo XP + ranks card + panel pagination', async () => {
   const photo = { name: 'win.png', size: 50000, contentType: 'image/png' };
   assert.equal(XP_DAILY_GAIN_CAP, 40);
   assert.equal(isProgressXpPost({ inProgress: true, attachments: [photo] }), true);
@@ -154,72 +157,25 @@ test('progress-photo XP + ranks card + header-reuse pagination', async () => {
     [{ name: 'win2.png', size: 11, contentType: 'image/png' }], ''), ctx);
   assert.equal(rec.xp, after); // 60s cooldown
 
-  // Pagination, legacy/fallback message (header attachment): page
-  // change keeps the header attachment, only page.png is new.
+  // Panel pagination (2026-12-30): one embed image per page,
+  // old attachment cleared on edit, no header hosting/storage.
   const pageCtx = { embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
     buttons: (...r) => r,
     client: { users: { cache: new Map(), fetch: async (id) => ({ username: id }) } } };
-  const existing = { attachments: new Map([
-    ['h1', { id: 'h1', name: 'header.png', url: 'https://cdn/header.png' }],
-    ['p9', { id: 'p9', name: 'page.png', url: 'https://cdn/page.png' }]]) };
-  const reuse = reuseHeader(existing);
-  assert.deepEqual(reuse, { id: 'h1' });
-  assert.equal(reuseHeader(null), null);
   const shopPage2 = await shopPayload(pageCtx, 120, 1, { ownerId: 'u1' });
   assert.deepEqual(shopPage2.attachments, []);
   assert.deepEqual(shopPage2.files.map(f => f.name), ['shop.png']);
-  assert.deepEqual(shopPage2.embeds, [], 'shop photo only, no embed');
-  const db = { users: { u1: { xp: 5607 }, u2: { xp: 10 }, u3: { xp: 5 }, u4: { xp: 1 } } };
-  const lbPage2 = await leaderboardPayload(pageCtx, db, 'u1', 1, { reuseHeader: reuse });
-  assert.deepEqual(lbPage2.attachments, [{ id: 'h1' }]);
-  assert.deepEqual(lbPage2.files.map(f => f.name), ['page.png']);
-  const lbFirst = await leaderboardPayload(pageCtx, db, 'u1', 0);
-  assert.deepEqual(lbFirst.files.map(f => f.name), ['header.png', 'page.png']);
-  assert.equal(lbFirst.attachments, undefined);
-
-  // Pagination, hosted header (the flicker fix): header PNG is posted
-  // once to storage, its stable CDN url is the header embed image from
-  // the first render, and a page change reuses that exact url with no
-  // header attachment at all — only page.png below it changes.
-  const ex = Math.floor(Date.now() / 1000 + 86400).toString(16);
-  const hostedUrl = `https://cdn.discordapp.com/attachments/1/2/header.png?ex=${ex}`;
-  let storageSends = 0;
-  const assetMsg = { id: 'asset1', attachments: new Map([
-    ['a1', { id: 'a1', name: 'header.png', url: hostedUrl }]]) };
-  const storage = { id: 'storage1', isTextBased: () => true,
-    messages: { fetch: async () => assetMsg },
-    send: async () => { storageSends++; return assetMsg; } };
-  const hostedDb = { users: db.users, headerAssets: {} };
-  const hostedCtx = { ...pageCtx, config: { guildId: 'g1' },
-    getDb: () => hostedDb, save: () => {},
-    channelOf: (g, k) => k === 'storage' ? storage : null,
-    client: { users: pageCtx.client.users,
-      guilds: { cache: new Map([['g1', { id: 'g1' }]]) } } };
-  const lbFirstHosted = await leaderboardPayload(hostedCtx, hostedDb, 'u1', 0);
-  assert.equal(lbFirstHosted.embeds[0].image, hostedUrl);
-  assert.deepEqual(lbFirstHosted.files.map(f => f.name), ['page.png']);
-  assert.equal(lbFirstHosted.attachments, undefined);
-  const lbAgain = await leaderboardPayload(hostedCtx, hostedDb, 'u1', 0);
-  assert.equal(lbAgain.embeds[0].image, hostedUrl);
-  assert.equal(storageSends, 1); // static header: never re-hosted
-  assert.deepEqual(Object.keys(hostedDb.headerAssets),
-    ['Leaderboard|Top players by XP']);
-  const hostedReuse = reuseHeader({ embeds: [{ image: { url: hostedUrl } }],
-    attachments: new Map([['p1', { id: 'p1', name: 'page.png', url: 'x' }]]) });
-  assert.deepEqual(hostedReuse, { url: hostedUrl });
-  const lbHosted2 = await leaderboardPayload(hostedCtx, hostedDb, 'u1', 0,
-    { reuseHeader: hostedReuse });
-  assert.equal(lbHosted2.embeds[0].image, hostedUrl); // byte-identical
-  assert.deepEqual(lbHosted2.attachments, []);
-  assert.deepEqual(lbHosted2.files.map(f => f.name), ['page.png']);
-  const guildHosted = await guildPayload(hostedCtx, hostedDb,
-    { name: 'Night Owls', leader: 'u1', members: ['u1', 'u2'] }, 0);
-  assert.equal(guildHosted.embeds[0].image, hostedUrl);
-  assert.ok(hostedDb.headerAssets['Night Owls|Level up together.']);
-  // An expired hosted url is not reused; a fresh one is resolved.
-  assert.equal(reuseHeader({ embeds: [{ image: {
-    url: 'https://cdn.discordapp.com/attachments/1/2/header.png?ex=1' } }],
-    attachments: new Map() }), null);
+  assert.equal(shopPage2.embeds[0].image, 'attachment://shop.png');
+  const db = { users: Object.fromEntries(Array.from({ length: 7 },
+    (_, i) => [`u${i + 1}`, { xp: 100 - i }])) };
+  const lbPage2 = await leaderboardPayload(pageCtx, db, 'u1', 1);
+  assert.deepEqual(lbPage2.attachments, []);
+  assert.deepEqual(lbPage2.files.map(f => f.name), ['leaderboard.png']);
+  assert.match(lbPage2.embeds[0].footer, /Your position: #1 of 7/);
+  const guildInfo = await guildPayload(pageCtx, db,
+    { name: 'Night Owls', leader: 'u1', members: ['u1', 'u2'] });
+  assert.deepEqual(guildInfo.files.map(f => f.name), ['guild-info.png']);
+  assert.deepEqual(guildInfo.components, []);
 
   // Ranks channel lookup (announcements only, no pinned card).
   const ranksCh = { id: 'r1', name: '﹒ranks', isTextBased: () => true };

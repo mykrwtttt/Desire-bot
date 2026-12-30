@@ -10,8 +10,10 @@ import {
   hunterCardPng, rankUpCardPng, questCardPng, questOptionsCardPng,
   infoCardPng,
   streakFrameCardPng, profileEditCardPng, coinsCardPng,
-  shopFrameCardPng, welcomeCardPng, headerCardPng, pageCardPng,
-  guildInviteCardPng,
+  shopFrameCardPng, welcomeCardPng,
+  guildInviteCardPng, levelUpCardPng, guildInfoCardPng,
+  topGuildsCardPng, leaderboardCardPng, supporterCardPng,
+  helpCardPng, statsCardPng,
   beginSafeAreaCapture, endSafeAreaCapture,
 } from '../src/lib/playerCard.js';
 import { cardPayload } from '../src/lib/cardReply.js';
@@ -26,9 +28,10 @@ const BIG = 1234567;
 const FRAME = { x: 220, y: 110, w: 1160, h: 700 };       // 1600x900
 const FRAME_TALL = { x: 220, y: 110, w: 1160, h: 840 };  // 1600x1040
 const HUNTER = { x: 24, y: 16, w: 1112, h: 512 };        // 1160x544
-const RANKUP = { x: 36, y: 24, w: 1528, h: 574 };        // 1600x622
-const HEADER = { x: 56, y: 24, w: 1048, h: 252 };        // 1160x300
-const PAGE = { x: 56, y: 24, w: 1048, h: 496 };          // 1160x544
+const RANKUP = { x: 720, y: 430, w: 700, h: 210 };       // panel 1600x800
+const PANEL_QUEST = { x: 690, y: 390, w: 760, h: 270 };
+const PANEL_STREAK = { x: 740, y: 360, w: 720, h: 380 };
+const PANEL_SHOP = { x: 780, y: 390, w: 640, h: 260 };
 
 function check(name, safe, render) {
   beginSafeAreaCapture(safe);
@@ -57,45 +60,39 @@ test('safe area: rank-up card worst case', () => {
     xp: 137755, xpNext: 140000 }));
 });
 
-test('safe area: quest card 8 long tasks + 4 tasks', () => {
+test('safe area: quest panel 8 long tasks + done', () => {
   const tasks = Array.from({ length: 8 }, (_, i) =>
     `Task ${i + 1}: finish the whole physics chapter with derivations, ` +
     'twenty practice questions and a timed revision round today');
-  let h = 0;
-  beginSafeAreaCapture({ x: 220, y: 110, w: 1160, h: 100000 });
-  const png = questCardPng({ username: HINDI, lines: tasks,
-    xp: 50, coins: 20 });
-  h = pngH(png);
-  const bad = endSafeAreaCapture().filter(b => b.bottom > h - 90);
-  assert.deepEqual(bad, [], `quest8: ${JSON.stringify(bad)}`);
-  beginSafeAreaCapture({ x: 220, y: 110, w: 1160, h: 100000 });
-  const png4 = questCardPng({ username: LONG, lines: tasks.slice(0, 4) });
-  const bad4 = endSafeAreaCapture().filter(b => b.bottom > pngH(png4) - 90);
-  assert.deepEqual(bad4, [], `quest4: ${JSON.stringify(bad4)}`);
+  check('quest8', PANEL_QUEST, () => questCardPng({
+    username: HINDI, lines: tasks, xp: 90, coins: 40,
+    proofNote: 'Post proof in #progress — no proof, no XP.' }));
+  check('quest-done', PANEL_QUEST, () => questCardPng({
+    username: LONG, lines: tasks, done: true,
+    note: '+90 XP · +40 coins in total · Level up: level 161' }));
 });
 
-test('safe area: quest options with longest notes', () => {
-  check('quest-options', FRAME_TALL, () => questOptionsCardPng({
-    username: HINDI, firstTime: false,
-    goals: Array.from({ length: 12 }, (_, i) =>
-      ({ id: `g${i}`, label: `Very long goal label ${i + 1}` })),
-    selected: ['g0', 'g1', 'g2'],
-    note: 'Tap goals to add or remove them. This card stays open.',
-    subnote: 'Changes start from the quest on 2027-01-15. ' +
-      '12 goals picked = 8 tasks a day. More goals, more tasks (up to 8).' }));
+test('safe area: quest list panel, all 16 goals', () => {
+  check('quest-list', { x: 700, y: 360, w: 690, h: 400 }, () =>
+    questOptionsCardPng({ username: HINDI, firstTime: false,
+      goals: Array.from({ length: 16 }, (_, i) =>
+        ({ id: `g${i}`, label: `Mindfulness ${i + 1}` })),
+      selected: ['g0', 'g1', 'g15'] }));
 });
 
 test('safe area: stickies, streak, coins, welcome, info', () => {
-  check('streak', FRAME, () => streakFrameCardPng({
+  check('streak', PANEL_STREAK, () => streakFrameCardPng({
     username: HINDI, count: 365, best: 365, doneToday: true }));
-  check('streak-empty', FRAME, () => streakFrameCardPng({
+  check('streak-empty', PANEL_STREAK, () => streakFrameCardPng({
     username: LONG, count: 0, best: 0 }));
-  check('coins', FRAME, () => coinsCardPng({
-    username: HINDI, coins: BIG,
-    lines: ['Next perk: Card photo — 1234567 of 2000000 coins',
-      'Bump coins in 1h 59m · Vote coins in 11h 59m'] }));
-  check('welcome', FRAME, () => welcomeCardPng({
-    username: HINDI, memberCount: 12345 }));
+  check('coins', { x: 700, y: 350, w: 730, h: 380 }, () => coinsCardPng({
+    username: HINDI, coins: BIG, earnedToday: BIG }));
+  // Welcome template 1455x727: text stays in the right-hand
+  // placeholder bars, never over the artwork.
+  check('welcome', { x: 780, y: 300, w: 375, h: 300 },
+    () => welcomeCardPng({ username: HINDI, memberCount: 12345 }));
+  check('welcome-long', { x: 780, y: 300, w: 375, h: 300 },
+    () => welcomeCardPng({ username: LONG, memberCount: BIG }));
   check('info', FRAME, () => infoCardPng({
     title: 'server guide',
     lines: Array.from({ length: 10 }, () =>
@@ -108,26 +105,13 @@ test('safe area: profile edit + shop worst case', () => {
     username: HINDI, coins: BIG,
     owned: [{ name: 'Card photo' }, { name: 'Prestige star' },
       { name: 'Name colour' }, { name: 'Avatar ring' }] }));
-  check('shop', FRAME_TALL, () => shopFrameCardPng({
+  check('shop', PANEL_SHOP, () => shopFrameCardPng({
     coins: BIG,
     items: Array.from({ length: 4 }, (_, i) => ({
       id: `i${i}`, icon: '★', price: 1000000,
       name: `Extremely long perk name number ${i + 1}`,
       use: 'A long description of exactly what this perk does for you' })),
     owned: ['i0', 'i1'] }));
-});
-
-test('safe area: leaderboard header + page worst case', () => {
-  check('header', HEADER, () => headerCardPng('leaderboard',
-    'Top players by XP across the whole Desire server this season'));
-  check('page', PAGE, () => pageCardPng({
-    rows: [
-      { title: `${LONG} [SS Rank]`, sub: 'Level 161 · Day 365 streak',
-        value: '137,755 XP' },
-      { title: `${HINDI} [SS Rank]`, sub: 'Level 160 · Day 364 streak',
-        value: '136,000 XP' },
-      { title: 'member', sub: 'Level 1', value: '10 XP' }],
-    footer: 'Page 1 of 9 · Run /quest in #cmds to climb the board' }));
 });
 
 test('one format: cardPayload is embed-only, edit clears photo', () => {
@@ -155,4 +139,30 @@ test('safe area: guild invite card worst case', () => {
       inviterName: LONG, inviterRank: 'D',
       inviteeName: HINDI, inviteeRank: 'SS',
       guildName: 'मयंकसिंहरावत_दिल्ली_गिल्ड' }));
+});
+
+test('safe area: da panels worst case (2026-12-30)', () => {
+  check('levelup', { x: 720, y: 400, w: 700, h: 290 }, () =>
+    levelUpCardPng({ username: HINDI, oldLevel: 160, level: 161,
+      xp: 137755, xpNext: 140000 }));
+  check('guild-info', { x: 720, y: 400, w: 760, h: 340 }, () =>
+    guildInfoCardPng({ name: 'The Extremely Long Guild Name Of Shadows',
+      leader: LONG, members: 30, level: 161, xp: BIG }));
+  const rows5 = Array.from({ length: 5 }, (_, i) => ({
+    name: i % 2 ? HINDI : `${LONG} [SS Rank]`, xp: BIG - i, level: 161 - i }));
+  check('top-guilds', { x: 770, y: 390, w: 680, h: 340 }, () =>
+    topGuildsCardPng({ rows: rows5 }));
+  check('top-guilds-empty', { x: 770, y: 390, w: 680, h: 340 }, () =>
+    topGuildsCardPng({ rows: [] }));
+  check('leaderboard', { x: 770, y: 300, w: 690, h: 450 }, () =>
+    leaderboardCardPng({ rows: rows5 }));
+  check('leaderboard-empty', { x: 770, y: 300, w: 690, h: 450 }, () =>
+    leaderboardCardPng({ rows: [] }));
+  check('supporter', { x: 660, y: 470, w: 780, h: 200 }, () =>
+    supporterCardPng({ username: HINDI, since: '30 Dec 2026' }));
+  check('help-panel', { x: 800, y: 380, w: 640, h: 340 }, () =>
+    helpCardPng({}));
+  check('stats-panel', { x: 840, y: 390, w: 560, h: 340 }, () =>
+    statsCardPng({ level: 161, xp: BIG, coins: BIG, streak: 365,
+      questsDone: 12345 }));
 });

@@ -117,7 +117,7 @@ test('internal settings (hardcoded Desire defaults)',()=>{
     roles:{member:{id:'',name:'member'}},disabledFeatures:[],xpExcludeIds:['9'],
     automodDelete:false,invite:'',ownerId:'',musicMaxQueue:100,musicIdleLeaveSec:120,
     supporterHelpTarget:50,supporterLearnTarget:3,xpCooldownSec:60,
-    stickyIntroText:'',stickyProgressText:'',stickyBumpText:'x'};
+    stickyBumpTitle:'x'};
   // fill rest of channel/role keys like real config
   for(const k of ['lvl','help','resources','intro','progress','advice','promotion','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage']) cfg.channels[k]={id:'',name:k};
   for(const k of ['updates','supporter','lvl5','lvl10','mod','admin','bump']) cfg.roles[k]={id:'',name:k};
@@ -368,8 +368,8 @@ test('plain welcome, DM guide, leave DM only, join button',()=>{
   assert.doesNotMatch(leave,/channelOf|ch\.send/); // DM only, never #chat
   assert.doesNotMatch(src,/Save this link/);
   const welcome=src.slice(src.indexOf('async function sendWelcome'),src.indexOf('async function sendLeave'));
-  // da flow: mention on top, purple JOIN THE GAME card below,
-  // /quest note under the photo (embed footer), same in DM.
+  // da flow: mention on top, WELCOME TO DESIRE panel below,
+  // same in DM.
   assert.equal((welcome.match(/ch\.send\(/g)||[]).length,1);
   assert.equal((welcome.match(/member\.send\(/g)||[]).length,1);
   assert.match(welcome,/content: `\$\{member\}`/);
@@ -377,7 +377,8 @@ test('plain welcome, DM guide, leave DM only, join button',()=>{
   assert.match(welcome,/attachment:\/\/welcome\.png/); // photo embed only
   assert.doesNotMatch(welcome,/footer:/); // no text repeating the card
   assert.doesNotMatch(welcome,/setTimeout|\.delete\(/);
-  assert.doesNotMatch(welcome,/memberCount|you are member/);
+  assert.match(welcome,/memberCount: g\.memberCount/); // count on card
+  assert.doesNotMatch(welcome,/you are member/);
   assert.equal(cleanWelcomeText('Welcome, you are member **#18**.\n\n👋 Give us your intro in <#123>.'),'');
   assert.equal(cleanWelcomeText('Stay consistent.\n\nGive us your intro in <#123>.'),'Stay consistent.');
 });
@@ -908,9 +909,8 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   assert.doesNotMatch(sendWelcome,/Welcome \$\{member\}/); // no inside repeat
   assert.match(sendWelcome,/content: `\$\{member\}`/); // mention on top
   const cardSrc=readFileSync(new URL('../src/lib/playerCard.js',import.meta.url),'utf8');
-  assert.match(cardSrc,/JOIN THE GAME/);
-  assert.match(cardSrc,/you have spawned into the game/);
-  assert.match(cardSrc,/You are now a Player/);
+  assert.match(cardSrc,/WELCOME_TEMPLATE_B64/);
+  assert.match(cardSrc,/'Member #'/);
   const streakSrc=readFileSync(new URL('../src/lib/streak.js',import.meta.url),'utf8');
   assert.doesNotMatch(streakSrc,/started.*\$\{author\}/);
   const indexSrc=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
@@ -1130,7 +1130,7 @@ test('ui buttons have handlers: streak/leaderboard/profile ephemeral',async()=>{
     assert.equal(handled,true,customId);
     assert.equal(payload.flags,64,customId);
     assert.deepEqual(payload.allowedMentions,{parse:[]});
-    assert.ok((payload.embeds?.[0]?.description?.includes('---') || payload.embeds?.[0]?.description?.includes('━')) || payload.files?.[0]?.name==='hunter-card.png' || payload.files?.[0]?.name==='header.png' || payload.files?.[0]?.name==='streak-card.png',customId);
+    assert.ok((payload.embeds?.[0]?.description?.includes('---') || payload.embeds?.[0]?.description?.includes('━')) || payload.files?.[0]?.name==='hunter-card.png' || payload.files?.[0]?.name==='leaderboard.png' || payload.files?.[0]?.name==='streak-card.png',customId);
   }
   assert.equal(await profileModule.onButton({customId:'ticket_close'},ctx),false);
 });
@@ -1139,10 +1139,6 @@ test('preserved surfaces: entrance wording, bump sticky, progress photo sticky',
   assert.match(rules,/\*\*01\. Respect everyone\.\*\* No hate/);
   assert.match(rules,/\*\*Break a rule, face the consequences\. Simple\.\*\*/);
   assert.match(rules,/attachment:\/\/entrance-banner\.jpg/);
-  assert.match(botConfig.stickyBumpText,/\[Vote on Top\.gg\]\(https:\/\/top\.gg/);
-  assert.match(botConfig.stickyBumpText,/Type \/bump here/);
-  assert.doesNotMatch(botConfig.stickyBumpText,/Discord\.me/);
-  assert.ok(!botConfig.stickyBumpText.includes('https://discord.me'));
   const sticky=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
   assert.match(sticky,/progress-sticky\.png/);
   assert.doesNotMatch(sticky,/Post real proof of today's work here/);
@@ -1212,7 +1208,8 @@ test('paginated help module: invoker-only buttons edit same message',async()=>{
   // Initial /help payload: overview, page footer, select + nav rows.
   let payload=null;
   await mod.run('help',{},{guild,member,channel:{id:'c1'},reply:async p=>{payload=p;}},ctx);
-  assert.equal(payload.embeds[0].title,'Help — Overview');
+  assert.equal(payload.files[0].name,'help.png'); // HELP panel overview
+  assert.equal(payload.embeds[0].title,'');
   assert.equal(payload.embeds[0].footer,'1 of 6 • Desire');
   assert.deepEqual(payload.allowedMentions,{parse:[]});
   assert.equal(payload.components[0][0].kind,'select');
@@ -1633,24 +1630,9 @@ test('status rotation: lines, 3min interval, streaming badge kept',()=>{
   assert.match(idx,/startPresenceRotation\(c\)/);
 });
 
-import {streakCardPng,nextMilestone,sanitizeCardName,CARD_W,CARD_H} from '../src/lib/streakCard.js';
-test('streak card: valid PNG, milestones, name sanitising',()=>{
-  const png=streakCardPng({username:'da',count:7,best:12});
-  assert.ok(Buffer.isBuffer(png));
-  assert.deepEqual([...png.subarray(0,8)],[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]); // PNG magic
-  assert.equal(png.readUInt32BE(16),CARD_W);
-  assert.equal(png.readUInt32BE(20),CARD_H);
-  assert.ok(png.length>1000 && png.length<200_000,`card size ${png.length}`);
-  // Odd input never throws and still renders.
-  assert.ok(streakCardPng({}).length>1000);
-  assert.ok(streakCardPng({username:'🔥🔥',count:-3,best:'x'}).length>1000);
-  assert.equal(nextMilestone(1),7); assert.equal(nextMilestone(7),14);
-  assert.equal(nextMilestone(30),60); assert.ok(nextMilestone(400)>400);
-  assert.equal(sanitizeCardName('da'), 'DA');
-  assert.equal(sanitizeCardName('a🔥b'),'A B');
-  assert.ok(sanitizeCardName('x'.repeat(40)).length<=18);
+test('streak card: panel card wired in streak module',()=>{
   const mod=readFileSync(new URL('../src/modules/streak.js',import.meta.url),'utf8');
-  assert.match(mod,/streakFrameCardPng/); // purple-frame card now
+  assert.match(mod,/streakFrameCardPng/);
   assert.match(mod,/name: 'streak-card\.png'/);
 });
 
@@ -1660,7 +1642,7 @@ test('rank-up card + announcement: mention, filled template photo',async()=>{
   const png=rankUpCardPng({username:'mykrwt',level:5,oldRank:'E',rank:'D',xp:240,xpNext:5880});
   assert.deepEqual([...png.subarray(0,8)],[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
   assert.equal(png.readUInt32BE(16),1600);
-  assert.equal(png.readUInt32BE(20),622);
+  assert.equal(png.readUInt32BE(20),800); // rank-up panel
   assert.ok(rankUpCardPng({}).length>1000); // odd input still renders
   let sent=null;
   const ch={name:'﹒ranks',isTextBased:()=>true,send:async(p)=>{sent=p;return{id:'m1'};}};

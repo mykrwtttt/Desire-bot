@@ -58,7 +58,7 @@ export const HELP_PAGES = [
       cmd('/translate <text>', 'translate to English'),
       cmd('Right-click a message → Apps → Translate to English', 'translate that message'),
       cmd('/ping', 'bot latency'),
-      cmd('/stats', 'uptime, memory, CPU load and members'),
+      cmd('/stats', 'your level, XP, coins, streak and quests done'),
       cmd('/help', 'show this help'),
     ],
     note: 'Prefix also works for utility: `!ping`, `!stats`, `!help`.',

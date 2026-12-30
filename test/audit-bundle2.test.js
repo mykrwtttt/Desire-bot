@@ -50,7 +50,7 @@ test('total load capped by rank, SS whole quest about 6 hours', () => {
   }
 });
 
-test('7 and 8 task cards render taller, inside the frame', () => {
+test('quest panel card is fixed 1600x800 for any task count', () => {
   for (const n of [5, 6]) {
     const q = questFor('u', '2026-12-30',
       { xp: 0, game: { goals: GOALS.slice(0, n) } });
@@ -58,8 +58,8 @@ test('7 and 8 task cards render taller, inside the frame', () => {
       proofNote: q.proofNote, xp: q.xp, coins: q.coins, rank: q.rank,
       doneFlags: q.items.map((_, i) => i < 2) });
     assert.equal(png.subarray(1, 4).toString(), 'PNG');
-    const height = png.readUInt32BE(20);
-    assert.ok(height > 1040, `${q.items.length} tasks taller: ${height}`);
+    assert.equal(png.readUInt32BE(16), 1600);
+    assert.equal(png.readUInt32BE(20), 800);
   }
 });
 

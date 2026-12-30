@@ -20,9 +20,6 @@ export const VALUE_DEFS = {
   'xp-min': { field: 'xpMin', type: 'int', min: 0, max: 1000 },
   'xp-max': { field: 'xpMax', type: 'int', min: 0, max: 1000 },
   'welcome-text': { field: 'welcomeText', type: 'string' },
-  'sticky-intro': { field: 'stickyIntroText', type: 'string' },
-  'sticky-progress': { field: 'stickyProgressText', type: 'string' },
-  'sticky-bump': { field: 'stickyBumpText', type: 'string' },
 };
 export const VALUE_KEYS = Object.keys(VALUE_DEFS);
 

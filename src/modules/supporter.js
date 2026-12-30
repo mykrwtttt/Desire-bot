@@ -6,34 +6,56 @@ import { isMeaningful, contentHash, dailyCap, threadCap, ageGate } from '../lib/
 import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
-import { emptyState } from '../lib/ui.js';
+import { emptyState, CARD_EMBED_COLOR } from '../lib/ui.js';
+import { supporterCardPng } from '../lib/playerCard.js';
+import { withRenderSlot } from '../lib/renderQueue.js';
 const threadCounts = new Map();
 
 // Supporter auto-role: 50 help contributions + 3 resources posts (targets
 // changeable via /setup). Checked on activity AND on boot for everyone.
 // Never removes a manually granted supporter role.
 const targetOf = (ctx) => ({ helpMessages: ctx.config.supporterHelpTarget, learnPosts: ctx.config.supporterLearnTarget });
+// "30 Dec 2026" in IST, for the panel's Supporter-since line.
+const sinceText = (iso) => {
+  const d = iso ? new Date(`${iso}T00:00:00+05:30`) : new Date();
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata',
+    day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+};
+// Thank-you panel payload (da, 2026-12-30): mention + embed image.
+async function supporterPayload(ctx, member, rec, result = null) {
+  return {
+    allowedMentions: { parse: [], users: [member.id] },
+    content: `${member}`,
+    embeds: [ctx.embed('', '', { author: false,
+      image: 'attachment://supporter.png', color: CARD_EMBED_COLOR,
+      ...(result ? { footer:
+        `Help contributions: ${result.help} · Resources shared: ${result.learn}` }
+        : {}) })],
+    files: [{ attachment: await withRenderSlot(async () =>
+        supporterCardPng({ username: member.user.username,
+          since: sinceText(rec.supporterSince) })),
+      name: 'supporter.png' }],
+  };
+}
 async function maybeGrant(member, rec, result, ctx, announce = true) {
   const r = ctx.roleOf(member.guild, 'supporter');
   if (!r) return false;
   if (member.roles.cache.has(r.id)) { // manual or earlier grant: keep, mark
     if (!rec.supporterGranted) { rec.supporterGranted = true; ctx.save(); }
+    if (!rec.supporterSince && result.done) {
+      rec.supporterSince = istDateString(); ctx.save(); }
     return false;
   }
   if (!result.done) return false;
   if (rec.supporterGranted) return false; // staff removed it: stays removed
   if (!await member.roles.add(r, 'supporter: help + resources target complete')
     .then(() => true).catch(() => false)) return false;
-  rec.supporterGranted = true; ctx.save();
+  rec.supporterGranted = true;
+  rec.supporterSince ??= istDateString(); ctx.save();
   const lvl = ctx.channelOf(member.guild, 'lvl');
-  if (announce && lvl?.isTextBased()) await lvl.send({ allowedMentions: { parse: [], users: [member.id] },
-    content: `${member}`,
-    embeds: [ctx.embed('supporter earned',
-      `${ctx.SEP}\n\n**${member.user.username}** is now a **supporter**\n\n${ctx.SEP}\n\n` +
-      `» Help contributions: ${result.help}\n\n» Resources shared: ${result.learn}\n\n` +
-      `Thank you for helping Desire grow.\n\n${ctx.SEP}`,
-      { thumbnail: member.user.displayAvatarURL() })],
-  }).catch(() => {});
+  if (announce && lvl?.isTextBased())
+    await lvl.send(await supporterPayload(ctx, member, rec, result))
+      .catch(() => {});
   await ctx.log(member.guild, 'supporter earned',
     `» **Member:** ${member.user.tag}\n\n» **Help:** ${result.help} · **Resources:** ${result.learn}`, 'mod');
   return true;
@@ -59,6 +81,7 @@ export default {
             const archived = await forum.threads.fetchArchived({ limit: 50 }).catch(() => null);
             const threads = [...(active?.threads.values() ?? []), ...(archived?.threads.values() ?? [])];
             for (const th of threads) {
+              if (th.ownerId === ctx.client.user.id) continue; // forum banner
               if (kind === 'learn') bump(th.ownerId, 'learn');
               if (kind === 'help') {
                 const msgs = await th.messages.fetch({ limit: 100 }).catch(() => null);
@@ -102,7 +125,7 @@ export default {
     return true;
   },
   async onThreadCreate(thread, ctx) {
-    if (!thread.ownerId) return;
+    if (!thread.ownerId || thread.ownerId === ctx.client.user.id) return;
     const kind = thread.parentId === ctx.channelId(thread.guild, 'resources') ? 'learn'
       : thread.parentId === ctx.channelId(thread.guild, 'help') ? 'help' : null;
     if (!kind) return;
@@ -119,7 +142,13 @@ export default {
     await maybeGrant(member, rec, bumpSupporter(rec, kind, targetOf(ctx)), ctx); ctx.save();
   },
   async onCommand(interaction, ctx) {
-    const p = supporterProgress(ctx.user(interaction.user.id), targetOf(ctx));
+    const rec = ctx.user(interaction.user.id);
+    const p = supporterProgress(rec, targetOf(ctx));
+    if (p.done) {
+      await interaction.deferReply({ flags: 64 }).catch(() => {});
+      return interaction.editReply(
+        await supporterPayload(ctx, interaction.member, rec, p));
+    }
     return interaction.reply(cardPayload(ctx, { flags: 64,
       title: 'supporter progress',
       lines: [`Help ${Math.min(p.help, p.helpTarget)} / ${p.helpTarget}`,

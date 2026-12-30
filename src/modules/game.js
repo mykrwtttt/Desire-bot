@@ -18,12 +18,13 @@ import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, q
   selectedGoals, toggleGoal, startGoals, promoteNextGoals, rankLabel,
   refundGracePenalty, perkValueText } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
-import { questCardPng, questOptionsCardPng, coinsCardPng, guildInviteCardPng } from '../lib/playerCard.js';
+import { questCardPng, questOptionsCardPng, coinsCardPng, guildInviteCardPng,
+  topGuildsCardPng } from '../lib/playerCard.js';
 import { fetchCardPhoto, photoHash, isGif } from '../lib/profile.js';
 import { announceRankUp } from './ranks.js';
 import { DISBOARD_BOT_ID } from '../lib/moderation.js';
 const TOPGG_BOT_ID = '264445053596991498';
-import { shopPayload, guildPayload, reuseHeader } from '../lib/systemPages.js';
+import { shopPayload, guildPayload } from '../lib/systemPages.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
 
@@ -96,7 +97,15 @@ async function questPayload(user, q, { done = false, note = '',
     // clears the old attachment so nothing stacks/duplicates.
     ...(edit ? { attachments: [] } : {}),
     embeds: [new EmbedBuilder().setColor(CARD_EMBED_COLOR)
-      .setImage('attachment://quest-card.png')],
+      .setImage('attachment://quest-card.png')
+      // Full task list: da's panel Task bar only fits short
+      // clauses, so the exact tasks ride here (not a duplicate).
+      .setDescription((q.lines || []).length
+        ? (q.lines || []).map((l, i) =>
+            `${done || q.items?.[i]?.done ? '✓' : `${i + 1}.`} ${l}`)
+            .join('\n') +
+          (!done && q.proofNote ? `\n\n${q.proofNote}` : '')
+        : null)],
     files: [{ attachment: questCardPng({ username: user.username,
       quest: q.text, lines: q.lines, proofNote: q.proofNote,
       xp: q.xp, coins: q.coins, rank: rankLabel(q.rank, prestige),
@@ -147,7 +156,9 @@ async function optionsPayloadInner(ctx, user, rec, today, { edit = false } = {})
     content: `<@${user.id}>`,
     allowedMentions: { parse: [] },
     ...(edit ? { attachments: [] } : {}),
-    embeds: [],
+    // QUEST LIST panel: mention + embed image, goal buttons below.
+    embeds: [new EmbedBuilder().setColor(CARD_EMBED_COLOR)
+      .setImage('attachment://quest-options.png')],
     files: [{ attachment: questOptionsCardPng({ username: user.username,
       selected, firstTime, goals: GOAL_BUTTONS,
       rank: rankLabel(rankForLevel(levelFromXp(rec.xp || 0)),
@@ -527,8 +538,7 @@ export default {
       else {
         const guild = g.guild && db.guilds?.[g.guild];
         if (guild) await interaction.editReply(
-          await guildPayload(ctx, db, guild, Number(page[2]),
-            { reuseHeader: reuseHeader(interaction.message) }));
+          await guildPayload(ctx, db, guild));
       }
       return true;
     }
@@ -813,10 +823,16 @@ export default {
         return reply(r.alreadyOwned ? 'perk updated' : 'perk added',
           `**${r.perk.name}** is on your hunter card now.${r.alreadyOwned ? ' Editing is free — no coins charged.' : ''}\nCoins left: **${r.balance}**\nSee it: \`/profile show\` · Change it any time: \`/profile edit\``);
       }
+      const earnedToday = (g.quests || [])
+        .filter(q => q.date === today && Array.isArray(q.items))
+        .reduce((a, q) => a + q.items.reduce(
+          (b, i) => b + (i.paidCoins || 0), 0), 0);
       return respond({ allowedMentions: { parse: [] },
-        embeds: [],
-        files: [{ attachment: coinsCardPng({ username: interaction.user.username,
-          coins: g.coins, avatar: await fetchAvatar(interaction.user) }),
+        embeds: [ctx.embed('', '', { author: false,
+          image: 'attachment://coins.png', color: CARD_EMBED_COLOR })],
+        files: [{ attachment: coinsCardPng({
+          username: interaction.user.username,
+          coins: g.coins, earnedToday }),
           name: 'coins.png' }] });
     }
 
@@ -899,13 +915,17 @@ export default {
             }[r.reason] || 'Something went wrong.');
     }
     if (sub === 'top') {
-      const rows = guildLeaderboard(db).slice(0, 10);
-      return reply('guild leaderboard', rows.length
-        ? rows.map((r, i) =>
-            `**#${i + 1} ${r.guild.name}** — ${r.xp.toLocaleString('en-US')} guild XP · ${r.members} member${r.members === 1 ? '' : 's'}`)
-            .join('\n') +
-          '\n\nGuild XP counts what members earn while in the guild.'
-        : 'No guilds yet. `/guild create` starts the first one.');
+      // Top-guilds panel, rows 1-5 (da, 2026-12-30).
+      const rows = guildLeaderboard(db).slice(0, 5)
+        .map(r => ({ name: r.guild.name, xp: r.xp }));
+      return respond({
+        allowedMentions: { parse: [] },
+        embeds: [new EmbedBuilder().setColor(CARD_EMBED_COLOR)
+          .setImage('attachment://top-guilds.png')
+          .setFooter({ text: 'Guild XP counts what members earn while in the guild.' })],
+        files: [{ attachment: await withRenderSlot(async () =>
+            topGuildsCardPng({ rows })), name: 'top-guilds.png' }],
+      });
     }
     if (sub === 'invite') {
       const target = interaction.options.getUser('user', true);

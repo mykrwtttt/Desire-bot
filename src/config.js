@@ -9,13 +9,6 @@ const role = (seedEnv, name) => ({ id: env(seedEnv), name });
 export const TOPGG_VOTE_URL =
   'https://top.gg/discord/servers/924368700910927872';
 export const BUMP_STICKY_TITLE = 'A small favour, only when you are free';
-export const BUMP_STICKY_TEXT =
-  'Desire is small right now, and it grows only because of people like you.\n\n' +
-  '━━━━━━━━━━━━\n\n' +
-  '🔔 Type /bump here — it takes two seconds. That is it.\n\n' +
-  `⭐ Feeling extra kind? [Vote on Top.gg](${TOPGG_VOTE_URL}) — every member gets their own vote.\n\n` +
-  '━━━━━━━━━━━━\n\n' +
-  'No pressure, no daily duty. Just whenever you remember us. Thank you for being here. 🤍';
 
 export const config = {
   token: env('DISCORD_TOKEN'),
@@ -78,10 +71,7 @@ export const config = {
   xpMin: 15,
   xpMax: 25,
   welcomeText: '',
-  stickyIntroText: env('STICKY_INTRO_TEXT'),
-  stickyProgressText: env('STICKY_PROGRESS_TEXT'),
   stickyBumpTitle: BUMP_STICKY_TITLE,
-  stickyBumpText: BUMP_STICKY_TEXT,
   disabledFeatures: env('DISABLE_FEATURES').split(',').map(s => s.trim()).filter(Boolean),
 };
 // Importing config must never exit: tests and tooling import modules that

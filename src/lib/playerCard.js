@@ -1,15 +1,22 @@
-// Solo Leveling system cards, clear words, smooth font (no pixel font).
-// Hunter card: empty aesthetic template (boxes/rank places kept) with
-// profile, name, level, rank, streak, XP overlaid per player.
-// Quest card: da's purple neon frame, round pfp top-center with a
-// rounded neon border, quest text inside the frame.
+// Desire cards: da's /profile hunter card (kept, da loves it),
+// his specialized panels (text only in the space he left), the
+// purple-frame guide/profile-edit cards, welcome + guild invite.
 import { createCanvas, Image, GlobalFonts } from '@napi-rs/canvas';
-import { HUNTER_TEMPLATE_B64, RANKUP_TEMPLATE_B64, QUEST_FRAME_B64,
+import { HUNTER_TEMPLATE_B64, QUEST_FRAME_B64,
   FONT_BOLD_B64, FONT_REG_B64, QUEST_FONT_DISPLAY_B64,
   QUEST_FONT_BODY_B64, FONT_DEVANAGARI_B64,
-  FONT_DEVANAGARI_BOLD_B64, GUILD_INVITE_B64 } from './cardAssets.js';
+  FONT_DEVANAGARI_BOLD_B64, GUILD_INVITE_B64,
+  WELCOME_TEMPLATE_B64, QUEST_PANEL_B64, RANKUP_PANEL_B64,
+  LEVELUP_PANEL_B64, STREAK_PANEL_B64, SHOP_PANEL_B64,
+  GUILD_INFO_PANEL_B64, TOP_GUILDS_PANEL_B64,
+  LEADERBOARD_PANEL_B64, SUPPORTER_PANEL_B64, HELP_PANEL_B64,
+  STATS_PANEL_B64, QUEST_LIST_PANEL_B64, COINS_PANEL_B64 } from './cardAssets.js';
 
-let ready = false, template = null, rankUpTemplate = null, questFrame = null, guildInviteTemplate = null;
+let ready = false, template = null, questFrame = null, guildInviteTemplate = null, welcomeTemplate = null;
+let questPanel = null, rankUpPanel = null, levelUpPanel = null, streakPanel = null, shopPanel = null;
+let guildInfoPanel = null, topGuildsPanel = null, leaderboardPanel = null;
+let supporterPanel = null, helpPanel = null, statsPanel = null;
+let questListPanel = null, coinsPanel = null;
 function setup() {
   if (ready) return;
   GlobalFonts.register(Buffer.from(FONT_BOLD_B64, 'base64'), 'DesireBold');
@@ -26,12 +33,27 @@ function setup() {
   GlobalFonts.register(Buffer.from(FONT_DEVANAGARI_BOLD_B64, 'base64'), 'DesireDevanagariBold');
   template = new Image();
   template.src = Buffer.from(HUNTER_TEMPLATE_B64, 'base64');
-  rankUpTemplate = new Image();
-  rankUpTemplate.src = Buffer.from(RANKUP_TEMPLATE_B64, 'base64');
   questFrame = new Image();
   questFrame.src = Buffer.from(QUEST_FRAME_B64, 'base64');
   guildInviteTemplate = new Image();
   guildInviteTemplate.src = Buffer.from(GUILD_INVITE_B64, 'base64');
+  welcomeTemplate = new Image();
+  welcomeTemplate.src = Buffer.from(WELCOME_TEMPLATE_B64, 'base64');
+  const panel = (b64) => { const i = new Image();
+    i.src = Buffer.from(b64, 'base64'); return i; };
+  questPanel = panel(QUEST_PANEL_B64);
+  rankUpPanel = panel(RANKUP_PANEL_B64);
+  levelUpPanel = panel(LEVELUP_PANEL_B64);
+  streakPanel = panel(STREAK_PANEL_B64);
+  shopPanel = panel(SHOP_PANEL_B64);
+  guildInfoPanel = panel(GUILD_INFO_PANEL_B64);
+  topGuildsPanel = panel(TOP_GUILDS_PANEL_B64);
+  leaderboardPanel = panel(LEADERBOARD_PANEL_B64);
+  supporterPanel = panel(SUPPORTER_PANEL_B64);
+  helpPanel = panel(HELP_PANEL_B64);
+  statsPanel = panel(STATS_PANEL_B64);
+  questListPanel = panel(QUEST_LIST_PANEL_B64);
+  coinsPanel = panel(COINS_PANEL_B64);
   ready = true;
 }
 // Encode then release the native canvas surface: without this
@@ -236,305 +258,211 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
   return png(cv);
 }
 
-// Rank-up card (da template, 2026-12-30): LEVEL UP template with the
-// player's avatar in the circle, name + level under the heading,
-// old → new rank in the RANK box, and the XP bar filled with their
-// progress through the new rank (xp / xpNext within the rank span).
-export function rankUpCardPng({ username, level = 0, oldRank = '', rank = 'E',
-  xp = 0, xpNext = 1000, avatar = null } = {}) {
+// --- da specialized panels (2026-12-30) ---------------------------
+// Panel rule: the artwork is NEVER edited — no redrawn/darkened
+// bars, no covering placeholders. Only text goes into the space
+// da left in each panel, centered in that space, one font family
+// (DesireBold stack), shrink-to-fit, Hindi-safe. All panels are
+// rendered 1600x800; coordinates below were measured on a grid
+// overlay of each panel at that size.
+const PANEL_CREAM = '#f3e9d2';
+function panelStage(key) {
   setup();
-  const W = 1600, H = 622, S = W / 2304;
+  const templateImg = { quest: questPanel, rankUp: rankUpPanel,
+    levelUp: levelUpPanel, streak: streakPanel, shop: shopPanel,
+    guildInfo: guildInfoPanel, topGuilds: topGuildsPanel,
+    leaderboard: leaderboardPanel, supporter: supporterPanel,
+    help: helpPanel, stats: statsPanel, questList: questListPanel,
+    coins: coinsPanel }[key];
+  const W = 1600, H = 800;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
-  ctx.drawImage(rankUpTemplate, 0, 0, W, H);
-  if (avatar) {
-    try {
-      const img = new Image(); img.src = avatar;
-      ctx.save();
-      ctx.beginPath(); ctx.arc(280 * S, 362 * S, 202 * S, 0, Math.PI * 2); ctx.clip();
-      ctx.drawImage(img, 78 * S, 160 * S, 404 * S, 404 * S);
-      ctx.restore();
-    } catch { /* empty circle stays */ }
-  }
-  const name = clean(username, 28);
-  text(ctx, name, 565 * S, 408 * S, fit(ctx, name, 1560 * S, 88 * S));
-  text(ctx, `Level ${level}`, 568 * S, 472 * S, 42 * S,
-    { bold: false, color: '#8fd0ff' });
-  const rankText = oldRank && oldRank !== rank ? `${oldRank} → ${rank}` : clean(rank, 4);
-  text(ctx, rankText, 765 * S, 588 * S, 62 * S, { color: '#aae1ff' });
-  const pct = xpNext > 0 ? Math.max(0, Math.min(1, xp / xpNext)) : 1;
-  if (pct > 0) {
-    const grad = ctx.createLinearGradient(640 * S, 0, 2020 * S, 0);
-    grad.addColorStop(0, 'rgba(20,110,255,0.95)');
-    grad.addColorStop(1, 'rgba(90,200,255,0.95)');
-    ctx.fillStyle = grad;
-    ctx.shadowColor = 'rgba(60,160,255,0.9)'; ctx.shadowBlur = 16 * S;
-    ctx.beginPath();
-    // Fill the bar's full inner height; a minimum pill width keeps
-    // a small progress readable instead of a blob.
-    ctx.roundRect(644 * S, 678 * S, Math.max(76 * S, 1372 * S * pct), 60 * S, 16 * S);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-  }
-  // Replace the template's placeholder "0 / 1000" with real numbers,
-  // right-aligned inside the card so the score never runs off edge.
-  const nums = (xpNext > 0
-    ? `${Number(xp).toLocaleString('en-US')} / ${Number(xpNext).toLocaleString('en-US')}`
-    : 'MAX');
-  const numsSize = fit(ctx, nums, 300 * S, 44 * S);
-  const numsW = widthAt(ctx, nums, numsSize) / S + 44;
-  const cover = ctx.createLinearGradient(2028 * S, 660 * S, 2276 * S, 752 * S);
-  cover.addColorStop(0, '#071c42'); cover.addColorStop(1, '#04122e');
-  ctx.fillStyle = cover;
-  ctx.beginPath();
-  ctx.roundRect((2216 - numsW) * S, 660 * S, numsW * S, 92 * S, 12 * S);
-  ctx.fill();
-  ctx.textAlign = 'right';
-  text(ctx, nums, 2194 * S, 724 * S, numsSize, { color: '#cfe6ff' });
-  ctx.textAlign = 'left';
-  return png(cv);
+  ctx.drawImage(templateImg, 0, 0, W, H);
+  ctx.textBaseline = 'middle';
+  const put = (str, x, y, maxW, size, align = 'center',
+      color = PANEL_CREAM) => {
+    let t = clean(str, 90);
+    const fitted = fit(ctx, t, maxW, size);
+    // Still too wide at minimum size: shorten with … so text
+    // can never cross the space da left for it.
+    while (t.length > 4 && widthAt(ctx, t, fitted) > maxW)
+      t = t.slice(0, -2).trimEnd() + '…';
+    ctx.textAlign = align;
+    text(ctx, t, x, y, fitted,
+      { color, glowColor: 'rgba(0,0,0,0.85)' });
+    ctx.textAlign = 'left';
+  };
+  const done = () => { ctx.textBaseline = 'alphabetic'; return png(cv); };
+  return { cv, ctx, put, done };
 }
 
-// Quest message card (da design, 2026-12-30): purple neon frame,
-// the player's round pfp at top center with a rounded neon border,
-// a DO THIS list of 4 real tasks, a small proof note under the
-// list (never a bulleted task) and the reward pill inside the
-// frame. The message itself is just the @mention
-// line above this image (see modules/game.js).
-// Fonts: Noto Sans Display ExtraBold (title/reward) + Noto Sans
-// SemiBold (body), DejaVu fallback for non-Latin usernames.
-// Alignment: every block is centered on the frame's exact center
-// (x = W/2) with middle-baseline text, balanced line wrapping (no
-// orphan word alone on a line) and even vertical spacing.
-// avatar: optional Buffer of the player's profile picture.
-// note: optional extra line (level up / new rank on completion).
+// Quest panel: Quest bar = quest name + player, Task bar = short
+// task clauses (full task text rides in the embed description —
+// the bar cannot hold 8 full tasks legibly), Reward bar = payout.
 export function questCardPng({ username, quest = '', lines = [], xp = 50,
   coins = 20, rank = 'E', done = false, avatar = null,
   note = '', proofNote = '', doneFlags = [] } = {}) {
-  setup();
-  // Purple frame, slice-stretched: top/bottom neon bars keep
-  // their thickness, only the dark middle band grows. Height is
-  // computed from the task list: 4 tasks = the classic 1040
-  // card; 7-8 tasks (many picked goals) grow taller with a
-  // compact font, so every task, the proof note and the reward
-  // pill stay inside the frame with margin — never cut, and
-  // never two tiny columns that turn unreadable on a phone.
-  const W = 1600, cx = W / 2;
-  const purple = 'rgba(168,85,247,0.95)';
-  const DISPLAY = 'QuestDisplay, DesireBold, DesireDevanagariBold, Noto Color Emoji', BODY = 'QuestBody, DesireSans, DesireDevanagari, Noto Color Emoji';
+  const { put, done: finish } = panelStage('quest');
   const raw = clean(quest, 400);
   const splitAt = raw.indexOf(' Proof: ');
-  // ﹒ (channel prefix) renders as a wide spaced dot in the card
-  // font; · sits tight against the channel name instead.
   const allLines = (Array.isArray(lines) && lines.length
     ? lines.filter(l => String(l || '').trim())
         .map(l => clean(l, 170).replaceAll('﹒', '·'))
     : splitAt > 0 ? [raw.slice(0, splitAt)] : [raw]);
   const proofLine = allLines.find(l => /^post a proof photo/i.test(l));
   const list = allLines.filter(l => l !== proofLine).slice(0, 8);
-  const proofText = clean(proofNote, 120).replaceAll('﹒', '·') ||
-    (proofLine ? `Note: ${proofLine[0].toLowerCase()}${proofLine.slice(1)}`
-      .replace(/ for each task above$/, ' for each task') : '');
-  // Balanced wrap measured on a scratch context, so the real
-  // canvas can be sized before anything is drawn.
-  const mctx = createCanvas(10, 10).getContext('2d');
-  const wrap = (str, size, maxW, maxLines) => {
-    mctx.font = `${size}px ${BODY}`;
-    const at = (w) => {
-      const out = []; let line = '';
-      for (const word of str.split(' ')) {
-        if (line && mctx.measureText(`${line} ${word}`).width > w) {
-          out.push(line); line = word;
-        } else line = line ? `${line} ${word}` : word;
-      }
-      if (line) out.push(line);
-      return out;
-    };
-    let wrapped = at(maxW);
-    if (wrapped.length > 1 && wrapped.length <= maxLines) {
-      let lo = maxW / 2, hi = maxW;
-      for (let i = 0; i < 12; i++) {
-        const mid = (lo + hi) / 2;
-        if (at(mid).length === wrapped.length) hi = mid; else lo = mid;
-      }
-      wrapped = at(hi);
-    }
-    if (wrapped.length > maxLines) {
-      wrapped = wrapped.slice(0, maxLines);
-      wrapped[maxLines - 1] =
-        wrapped[maxLines - 1].replace(/\s+\S+$/, '') + '…';
-    }
-    return wrapped;
-  };
-  // Phone-readable minimums (audit 142): the card grows taller
-  // instead of the font shrinking below 34px at 8 tasks.
-  let listSize = list.length <= 4 ? 42 : list.length === 5 ? 38
-    : list.length === 6 ? 36 : list.length === 7 ? 35 : 34;
-  let visual = [];
-  for (;;) {
-    visual = list.flatMap((l, ti) => wrap(l, listSize, 1120, 3)
-      .map((w, i) => ({ text: w, task: ti, first: i === 0 })));
-    const fitsClassic = list.length <= 4 &&
-      visual.length * (listSize + 13) <= 372;
-    if (fitsClassic || (list.length > 4 &&
-        visual.length <= list.length * 2 + 2) || listSize <= 30) break;
-    listSize -= 2;
-  }
-  const lh = listSize + 12;
-  const listTop = 472, listH = visual.length * lh;
-  const H = Math.max(1040, listTop + listH + 330);
-  const proofY = H === 1040 ? 848 : H - 298;
-  const pillCenterY = H === 1040 ? 908 : H - 224;
-  const listCenterY = list.length <= 4 && H === 1040 ? 650
-    : listTop + listH / 2;
-
-  const cv = createCanvas(W, H), ctx = cv.getContext('2d');
-  const fw = questFrame.width, fh = questFrame.height, bar = 100;
-  // Glow bars shortened to the inner box (da live audit): dark
-  // anime backdrop first, frame art clipped to x150..W-150 so
-  // the neon bar tips never stick out past the panel sides.
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#0d0221'); bg.addColorStop(1, '#05000f');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-  ctx.save();
-  ctx.beginPath(); ctx.rect(150, 0, W - 300, H); ctx.clip();
-  ctx.drawImage(questFrame, 0, 0, fw, bar, 0, 0, W, bar * 2);
-  ctx.drawImage(questFrame, 0, bar, fw, fh - bar * 2,
-    0, bar * 2, W, H - bar * 4);
-  ctx.drawImage(questFrame, 0, fh - bar, fw, bar, 0, H - bar * 2, W, bar * 2);
-  ctx.restore();
-  // Soft dark panel inside the frame, exactly centered, so text
-  // stays readable over the frame art; neon bars stay visible.
-  ctx.fillStyle = 'rgba(8,0,26,0.55)';
-  ctx.beginPath(); ctx.roundRect(176, 152, W - 352, H - 224, 26); ctx.fill();
-  ctx.strokeStyle = 'rgba(192,132,252,0.35)'; ctx.lineWidth = 2; ctx.stroke();
-
-  // Centered text with middle baseline: y is the optical center.
-  const center = (str, y, size, { font = BODY, color = '#ffffff',
-    glow = false, spacing = 0 } = {}) => {
-    // Safe area: shrink until the line fits x260..1340.
-    while (size > 20) {
-      ctx.font = `${size}px ${font}`;
-      if (ctx.measureText(str).width + spacing * String(str).length <= 1080) break;
-      size -= 2;
-    }
-    ctx.font = `${size}px ${font}`;
-    try { ctx.letterSpacing = `${spacing}px`; } catch {}
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    if (glow) { ctx.shadowColor = purple; ctx.shadowBlur = 16; }
-    ctx.fillStyle = color;
-    // letterSpacing adds space after the last glyph; shift half of
-    // it back so the visible text stays exactly centered.
-    ctx.fillText(str, cx + spacing / 2, y);
-    if (safeCapture) {
-      const w = ctx.measureText(str).width + spacing * String(str).length;
-      safeCapture.boxes.push({ text: String(str).slice(0, 48),
-        left: Math.round(cx - w / 2), right: Math.round(cx + w / 2),
-        top: Math.round(y - size / 2),
-        bottom: Math.round(y + size * 0.6) });
-    }
-    ctx.shadowBlur = 0;
-    try { ctx.letterSpacing = '0px'; } catch {}
-    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  };
-
-  // Round pfp, exactly top-center, overlapping the top neon bar.
-  const pfpY = 188, pfpR = 84;
-  ctx.save();
-  ctx.shadowColor = purple; ctx.shadowBlur = 34;
-  ctx.beginPath(); ctx.arc(cx, pfpY, pfpR + 7, 0, Math.PI * 2);
-  ctx.fillStyle = '#160733'; ctx.fill();
-  ctx.restore();
-  let drewAvatar = false;
-  if (avatar) {
-    try {
-      const img = new Image(); img.src = avatar;
-      // Center-crop cover, so a non-square avatar stays centered.
-      const side = Math.min(img.width, img.height);
-      ctx.save();
-      ctx.beginPath(); ctx.arc(cx, pfpY, pfpR, 0, Math.PI * 2); ctx.clip();
-      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2,
-        side, side, cx - pfpR, pfpY - pfpR, pfpR * 2, pfpR * 2);
-      ctx.restore();
-      drewAvatar = true;
-    } catch { /* placeholder below */ }
-  }
-  if (!drewAvatar) {
-    const grad = ctx.createLinearGradient(cx - pfpR, pfpY - pfpR, cx + pfpR, pfpY + pfpR);
-    grad.addColorStop(0, '#7c3aed'); grad.addColorStop(1, '#2e1065');
-    ctx.beginPath(); ctx.arc(cx, pfpY, pfpR, 0, Math.PI * 2);
-    ctx.fillStyle = grad; ctx.fill();
-    center(String(username || 'm').trim()[0]?.toUpperCase() || 'M', pfpY + 2, 80,
-      { font: DISPLAY, color: '#f5f3ff' });
-  }
-  // Rounded border: bright neon ring + thin light inner ring.
-  ctx.beginPath(); ctx.arc(cx, pfpY, pfpR + 4, 0, Math.PI * 2);
-  ctx.strokeStyle = '#c084fc'; ctx.lineWidth = 7;
-  ctx.shadowColor = purple; ctx.shadowBlur = 22; ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.beginPath(); ctx.arc(cx, pfpY, pfpR - 2, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(245,243,255,0.85)'; ctx.lineWidth = 3; ctx.stroke();
-
-  // Title block: title, sub line (name + rank only), divider.
-  center(done ? 'QUEST COMPLETE' : 'DAILY QUEST', 334, 54,
-    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
-  const sub = done && note ? clean(note, 90)
-    : [clean(username, 20), rank ? `Rank ${clean(rank, 6)}` : '']
-        .filter(Boolean).join('  ·  ');
-  let subSize = 30;
-  ctx.font = `${subSize}px ${BODY}`;
-  while (ctx.measureText(sub).width > 1040 && subSize > 24) {
-    subSize -= 2; ctx.font = `${subSize}px ${BODY}`;
-  }
-  center(sub, 380, subSize, { color: '#d8b4fe' });
-  const div = ctx.createLinearGradient(cx - 110, 0, cx + 110, 0);
-  div.addColorStop(0, 'rgba(192,132,252,0)');
-  div.addColorStop(0.5, 'rgba(192,132,252,0.85)');
-  div.addColorStop(1, 'rgba(192,132,252,0)');
-  ctx.fillStyle = div; ctx.fillRect(cx - 110, 406, 220, 2);
-
-  // DO THIS list: numbered tasks, finished ones ticked, block
-  // left-aligned as a whole and centered in the frame, hanging
-  // indent on wrapped lines. Proof is a small note under the
-  // list, never a numbered task.
-  center('DO THIS', 436, 27,
-    { font: DISPLAY, color: '#c4b5fd', spacing: 5 });
-  ctx.font = `${listSize}px ${BODY}`;
-  const blockW = Math.max(...visual.map(v =>
-    ctx.measureText(v.text).width)) + 56;
-  const blockX = cx - blockW / 2;
-  visual.forEach((v, i) => {
-    const y = listCenterY + (i - (visual.length - 1) / 2) * lh;
-    ctx.font = `${listSize}px ${BODY}`;
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    if (v.first) {
-      const isDone = done || doneFlags[v.task];
-      ctx.fillStyle = isDone ? '#4ade80' : '#c084fc';
-      ctx.shadowColor = purple; ctx.shadowBlur = 10;
-      ctx.fillText(isDone ? '✓' : `${v.task + 1}.`, blockX, y);
-      recordTextBox(ctx, isDone ? '✓' : `${v.task + 1}.`, blockX, y, listSize);
-      ctx.shadowBlur = 0;
-    }
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(v.text, blockX + 56, y);
-    recordTextBox(ctx, v.text, blockX + 56, y, listSize);
-    ctx.textBaseline = 'alphabetic';
+  const title = done ? 'Quest complete'
+    : `Daily quest · ${clean(username, 20)}${rank ? ` · Rank ${clean(rank, 6)}` : ''}`;
+  put(title, 1140, 434, 545, 34);
+  // Short clause = text before the em dash detail; tick finished.
+  const short = list.map((l, i) => {
+    const clause = l.split(' — ')[0].trim();
+    return `${done || doneFlags[i] ? '✓' : `${i + 1}.`} ${clause}`;
   });
+  if (done) {
+    put(note ? clean(note, 80) : `All ${list.length} tasks done ✓`,
+      1140, 532, 545, 30);
+  } else {
+    // da: tasks don't fit the bar — point to the command instead.
+    put('Use /quest-list to see', 1140, 532, 545, 30);
+  }
+  put(`+${xp} XP · +${coins} coins${proofNote && !done ? ' · no proof, no XP' : ''}`,
+    1180, 628, 500, 28);
+  return finish();
+}
 
-  if (proofText)
-    center(proofText, proofY, 27, { color: '#c4b5fd' });
+// Rank up panel: name bar, Rank [old] -> [new] boxes.
+export function rankUpCardPng({ username, level = 0, oldRank = '',
+  rank = 'E', xp = 0, xpNext = 1000, avatar = null } = {}) {
+  const { put, done } = panelStage('rankUp');
+  put(clean(username, 32), 1065, 472, 670, 44);
+  put(clean(oldRank || rank, 8), 965, 595, 190, 44);
+  put(clean(rank, 8), 1297, 595, 215, 44);
+  return done();
+}
 
-  // Reward pill inside the frame, centered, margin below.
-  const reward = `+${xp} XP  ·  +${coins} coins`;
-  ctx.font = `34px ${DISPLAY}`;
-  const pillW = Math.ceil(ctx.measureText(reward).width) + 88;
-  const pillH = 60, pillY = pillCenterY - pillH / 2;
-  ctx.fillStyle = 'rgba(88,28,175,0.55)';
-  ctx.beginPath(); ctx.roundRect(cx - pillW / 2, pillY, pillW, pillH, pillH / 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
-  center(reward, pillCenterY + 1, 34,
-    { font: DISPLAY, color: '#f5d0fe', glow: true });
-  return png(cv);
+// Level up panel: name bar, Level [old] -> [new], XP bar.
+export function levelUpCardPng({ username, oldLevel = 0, level = 0,
+  xp = 0, xpNext = 0 } = {}) {
+  const { put, done } = panelStage('levelUp');
+  put(clean(username, 32), 1065, 447, 680, 42);
+  put(String(oldLevel), 950, 545, 220, 42);
+  put(String(level), 1292, 545, 235, 42);
+  const xpText = xpNext > 0
+    ? `${Number(xp).toLocaleString('en-US')} / ${Number(xpNext).toLocaleString('en-US')}`
+    : `${Number(xp).toLocaleString('en-US')} total`;
+  put(xpText, 1100, 642, 610, 38);
+  return done();
+}
+
+// Streak panel: big count before the printed "days", name bar,
+// Best line. doneToday has no space on the panel; the count and
+// best are what da left room for.
+export function streakFrameCardPng({ username, count = 0, best = 0,
+  doneToday = false, avatar = null } = {}) {
+  const { put, done } = panelStage('streak');
+  const day = Math.max(0, Math.floor(Number(count) || 0));
+  const bestDay = Math.max(day, Math.floor(Number(best) || 0));
+  put(String(day), 1228, 428, 330, 96, 'right');
+  put(clean(username, 32), 1090, 558, 660, 42);
+  put(`${bestDay} day${bestDay === 1 ? '' : 's'}`, 1147, 690, 400, 38);
+  return done();
+}
+
+// Shop panel: rows as printed (1, 3, 4) — item name left on the
+// line, price/OWNED right. Page items only; buy buttons below
+// the embed keep every item buyable.
+export function shopFrameCardPng({ coins = 0, items = [], owned = [] } = {}) {
+  const { put, done } = panelStage('shop');
+  const rowsY = [430, 520, 610];
+  items.slice(0, 3).forEach((item, i) => {
+    const y = rowsY[i];
+    const isOwned = owned.includes(item.id);
+    const price = isOwned ? 'OWNED ✓'
+      : `${Number(item.price).toLocaleString('en-US')} coins`;
+    put(clean(item.name, 34), 800, y, 390, 34, 'left');
+    put(price, 1395, y, 210, 32, 'right',
+      isOwned ? '#cbb98f' : PANEL_CREAM);
+  });
+  return done();
+}
+
+// Guild info panel: Guild / Leader / Members / Level lines.
+export function guildInfoCardPng({ name = 'Guild', leader = '',
+  members = 0, level = 0, xp = 0 } = {}) {
+  const { put, done } = panelStage('guildInfo');
+  put(clean(name, 40), 1115, 442, 520, 38);
+  put(clean(leader || 'member', 32), 1115, 529, 520, 36);
+  put(String(members), 1115, 615, 520, 36);
+  put(`${level} · ${Number(xp).toLocaleString('en-US')} XP`,
+    1115, 695, 520, 36);
+  return done();
+}
+
+// Top guilds panel: rows 1-5, guild name left, XP right.
+export function topGuildsCardPng({ rows = [] } = {}) {
+  const { put, done } = panelStage('topGuilds');
+  const rowsY = [423, 490, 556, 623, 690];
+  rows.slice(0, 5).forEach((r, i) => {
+    put(clean(r.name, 40), 790, rowsY[i], 400, 34, 'left');
+    put(`${Number(r.xp || 0).toLocaleString('en-US')} XP`,
+      1420, rowsY[i], 220, 32, 'right', '#cbb98f');
+  });
+  if (!rows.length) put('No guilds yet', 790, rowsY[0], 400, 34, 'left');
+  return done();
+}
+
+// Leaderboard panel: rows 1-5 of the current page, name left,
+// level + XP right.
+export function leaderboardCardPng({ rows = [] } = {}) {
+  const { put, done } = panelStage('leaderboard');
+  const rowsY = [333, 428, 523, 618, 710];
+  rows.slice(0, 5).forEach((r, i) => {
+    put(clean(r.name, 36), 790, rowsY[i], 380, 34, 'left');
+    put(`Lv ${r.level} · ${Number(r.xp || 0).toLocaleString('en-US')} XP`,
+      1440, rowsY[i], 270, 30, 'right', '#cbb98f');
+  });
+  if (!rows.length) put('No XP yet', 790, rowsY[0], 380, 34, 'left');
+  return done();
+}
+
+// Supporter thank-you panel: name bar + "Supporter since ___".
+// Panel top line reads "NEWPODEEP" in da's image — untouched.
+export function supporterCardPng({ username, since = '' } = {}) {
+  const { put, done } = panelStage('supporter');
+  put(clean(username, 32), 1050, 527, 690, 44);
+  put(clean(since || 'today', 24), 1185, 628, 430, 36);
+  return done();
+}
+
+// Help panel: 5 [/] rows, main commands only. Full paginated
+// help stays behind the category menu under the embed.
+export const HELP_PANEL_COMMANDS = [
+  'quest — today\'s quest list',
+  'profile show — your hunter card',
+  'streak show — your progress streak',
+  'guild — your group, top guilds',
+  'coins shop — spend coins on perks',
+];
+export function helpCardPng({ commands = HELP_PANEL_COMMANDS } = {}) {
+  const { put, done } = panelStage('help');
+  const rowsY = [412, 480, 547, 614, 681];
+  commands.slice(0, 5).forEach((c, i) =>
+    put(clean(c, 60), 815, rowsY[i], 600, 32, 'left'));
+  return done();
+}
+
+// Your-stats panel: Level / XP / Coins / Streak / Quests done.
+export function statsCardPng({ level = 0, xp = 0, coins = 0,
+  streak = 0, questsDone = 0 } = {}) {
+  const { put, done } = panelStage('stats');
+  const rowsY = [425, 492, 558, 625, 692];
+  const vals = [String(level),
+    Number(xp).toLocaleString('en-US'),
+    Number(coins).toLocaleString('en-US'),
+    `${streak} day${streak === 1 ? '' : 's'}`,
+    String(questsDone)];
+  vals.forEach((v, i) => put(v, 1120, rowsY[i], 520, 36));
+  return done();
 }
 
 // Shared purple-frame stage for the quest-options and progress
@@ -643,82 +571,24 @@ function frameStage(W, H) {
 export function questOptionsCardPng({ username, goal = null,
   selected = null, firstTime = false, goals = [],
   rank = 'E', avatar = null } = {}) {
+  // QUEST LIST panel (da, 2026-12-30): 8 printed lines, two
+  // columns of goal names = all 16 goals, selected ticked and
+  // bright, rest muted. Select buttons below stay as they were.
   const picked = new Set(selected || (goal ? [goal] : []));
-  const W = 1600, H = 1040;
-  const { cv, ctx, cx, purple, DISPLAY, BODY, center, divider, pfp } =
-    frameStage(W, H);
-  pfp(username, avatar);
-  center('QUEST OPTIONS', 334, 54,
-    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
-  const sub = [clean(username, 20), rank ? `Rank ${clean(rank, 6)}` : '']
-    .filter(Boolean).join('  ·  ');
-  center(sub, 382, 30, { color: '#d8b4fe' });
-  divider(414);
+  const { put, done } = panelStage('questList');
   const labelOf = (id) => id ? id[0].toUpperCase() + id.slice(1) : '';
-  // Goal grid: 4 x 4 pills, selected filled bright, rest muted.
-  // Panel spans x 176..1424, y 152..968 — the grid keeps a wide
-  // margin inside it (x 236..1364, y 452..796).
-  const cols = goals.length > 16 ? 5 : 4;
-  const rows = Math.ceil(goals.length / cols);
-  const pillW = cols === 5 ? 218 : 276;
-  const pillH = rows <= 4 ? 62 : 48, gapX = 24;
-  const gapY = rows <= 4 ? 18 : 12;
-  const gridW = cols * pillW + (cols - 1) * gapX;
-  const x0 = cx - gridW / 2, y0 = 452;
-  goals.slice(0, 25).forEach((b, i) => {
+  const rowsY = [387, 437, 486, 534, 582, 630, 678, 726];
+  goals.slice(0, 16).forEach((b, i) => {
     const id = typeof b === 'string' ? b : b.id;
     const label = typeof b === 'string' ? labelOf(b) : b.label;
-    const x = x0 + (i % cols) * (pillW + gapX);
-    const y = y0 + Math.floor(i / cols) * (pillH + gapY);
-    const selected = picked.has(id);
-    ctx.beginPath(); ctx.roundRect(x, y, pillW, pillH, pillH / 2);
-    if (selected) {
-      ctx.fillStyle = 'rgba(124,58,237,0.80)';
-      ctx.shadowColor = purple; ctx.shadowBlur = 22;
-      ctx.fill(); ctx.shadowBlur = 0;
-      ctx.strokeStyle = '#e9d5ff'; ctx.lineWidth = 3; ctx.stroke();
-    } else {
-      ctx.fillStyle = 'rgba(30,10,60,0.55)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(192,132,252,0.35)'; ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-    const pillText = selected ? `✓ ${label}` : label;
-    let pillSize = 30;
-    ctx.font = `${pillSize}px ${selected ? DISPLAY : BODY}`;
-    while (ctx.measureText(pillText).width > pillW - 28 && pillSize > 18) {
-      pillSize -= 2;
-      ctx.font = `${pillSize}px ${selected ? DISPLAY : BODY}`;
-    }
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = selected ? '#ffffff' : '#c4b5fd';
-    const pillX = cx - gridW / 2 + (i % cols) * (pillW + gapX) + pillW / 2;
-    ctx.fillText(pillText, pillX, y + pillH / 2 + 1);
-    recordTextBox(ctx, pillText, pillX, y + pillH / 2 + 1, pillSize, 'center');
-    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    const isPicked = picked.has(id);
+    put(isPicked ? `✓ ${label}` : label,
+      i % 2 ? 1055 : 720, rowsY[Math.floor(i / 2)], 315, 28, 'left',
+      isPicked ? PANEL_CREAM : '#9a8f7a');
   });
-  center(firstTime
-      ? 'Tap goals to pick as many as you like, then Start quest.'
-      : 'Tap goals to add or remove them. This card stays open.',
-    852, 28, { color: '#e9d5ff' });
-center(firstTime
-      ? 'Your first quest is made from the goals you pick.'
-      : "Changes start from the next quest that has not started yet.",
-    894, 24, { color: '#a78bfa' });
-  return png(cv);
+  return done();
 }
 
-// Progress sticky banner (da, 2026-12-30): same purple frame,
-// and it is the WHOLE sticky — one photo embed, no text embed
-// under it, so the real-proof rule, the fake-proof punishment
-// and the streak line all live on the card itself.
-
-
-
-// Generic purple-frame info card (da, 2026-12-30): every old
-// text-only command output gets this card in its embed — title,
-// divider, clean lines inside the panel. Markdown/emoji from the
-// embed text is stripped for the image; the embed keeps the full
-// text so links stay clickable and text stays copyable.
 export const cardTextLines = (desc, max = 6) => String(desc || '')
   .split('\n')
   .map(l => l.replace(/━+/g, '').replace(/\*\*/g, '').replace(/`/g, '')
@@ -764,51 +634,6 @@ export function infoCardPng({ title = 'Desire', lines = [],
   return png(cv);
 }
 
-// Streak card in the purple frame (da, 2026-12-30) — replaces
-// the old dark pixel-font streak card.
-export function streakFrameCardPng({ username, count = 0, best = 0,
-  doneToday = false, avatar = null } = {}) {
-  const W = 1600, H = 900;
-  const { cv, ctx, cx, purple, DISPLAY, center, divider, pfp } =
-    frameStage(W, H);
-  pfp(username, avatar);
-  center('PROGRESS STREAK', 336, 50,
-    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 5 });
-  center(clean(username, 20), 384, 30, { color: '#d8b4fe' });
-  divider(416);
-  const day = Math.max(0, Math.floor(Number(count) || 0));
-  center(day ? `DAY ${day}` : 'NOT STARTED', 512, 92,
-    { font: DISPLAY, color: '#ffffff', glow: true });
-  center(day
-      ? (doneToday ? 'Done for today. Keep going.'
-          : 'Post a photo in progress today to keep it alive.')
-      : "Post today's progress photo to make Day 1.",
-    592, 32, { color: '#e9d5ff' });
-  const bestDay = Math.max(day, Math.floor(Number(best) || 0));
-  center(`Best streak: ${bestDay} day${bestDay === 1 ? '' : 's'}`,
-    656, 32, { color: '#c4b5fd' });
-  const milestones = [7, 14, 30, 60, 100, 180, 365];
-  const next = milestones.find(m => m > day) || day + 100;
-  const barW = 760, barX = cx - barW / 2, barY = 702;
-  ctx.fillStyle = 'rgba(88,28,175,0.45)';
-  ctx.beginPath(); ctx.roundRect(barX, barY, barW, 18, 9); ctx.fill();
-  if (day > 0) {
-    ctx.fillStyle = 'rgba(192,132,252,0.95)';
-    ctx.shadowColor = purple; ctx.shadowBlur = 16;
-    ctx.beginPath();
-    ctx.roundRect(barX, barY, Math.max(18, barW * Math.min(1, day / next)),
-      18, 9);
-    ctx.fill(); ctx.shadowBlur = 0;
-  }
-  center(`${day} / ${next} days to the next milestone`, 756, 26,
-    { color: '#a78bfa' });
-  return png(cv);
-}
-
-// Welcome join card (da flow, 2026-12-30): purple frame like the
-// quest cards, round pfp top-center, JOIN THE GAME, the spawned
-// line, and the /quest note as a pill — everything inside the
-// panel with margin. Accepts a plain name or {username, avatar}.
 // Profile edit card (da flow, 2026-12-30): purple frame, pfp,
 // owned perks as lit pills (nothing bought = plain message), the
 // edit buttons sit under the embed. Everything inside the panel.
@@ -864,228 +689,66 @@ export function profileEditCardPng({ username, avatar = null,
   return png(cv);
 }
 
-// Coins balance card: same purple frame.
-export function coinsCardPng({ username, coins = 0, avatar = null } = {}) {
-  const W = 1600, H = 900;
-  const { cv, ctx, cx, DISPLAY, center, divider, pfp } = frameStage(W, H);
-  pfp(username, avatar);
-  center('YOUR COINS', 356, 56,
-    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
-  center(clean(username, 20), 402, 30, { color: '#d8b4fe' });
-  divider(430);
-  center(`🪙 ${Number(coins).toLocaleString('en-US')} coins`, 512, 64,
-    { font: DISPLAY, color: '#f5d0fe', glow: true });
-  center('Earn: quest tasks + completion bonus · bump +10 · vote +15', 592, 30,
-    { color: '#ffffff' });
-  center('Spend in /coins shop on card perks and prestige stars.', 646, 30,
-    { color: '#c4b5fd' });
-  return png(cv);
+// Coins panel (da, 2026-12-30): amount big in the top bar,
+// earned-today value in the bottom box. Image untouched.
+export function coinsCardPng({ username, coins = 0, earnedToday = 0,
+    avatar = null } = {}) {
+  const { put, done } = panelStage('coins');
+  put(Number(coins).toLocaleString('en-US'), 1068, 444, 620, 64);
+  put(`+${Number(earnedToday).toLocaleString('en-US')}`, 1181, 686, 400, 38);
+  return done();
 }
 
-// Shop card: purple frame, one row per perk on this page, price
-// or OWNED on the right. Purchase/edit buttons sit under it.
-export function shopFrameCardPng({ coins = 0, items = [], owned = [] } = {}) {
-  const W = 1600, H = 1040;
-  const { cv, ctx, cx, purple, DISPLAY, BODY, center, divider } =
-    frameStage(W, H);
-  center('COIN SHOP', 268, 60,
-    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
-  center(`Your coins: ${Number(coins).toLocaleString('en-US')}`, 322, 32,
-    { font: DISPLAY, color: '#f5d0fe', glow: true });
-  divider(356);
-  items.slice(0, 3).forEach((item, i) => {
-    const y = 396 + i * 168, x = 268, w = W - 536, h = 140;
-    const isOwned = owned.includes(item.id);
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 24);
-    ctx.fillStyle = isOwned ? 'rgba(88,28,175,0.45)' : 'rgba(30,10,60,0.55)';
-    ctx.fill();
-    ctx.strokeStyle = isOwned ? 'rgba(233,213,255,0.8)'
-      : 'rgba(192,132,252,0.35)';
-    ctx.lineWidth = 2; ctx.stroke();
-    ctx.beginPath(); ctx.arc(x + 78, y + h / 2, 44, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(124,58,237,0.75)';
-    ctx.shadowColor = purple; ctx.shadowBlur = 16; ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.font = `40px ${DISPLAY}`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(item.icon || '★', x + 78, y + h / 2 + 2);
-    recordTextBox(ctx, item.icon || '★', x + 78, y + h / 2 + 2, 40, 'center');
-    ctx.textAlign = 'left';
-    const priceText = isOwned ? 'OWNED ✓'
-      : `${Number(item.price).toLocaleString('en-US')} coins`;
-    ctx.font = `34px ${DISPLAY}`;
-    const priceW = ctx.measureText(priceText).width;
-    const textRoom = w - 152 - priceW - 72;
-    let nameSize = 38;
-    ctx.font = `${nameSize}px ${DISPLAY}`;
-    while (ctx.measureText(clean(item.name, 30)).width > textRoom &&
-        nameSize > 22) {
-      nameSize -= 2; ctx.font = `${nameSize}px ${DISPLAY}`;
-    }
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(clean(item.name, 30), x + 152, y + 50);
-    recordTextBox(ctx, clean(item.name, 30), x + 152, y + 50, nameSize);
-    let useSize = 28;
-    ctx.font = `${useSize}px ${BODY}`;
-    while (ctx.measureText(clean(item.use, 62)).width > textRoom &&
-        useSize > 18) {
-      useSize -= 2; ctx.font = `${useSize}px ${BODY}`;
-    }
-    ctx.fillStyle = '#c4b5fd';
-    ctx.fillText(clean(item.use, 62), x + 152, y + 98);
-    recordTextBox(ctx, clean(item.use, 62), x + 152, y + 98, useSize);
-    ctx.textAlign = 'right';
-    ctx.font = `34px ${DISPLAY}`;
-    ctx.fillStyle = isOwned ? '#f5d0fe' : '#e9d5ff';
-    ctx.fillText(priceText, x + w - 40, y + h / 2 + 1);
-    recordTextBox(ctx, priceText, x + w - 40, y + h / 2 + 1, 34, 'right');
-    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  });
-  center('Bought once, editing is free in /profile edit.', 920, 27,
-    { color: '#a78bfa' });
-  return png(cv);
-}
-
+// Welcome card (da template 1455x727, 2026-12-30): member pfp
+// clipped in the circle, username centered in the top bar,
+// member count after "Member #", @username in the bottom bar.
+// Template bars are AI-drawn, so clean bars are redrawn on an
+// exact grid over the placeholders (same as guild invite) and
+// every detail is centered in OUR bars — alignment exact by
+// construction. One font family; long/Hindi names shrink to fit.
 export function welcomeCardPng(input) {
-  const { username, avatar = null, rank = 'E', returning = false } =
+  const { username, avatar = null, memberCount = null } =
     typeof input === 'string' ? { username: input } : (input || {});
-  const W = 1600, H = 900;
-  const { cv, ctx, cx, DISPLAY, center, divider, pfp } = frameStage(W, H);
-  pfp(username, avatar);
-  center(returning ? 'WELCOME BACK' : 'JOIN THE GAME', 356, 64,
-    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
-  divider(404);
-  const hey = returning
-    ? `Hey ${clean(username, 20)}, your progress is still here`
-    : `Hey ${clean(username, 20)}, you have spawned into the game`;
-  let size = 40;
-  ctx.font = `${size}px QuestBody, DesireSans, DesireDevanagari`;
-  while (ctx.measureText(hey).width > 1080 && size > 26) {
-    size -= 2; ctx.font = `${size}px QuestBody, DesireSans, DesireDevanagari`;
+  setup();
+  const W = 1455, H = 727;
+  const cv = createCanvas(W, H), ctx = cv.getContext('2d');
+  ctx.drawImage(welcomeTemplate, 0, 0, W, H);
+  // Pfp in the placeholder circle (center 967,363, inner r46).
+  let drewPfp = false;
+  if (avatar) {
+    try {
+      const img = new Image(); img.src = avatar;
+      const side = Math.min(img.width, img.height);
+      ctx.save();
+      ctx.beginPath(); ctx.arc(967, 363, 46, 0, Math.PI * 2); ctx.clip();
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2,
+        side, side, 967 - 46, 363 - 46, 92, 92);
+      ctx.restore();
+      drewPfp = true;
+    } catch { /* initial letter below */ }
   }
-  center(hey, 468, size, { color: '#ffffff' });
-  center(returning
-    ? `You are a Player. Rank ${clean(rank, 4)}. One quest every day.`
-    : 'You are now a Player. Rank E. One quest every day.', 528, 32,
-    { color: '#d8b4fe' });
-  const pill = returning ? 'Run /quest in #cmds for today\'s quest'
-    : 'Run /quest in #cmds to pick your goal';
-  ctx.font = `34px ${DISPLAY}`;
-  const pillW = Math.ceil(ctx.measureText(pill).width) + 88, pillH = 62;
-  ctx.fillStyle = 'rgba(88,28,175,0.55)';
-  ctx.beginPath();
-  ctx.roundRect(cx - pillW / 2, 640 - pillH / 2, pillW, pillH, pillH / 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
-  center(pill, 641, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
-  return png(cv);
-}
-
-// Shop / guild cards: same high-quality system template as hunter card.
-function systemCard({ kicker, title, lines = [], footer = '' }) {
-  setup();
-  const W = 1160, H = 544;
-  const cv = createCanvas(W, H), ctx = cv.getContext('2d');
-  ctx.drawImage(template, 0, 0, W, H);
-  ctx.fillStyle = 'rgba(3,8,24,0.97)';
-  ctx.beginPath(); ctx.roundRect(300, 50, 820, 444, 18); ctx.fill();
-  ctx.strokeStyle = 'rgba(96,200,255,0.8)'; ctx.lineWidth = 2; ctx.stroke();
-  text(ctx, kicker, 345, 112, 24, { color: '#96c8f0' });
-  text(ctx, clean(title, 30), 345, 172, fit(ctx, clean(title, 30), 730, 52));
-  lines.slice(0, 6).forEach((l, i) =>
-    text(ctx, clean(l, 64), 345, 235 + i * 42,
-      fit(ctx, clean(l, 64), 720, 30), { bold: false, glow: false }));
-  if (footer) text(ctx, clean(footer, 64), 345, 478,
-    fit(ctx, clean(footer, 64), 720, 28), { color: '#8fd0ff' });
-  return png(cv);
-}
-export const shopCardPng = ({ coins = 0, items = [] } = {}) => systemCard({
-  kicker: 'NOTIFICATION', title: 'COIN SHOP',
-  lines: items.map(p => `${p.name}  —  ${p.price} coins`),
-  footer: `Your coins: ${coins}`,
-});
-export const guildCardPng = ({ name = 'Guild', members = 0, xp = 0, leader = '' } = {}) => systemCard({
-  kicker: 'NOTIFICATION', title: clean(name, 30),
-  lines: [`Members: ${members}`, `Guild XP: ${xp}`, leader ? `Leader: ${clean(leader, 24)}` : 'Level up together.'],
-  footer: 'Desire',
-});
-
-// Fixed top image + page image below it (da design): same template,
-// arrow buttons swap only the page image. Rows: circle icon, title,
-// sub line, value on the right (XP place = price in shop).
-export function headerCardPng(title, sub = '') {
-  setup();
-  const W = 1160, H = 300;
-  const cv = createCanvas(W, H), ctx = cv.getContext('2d');
-  // V2: full opaque background, template only as a faint texture so
-  // no ghost text (HUNTER CARD / LEVEL / RANK) shows through.
-  const grad = ctx.createLinearGradient(0, 0, W, H);
-  grad.addColorStop(0, '#04102e'); grad.addColorStop(1, '#02061a');
-  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
-  ctx.globalAlpha = 0.14; ctx.drawImage(template, 0, -120, W, 544);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = 'rgba(3,10,32,0.92)';
-  ctx.beginPath(); ctx.roundRect(60, 40, 1040, 220, 18); ctx.fill();
-  ctx.strokeStyle = 'rgba(96,200,255,0.9)'; ctx.lineWidth = 2; ctx.stroke();
-  text(ctx, 'NOTIFICATION', 110, 108, 24, { color: '#96c8f0' });
-  const t = clean(title, 30).toUpperCase();
-  text(ctx, t, 110, 185, fit(ctx, t, 940, 64));
-  if (sub) text(ctx, clean(sub, 70), 110, 232,
-    fit(ctx, clean(sub, 70), 940, 28), { bold: false, color: '#cfe6ff', glow: false });
-  return png(cv);
-}
-export function pageCardPng({ rows = [], footer = '' } = {}) {
-  setup();
-  const W = 1160, H = 544;
-  const cv = createCanvas(W, H), ctx = cv.getContext('2d');
-  const grad = ctx.createLinearGradient(0, 0, W, H);
-  grad.addColorStop(0, '#04102e'); grad.addColorStop(1, '#02061a');
-  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
-  ctx.globalAlpha = 0.14; ctx.drawImage(template, 0, 0, W, H);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = 'rgba(3,10,32,0.92)';
-  ctx.beginPath(); ctx.roundRect(60, 36, 1040, 472, 18); ctx.fill();
-  ctx.strokeStyle = 'rgba(96,200,255,0.85)'; ctx.lineWidth = 2; ctx.stroke();
-  const medal = { 1: '#f5c542', 2: '#cfd8e3', 3: '#e08a4c' };
-  rows.slice(0, 3).forEach((r, i) => {
-    const y = 66 + i * 128;
-    // Each row is its own card, no empty gaps.
-    ctx.fillStyle = 'rgba(10,32,80,0.75)';
-    ctx.beginPath(); ctx.roundRect(92, y, 976, 112, 14); ctx.fill();
-    ctx.strokeStyle = 'rgba(96,180,255,0.35)'; ctx.lineWidth = 1; ctx.stroke();
-    const icon = clean(r.icon || '★', 3);
-    const ring = medal[icon] || 'rgba(140,220,255,0.95)';
-    ctx.beginPath(); ctx.arc(175, y + 56, 44, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(20,70,160,0.9)'; ctx.fill();
-    ctx.strokeStyle = ring; ctx.lineWidth = 3; ctx.stroke();
+  ctx.textBaseline = 'middle';
+  if (!drewPfp) {
     ctx.textAlign = 'center';
-    text(ctx, icon, 175, y + 70, icon.length > 1 ? 30 : 40,
-      medal[icon] ? { color: medal[icon] } : {});
-    ctx.textAlign = 'left';
-    // Title room = row width minus the value on the right.
-    const valueText = r.value ? clean(r.value, 22) : '';
-    const valueW = valueText ? widthAt(ctx, valueText, 36) : 0;
-    const titleRoom = Math.max(300, 1035 - valueW - 255 - 28);
-    text(ctx, clean(r.title, 36), 255, y + 50,
-      fit(ctx, clean(r.title, 36), titleRoom, 40));
-    if (r.sub) text(ctx, clean(r.sub, 58), 255, y + 92,
-      fit(ctx, clean(r.sub, 58), titleRoom, 27),
-      { bold: false, color: '#a9c8ee', glow: false });
-    if (valueText) {
-      ctx.textAlign = 'right';
-      text(ctx, valueText, 1035, y + 66, 36, { color: '#8fd0ff' });
-      ctx.textAlign = 'left';
-    }
-  });
-  if (!rows.length) text(ctx, 'Nothing here yet.', 110, 160, 34, { bold: false });
-  if (footer) {
-    // Footer on its own line below a divider, never over a row.
-    ctx.strokeStyle = 'rgba(96,180,255,0.35)'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(92, 462); ctx.lineTo(1068, 462); ctx.stroke();
-    text(ctx, clean(footer, 72), 110, 494,
-      fit(ctx, clean(footer, 72), 940, 27), { color: '#8fd0ff' });
+    text(ctx, clean(username, 2).slice(0, 1).toUpperCase(), 967, 373, 44,
+      { color: '#d8b4fe', glowColor: 'rgba(147,51,234,0.9)' });
   }
+  const name = clean(username, 32);
+  ctx.textAlign = 'center';
+  text(ctx, name, 967, 459, fit(ctx, name, 305, 30),
+    { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
+  // Template already prints 'Member #' and '@' — only add the
+  // values in the space da left, image itself untouched.
+  ctx.textAlign = 'left';
+  const count = memberCount > 0
+    ? Number(memberCount).toLocaleString('en-US') : '—';
+  ctx.textAlign = 'center';
+  text(ctx, count, 1005, 517, fit(ctx, count, 190, 26),
+    { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
+  text(ctx, name, 1005, 573, fit(ctx, name, 240, 26),
+    { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
   return png(cv);
 }
 

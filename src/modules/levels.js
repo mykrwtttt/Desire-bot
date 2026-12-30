@@ -7,7 +7,10 @@ import { announceRankUp, rankUpCardFor } from './ranks.js';
 import { RANKS, rankForLevel } from '../lib/game.js';
 import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
-import { leaderboardPayload, reuseHeader } from '../lib/systemPages.js';
+import { leaderboardPayload } from '../lib/systemPages.js';
+import { levelUpCardPng } from '../lib/playerCard.js';
+import { CARD_EMBED_COLOR } from '../lib/ui.js';
+import { withRenderSlot } from '../lib/renderQueue.js';
 import { cardPayload } from '../lib/cardReply.js';
 
 // XP levels continuing from Lurkr, NOT scratch: on boot, members holding
@@ -235,17 +238,23 @@ export default {
           .catch(() => null);
       const p = levelProgress(rec.xp);
       const ch = channelOf(msg.guild, 'lvl');
+      // Level-up panel (da, 2026-12-30): mention + embed image.
+      // Extra unlocks/cap note ride in the description (they have
+      // no panel space); level + XP are on the card, not repeated.
+      const extra = [
+        added.length ? `» New role unlocked: **@${added.join(', @')}**` : '',
+        newRank ? `» New hunter rank: **Rank ${newRank}**` : '',
+        '» Progress photos give no more XP today — one progress level-up per day. Quests still pay XP, and your streak still counts.',
+      ].filter(Boolean).join('\n\n');
       if (ch?.isTextBased()) await ch.send({ allowedMentions: { parse: [], users: [msg.author.id] },
         content: `${msg.author}`,
-        embeds: [embed('level up',
-          `${SEP}\n\n**${msg.author.username}** reached **level ${after}**\n\n${SEP}\n\n` +
-          `${progressBar(p.intoLevel, p.intoLevel + p.neededForNext)} ${pct(p.intoLevel, p.intoLevel + p.neededForNext)}%\n\n` +
-          `» ${p.xp} XP total · ${p.neededForNext} XP to level ${after + 1}\n\n` +
-          (added.length ? `» New role unlocked: **@${added.join(', @')}**\n\n` : '') +
-          (newRank ? `» New hunter rank: **Rank ${newRank}**\n\n` : '') +
-          `» Progress photos give no more XP today — one progress level-up per day. Quests still pay XP, and your streak still counts.\n\n` +
-          `» keep going. get a little better every day.\n\n${SEP}`,
-          { thumbnail: msg.author.displayAvatarURL() })],
+        embeds: [embed('', extra, { author: false,
+          image: 'attachment://level-up.png', color: CARD_EMBED_COLOR })],
+        files: [{ attachment: await withRenderSlot(async () =>
+            levelUpCardPng({ username: msg.author.username,
+              oldLevel: before, level: after,
+              xp: p.intoLevel, xpNext: p.intoLevel + p.neededForNext })),
+          name: 'level-up.png' }],
         components: ctx.buttons ? ctx.buttons([
           actionButton(UI_BUTTONS.profile(msg.author.id), 'Profile'),
           actionButton(UI_BUTTONS.leaderboard, 'Leaderboard')]) : [],
@@ -258,8 +267,7 @@ export default {
     if (!m) return false;
     await interaction.deferUpdate();
     await interaction.editReply(
-      await leaderboardPayload(ctx, ctx.getDb(), interaction.user.id, Number(m[1]),
-        { reuseHeader: reuseHeader(interaction.message) }));
+      await leaderboardPayload(ctx, ctx.getDb(), interaction.user.id, Number(m[1])));
     return true;
   },
   async onCommand(interaction, ctx) {
