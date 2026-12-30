@@ -174,14 +174,14 @@ export default {
       const ch = guild ? ctx.channelOf(guild, key === 'entrance' ? 'rules' : key) : null;
       return ch ? `<#${ch.id}>` : `#${key}`;
     };
+    await interaction.deferReply({ flags: 64 });
     const isMap = interaction.customId === RULES_BUTTONS.map;
     const text = isMap ? serverMapText(mention, ctx.SEP)
       : guideText(mention, ctx.SEP);
     // Guide is over Discord's 4096-char embed limit with real
     // mentions — split it across embeds in the same reply.
     const chunks = splitEmbedText(text, ctx.SEP);
-    await interaction.reply({ allowedMentions: { parse: [] },
-      flags: 64,
+    await interaction.editReply({ allowedMentions: { parse: [] },
       files: [{ attachment: infoCardPng({
         title: isMap ? 'server map' : 'guide',
         lines: cardTextLines(text) }),
