@@ -181,17 +181,19 @@ export default {
     // Guide is over Discord's 4096-char embed limit with real
     // mentions — split it across embeds in the same reply.
     const chunks = splitEmbedText(text, ctx.SEP);
+    // Discord caps ALL embeds in one message at 6000 chars total,
+    // so extra chunks go as follow-ups, one embed per message.
     await interaction.editReply({ allowedMentions: { parse: [] },
       files: [{ attachment: infoCardPng({
         title: isMap ? 'server map' : 'guide',
         lines: cardTextLines(text) }),
         name: isMap ? 'server-map.png' : 'guide.png' }],
-      embeds: chunks.map((chunk, i) => ctx.embed(
-        i === 0 ? (isMap ? 'Server map' : 'Guide') : '',
-        chunk, i === 0
-          ? { image: `attachment://${isMap ? 'server-map' : 'guide'}.png`, color: PANEL_COLORS.frame }
-          : { author: false })),
+      embeds: [ctx.embed(isMap ? 'Server map' : 'Guide', chunks[0],
+        { image: `attachment://${isMap ? 'server-map' : 'guide'}.png`, color: PANEL_COLORS.frame })],
     });
+    for (const chunk of chunks.slice(1))
+      await interaction.followUp({ allowedMentions: { parse: [] },
+        flags: 64, embeds: [ctx.embed('', chunk, { author: false })] });
     return true;
   },
 };
