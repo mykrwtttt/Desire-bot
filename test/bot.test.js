@@ -1605,12 +1605,12 @@ test('template reply: wired, fixed text only, cooldown, no AI',()=>{
 });
 
 import {STATUS_ROTATION,STATUS_INTERVAL_MS,presenceAt,startPresenceRotation} from '../src/lib/presence.js';
-test('status rotation: lines, 3h interval, streaming badge kept',()=>{
+test('status rotation: lines, 3min interval, streaming badge kept',()=>{
   assert.ok(STATUS_ROTATION.some(s=>s.includes('/help')));
   assert.ok(STATUS_ROTATION.some(s=>/streak/i.test(s)));
   assert.ok(STATUS_ROTATION.some(s=>/silent focus/i.test(s)));
   assert.ok(STATUS_ROTATION.some(s=>s.includes('discord.gg/ZUUQAH487w')));
-  assert.equal(STATUS_INTERVAL_MS,3*60*60*1000);
+  assert.equal(STATUS_INTERVAL_MS,3*60*1000);
   for(let i=0;i<STATUS_ROTATION.length;i++){
     const p=presenceAt(i);
     assert.equal(p.status,'online');

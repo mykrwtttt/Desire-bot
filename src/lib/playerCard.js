@@ -741,43 +741,7 @@ export function progressStickyCardPng() {
   return png(cv);
 }
 
-// Bump sticky banner (da, 2026-12-30): same purple frame, and
-// it is the WHOLE sticky — one photo embed, no duplicate text
-// above it. The /bump instruction is big on the card itself;
-// the Top.gg vote stays clickable as one link button under it.
-export function bumpStickyCardPng() {
-  const W = 1600, H = 900;
-  const { cv, ctx, cx, DISPLAY, center, divider } = frameStage(W, H);
-  // Panel spans y 152..828 and the bottom neon bar glows from
-  // ~y 780, so the whole stack sits higher and the footer ends
-  // ~y 765 — a clear margin inside the frame, nothing touching
-  // the border (da, 2026-12-30).
-  center('DESIRE  ·  A SMALL FAVOUR', 230, 26,
-    { font: DISPLAY, color: '#c4b5fd', spacing: 6 });
-  center('DESIRE BUMP', 308, 72,
-    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 5 });
-  divider(360);
-  center('Desire is small right now, and it grows only', 420, 36,
-    { color: '#ffffff' });
-  center('because of people like you.', 470, 36, { color: '#e9d5ff' });
-  const pill = 'Type  /bump  here';
-  ctx.font = `46px ${DISPLAY}`;
-  const pillW = Math.ceil(ctx.measureText(pill).width) + 110, pillH = 84;
-  ctx.fillStyle = 'rgba(88,28,175,0.55)';
-  ctx.beginPath();
-  ctx.roundRect(cx - pillW / 2, 564 - pillH / 2, pillW, pillH, pillH / 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
-  center(pill, 565, 46, { font: DISPLAY, color: '#f5d0fe', glow: true });
-  center('It takes two seconds. No pressure, no daily duty —',
-    652, 31, { color: '#d8b4fe' });
-  center('just whenever you remember us. Thank you.', 696, 31,
-    { color: '#d8b4fe' });
-  center('Feeling extra kind? Vote on Top.gg below  ·  ' +
-    '5 bumps = supporter  ·  +10 coins per bump', 754, 24,
-    { color: '#a78bfa' });
-  return png(cv);
-}
+
 
 // Generic purple-frame info card (da, 2026-12-30): every old
 // text-only command output gets this card in its embed — title,

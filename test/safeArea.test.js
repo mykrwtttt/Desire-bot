@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   hunterCardPng, rankUpCardPng, questCardPng, questOptionsCardPng,
-  progressStickyCardPng, bumpStickyCardPng, infoCardPng,
+  progressStickyCardPng, infoCardPng,
   streakFrameCardPng, profileEditCardPng, coinsCardPng,
   shopFrameCardPng, welcomeCardPng, headerCardPng, pageCardPng,
   beginSafeAreaCapture, endSafeAreaCapture,
@@ -86,7 +86,6 @@ test('safe area: quest options with longest notes', () => {
 
 test('safe area: stickies, streak, coins, welcome, info', () => {
   check('progress-sticky', FRAME, () => progressStickyCardPng());
-  check('bump-sticky', FRAME, () => bumpStickyCardPng());
   check('streak', FRAME, () => streakFrameCardPng({
     username: HINDI, count: 365, best: 365, doneToday: true }));
   check('streak-empty', FRAME, () => streakFrameCardPng({

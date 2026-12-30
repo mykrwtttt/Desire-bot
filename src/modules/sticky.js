@@ -1,7 +1,8 @@
 import { Events } from 'discord.js';
 import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js';
 import { BUMP_STICKY_TITLE, TOPGG_VOTE_URL } from '../config.js';
-import { progressStickyCardPng, bumpStickyCardPng } from '../lib/playerCard.js';
+import { progressStickyCardPng } from '../lib/playerCard.js';
+import { BUMP_STICKY_B64, INTRO_STICKY_B64 } from '../lib/cardAssets.js';
 import { linkButton } from '../lib/ui.js';
 
 // Sticky embeds in #intro, #progress, #bump and #promotion. Posted on boot,
@@ -14,15 +15,15 @@ import { linkButton } from '../lib/ui.js';
 // never override the English defaults.
 const HINGLISH = /\b(hai|karo|kar|rha|raha|wala|wali|subah|raat|aaj|kal|bhi|aur|tum|kuch|koi|roz|abhi|phir|chahiye|bina|saath|liye|gaya|gayi|mila|ni|bhai|dost|samajh|theek|accha|hota|hoti|karna|karke|sirf|kyunki|lekin|agar|yaha|waha|kabhi|hamesha)\b/i;
 const cleanText = (t) => (t && !HINGLISH.test(t) ? t : '');
-// Progress and bump stickies are the photo card ONLY (da,
+// Progress, bump and intro stickies are the photo card ONLY (da,
 // 2026-12-30): one image embed, no duplicate text above/under
 // it. The cards themselves carry every word; the bump card's
 // Top.gg vote stays clickable as one link button under it.
 // Banners (purple quest frame) rendered once per boot and
 // reused on every sticky refresh; the message still edits/reposts
 // in place exactly like the other stickies, never duplicated.
-let progressBanner = null, bumpBanner = null;
-// Long instruction stickies (intro/promotion) are embed-only:
+let progressBanner = null, bumpBanner = null, introBanner = null;
+// Long instruction sticky (promotion) is embed-only:
 // the words are the content, no photo repeating them (da audit).
 const stickyCardPayload = (ctx, key, title, desc) => ({
   allowedMentions: { parse: [] },
@@ -31,9 +32,14 @@ const stickyCardPayload = (ctx, key, title, desc) => ({
 const progressBannerFile = () => ({
   attachment: progressBanner ??= progressStickyCardPng(),
   name: 'progress-sticky.png' });
+// Bump card is da's finished image, sent as-is (2026-12-30).
 const bumpBannerFile = () => ({
-  attachment: bumpBanner ??= bumpStickyCardPng(),
-  name: 'bump-sticky.png' });
+  attachment: bumpBanner ??= Buffer.from(BUMP_STICKY_B64, 'base64'),
+  name: 'bump-sticky.webp' });
+// Intro card is da's finished image, sent as-is (2026-12-30).
+const introBannerFile = () => ({
+  attachment: introBanner ??= Buffer.from(INTRO_STICKY_B64, 'base64'),
+  name: 'intro-sticky.webp' });
 const TITLES = {
   intro: 'introduce yourself',
   progress: 'your daily progress',
@@ -83,20 +89,17 @@ export default {
       // plus the one clickable Top.gg vote button under it.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
-          image: 'attachment://bump-sticky.png' })],
+          image: 'attachment://bump-sticky.webp' })],
         files: [bumpBannerFile()],
         components: this.ctx.buttons
           ? this.ctx.buttons([linkButton('Vote on Top.gg', TOPGG_VOTE_URL)])
           : [] };
     if (key === 'intro')
-      return stickyCardPayload(this.ctx, key, TITLES.intro,
-        cleanText(config.stickyIntroText) ||
-        `${SEP}\n\nNew here? Say hello and introduce yourself.\n\n${SEP}\n\n` +
-        `👋 **Your name** — what should we call you?\n\n` +
-        `🎯 **Your goal** — study, fitness, habits, anything\n\n` +
-        `🧩 **Current problem** — where are you stuck right now?\n\n${SEP}\n\n` +
-        `Intros only here. hi/hello and discussion → #chat. No links — links only in #promotion.\n` +
-        `Small mistakes are fine. Repeated rule-breaking will get action.\n\n${SEP}`);
+      // Photo embed only: a single image embed, nothing else.
+      return { allowedMentions: { parse: [] },
+        embeds: [embed('', '', { author: false,
+          image: 'attachment://intro-sticky.webp' })],
+        files: [introBannerFile()] };
     if (key === 'promotion')
       return stickyCardPayload(this.ctx, key, TITLES.promotion,
         `${SEP}\n\nShare your server, social or project link here.\n\n${SEP}\n\n` +
@@ -148,11 +151,14 @@ export default {
         (m.embeds.some(e =>
           [title, `🤍 ${title}`, `📸 ${title}`,
             TITLES.progress, `📸 ${TITLES.progress}`,
+            TITLES.intro, `👋 ${TITLES.intro}`,
             BUMP_STICKY_TITLE].includes(e.title) ||
           e.image?.url?.includes('progress-sticky') ||
-          e.image?.url?.includes('bump-sticky')) ||
+          e.image?.url?.includes('bump-sticky') ||
+          e.image?.url?.includes('intro-sticky')) ||
          [...(m.attachments?.values?.() || [])].some(a =>
-           ['progress-sticky.png', 'bump-sticky.png'].includes(a.name))))?.id
+           ['progress-sticky.png', 'bump-sticky.png', 'bump-sticky.webp',
+            'intro-sticky.png', 'intro-sticky.webp'].includes(a.name))))?.id
         || oldId;
     }
     // Edit in place when the sticky is already the bottom message

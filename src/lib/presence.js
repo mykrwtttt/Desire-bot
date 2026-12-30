@@ -14,19 +14,23 @@ export function applyPresence(client) {
   client.user?.setPresence(PRESENCE);
 }
 
-// Status rotation: the streaming line cycles every few hours so the
-// member list quietly advertises /help, the streak, silent focus and
-// the invite. 3h between changes is far inside Discord's presence
-// rate limits; the floor below keeps even a bad config safe.
+// Status rotation (da, 2026-12-30): the streaming line cycles
+// every 3 minutes so the member list quietly shows what Desire
+// is about — quest, streak, progress, focus, help, invite.
 export const STATUS_ROTATION = [
   '/help · Desire | Self Improvement',
+  'your daily quest is waiting · /quest',
   'Day 1 streak starts in #progress',
+  'no proof, no XP',
+  'build your streak · level up together',
   'silent focus · study together',
+  'stuck? ask in #help',
+  'small steps every day',
   'join us · discord.gg/ZUUQAH487w',
   'made with love by mykrwt',
 ];
-export const STATUS_INTERVAL_MS = 3 * 60 * 60 * 1000; // 3 hours
-const STATUS_MIN_INTERVAL_MS = 5 * 60 * 1000; // rate-limit floor
+export const STATUS_INTERVAL_MS = 3 * 60 * 1000; // 3 minutes
+const STATUS_MIN_INTERVAL_MS = 2 * 60 * 1000; // rate-limit floor
 
 export const presenceAt = (i) => ({
   status: 'online',
