@@ -10,13 +10,15 @@ import { HUNTER_TEMPLATE_B64, QUEST_FRAME_B64,
   LEVELUP_PANEL_B64, STREAK_PANEL_B64, SHOP_PANEL_B64,
   GUILD_INFO_PANEL_B64, TOP_GUILDS_PANEL_B64,
   LEADERBOARD_PANEL_B64, SUPPORTER_PANEL_B64, HELP_PANEL_B64,
-  STATS_PANEL_B64, QUEST_LIST_PANEL_B64, COINS_PANEL_B64 } from './cardAssets.js';
+  STATS_PANEL_B64, QUEST_LIST_PANEL_B64, COINS_PANEL_B64,
+  GUILD_MEMBERS_PANEL_B64 } from './cardAssets.js';
 
 let ready = false, template = null, questFrame = null, welcomeTemplate = null;
 let questPanel = null, rankUpPanel = null, levelUpPanel = null, streakPanel = null, shopPanel = null;
 let guildInfoPanel = null, topGuildsPanel = null, leaderboardPanel = null;
 let supporterPanel = null, helpPanel = null, statsPanel = null;
 let questListPanel = null, coinsPanel = null, guildInvitePanel = null;
+let guildMembersPanel = null;
 function setup() {
   if (ready) return;
   GlobalFonts.register(Buffer.from(FONT_BOLD_B64, 'base64'), 'DesireBold');
@@ -53,6 +55,7 @@ function setup() {
   questListPanel = panel(QUEST_LIST_PANEL_B64);
   coinsPanel = panel(COINS_PANEL_B64);
   guildInvitePanel = panel(GUILD_INVITE_PANEL_B64);
+  guildMembersPanel = panel(GUILD_MEMBERS_PANEL_B64);
   ready = true;
 }
 // Encode then release the native canvas surface: without this
@@ -272,7 +275,8 @@ function panelStage(key) {
     guildInfo: guildInfoPanel, topGuilds: topGuildsPanel,
     leaderboard: leaderboardPanel, supporter: supporterPanel,
     help: helpPanel, stats: statsPanel, questList: questListPanel,
-    coins: coinsPanel, guildInvite: guildInvitePanel }[key];
+    coins: coinsPanel, guildInvite: guildInvitePanel,
+    guildMembers: guildMembersPanel }[key];
   const W = 1600, H = 800;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
   ctx.drawImage(templateImg, 0, 0, W, H);
@@ -407,6 +411,22 @@ export function topGuildsCardPng({ rows = [] } = {}) {
       1420, rowsY[i], 220, 32, 'right', '#cbb98f');
   });
   if (!rows.length) put('No guilds yet', 790, rowsY[0], 400, 34, 'left');
+  return done();
+}
+
+// Guild members panel (da, 2026-12-30): guild name in the big
+// bar, members on rows 1-5 (guild max is 5; rows 6-8 stay
+// empty), leader marked, rank + level right.
+export function guildMembersCardPng({ name = 'Guild', rows = [] } = {}) {
+  const { put, done } = panelStage('guildMembers');
+  put(clean(name, 40), 1077, 374, 680, 40);
+  const rowsY = [440, 487, 532, 579, 624];
+  rows.slice(0, 5).forEach((r, i) => {
+    put(clean(r.name, 32) + (r.leader ? ' — Leader' : ''),
+      795, rowsY[i], 400, 32, 'left');
+    put(`${r.rank} Rank · Level ${r.level}`,
+      1440, rowsY[i], 230, 30, 'right', '#cbb98f');
+  });
   return done();
 }
 

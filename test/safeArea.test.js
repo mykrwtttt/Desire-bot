@@ -13,7 +13,7 @@ import {
   shopFrameCardPng, welcomeCardPng,
   guildInviteCardPng, levelUpCardPng, guildInfoCardPng,
   topGuildsCardPng, leaderboardCardPng, supporterCardPng,
-  helpCardPng, statsCardPng,
+  helpCardPng, statsCardPng, guildMembersCardPng,
   beginSafeAreaCapture, endSafeAreaCapture,
 } from '../src/lib/playerCard.js';
 import { cardPayload } from '../src/lib/cardReply.js';
@@ -163,4 +163,12 @@ test('safe area: da panels worst case (2026-12-30)', () => {
   check('stats-panel', { x: 840, y: 390, w: 560, h: 340 }, () =>
     statsCardPng({ level: 161, xp: BIG, coins: BIG, streak: 365,
       questsDone: 12345 }));
+  check('guild-members', { x: 700, y: 330, w: 760, h: 330 }, () =>
+    guildMembersCardPng({
+      name: 'The Extremely Long Guild Name Of Shadows',
+      rows: Array.from({ length: 5 }, (_, i) => ({
+        name: i % 2 ? HINDI : LONG, leader: i === 0,
+        rank: 'SS', level: 161 })) }));
+  check('guild-members-empty', { x: 700, y: 330, w: 760, h: 330 },
+    () => guildMembersCardPng({ name: 'Guild', rows: [] }));
 });

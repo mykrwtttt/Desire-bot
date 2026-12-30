@@ -74,7 +74,7 @@ test('guild guards: every blocked case has a clear reason', () => {
   assert.equal(r.reason, 'already-in-other');
   assert.equal(r.current, 'Solo Club');
   assert.equal(guildInviteBlock(db, owls, 'd'), null);
-  owls.members = Array.from({ length: 30 }, (_, i) => `m${i}`);
+  owls.members = Array.from({ length: 5 }, (_, i) => `m${i}`);
   owls.members[0] = 'a'; owls.members[1] = 'b';
   assert.equal(guildInviteBlock(db, owls, 'd').reason, 'full');
   r = joinGuild(db, 'd', 'night owls', d);

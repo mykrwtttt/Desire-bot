@@ -13,14 +13,14 @@ import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, q
   questsFor, ensureGame, ensureQuests, completeQuest, revokeQuestItem, applyPenalty, QUEST_DAILY_CAP, awardCoins, SHOP, buyPerk,
   createGuild, joinGuild, leaveGuild, renameGuild,
   deleteGuild, kickGuildMember, transferGuild, guildLeaderboard,
-  guildInviteBlock, guildInviteState,
+  guildInviteBlock, guildInviteState, GUILD_MAX,
   guildXp, helpProofOk, replyProofOk,
   focusProofOk, GOAL_BUTTONS, ownedPerks, activeGoals, questTaskCount,
   selectedGoals, toggleGoal, startGoals, promoteNextGoals, rankLabel,
   refundGracePenalty, perkValueText } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
 import { questCardPng, questOptionsCardPng, coinsCardPng, guildInviteCardPng,
-  topGuildsCardPng } from '../lib/playerCard.js';
+  topGuildsCardPng, guildMembersCardPng } from '../lib/playerCard.js';
 import { fetchCardPhoto, photoHash, isGif } from '../lib/profile.js';
 import { announceRankUp } from './ranks.js';
 import { DISBOARD_BOT_ID } from '../lib/moderation.js';
@@ -594,7 +594,7 @@ export default {
       if (!r.ok) {
         ctx.save();
         return say(r.reason === 'full'
-          ? `**${guildName}** is full (30 members). You are **#${r.position} on the waitlist** — you join automatically when a seat opens.`
+          ? `**${guildName}** is full (${GUILD_MAX} members). You are **#${r.position} on the waitlist** — you join automatically when a seat opens.`
           : 'This invite could not be used. Try `/guild join` instead.');
       }
       invite.status = 'accepted'; ctx.save();
@@ -910,7 +910,7 @@ export default {
         ctx.save();
         return reply('guild',
           r.reason === 'full'
-            ? `**${r.guild.name}** is full (30 members). You are **#${r.position} on the waitlist** — you join automatically when a seat opens.`
+            ? `**${r.guild.name}** is full (${GUILD_MAX} members). You are **#${r.position} on the waitlist** — you join automatically when a seat opens.`
             : r.reason === 'already-in-that'
               ? `You are already in **${r.current}**, so you can't join it again.`
               : r.reason === 'already-in-other'
@@ -1020,7 +1020,7 @@ export default {
           ? `**${target.username}** is already in **${guild.name}**, so they don't need an invite.`
           : block.reason === 'already-in-other'
             ? `**${target.username}** is already in **${block.current}**, so they can't join **${guild.name}**. They would have to leave **${block.current}** first.`
-            : `**${guild.name}** is full (30 members), so you can't invite anyone right now.`);
+            : `**${guild.name}** is full (${GUILD_MAX} members), so you can't invite anyone right now.`);
       // One invite ping per person per day: no invite spam.
       g.inviteAt ??= {};
       if (Date.now() - (g.inviteAt[target.id] || 0) < 86_400_000)
@@ -1071,6 +1071,30 @@ export default {
         createdAt: new Date() }, ctx, 'guild',
         `guild-invite:${today}:${target.id}`).catch(() => {});
       return reply('guild invite sent', `Invite sent to **${target.username}** for guild **${guild.name}**. They can tap Join guild in the guild channel.`);
+    }
+    if (sub === 'members') {
+      const guild = g.guild && db.guilds?.[g.guild];
+      if (!guild) return reply('guild members',
+        'You are not in a guild, so there is no member list to show. Create one with `/guild create`, or join one with `/guild join`.');
+      const rows = [];
+      for (const id of guild.members.slice(0, GUILD_MAX)) {
+        const user = ctx.client.users.cache.get(id)
+          || await ctx.client.users.fetch(id).catch(() => null);
+        const level = levelFromXp(db.users?.[id]?.xp || 0);
+        rows.push({ name: user?.username || 'member',
+          leader: id === guild.leader,
+          rank: rankForLevel(level), level });
+      }
+      return respond({
+        allowedMentions: { parse: [] },
+        embeds: [new EmbedBuilder()
+          .setColor(PANEL_COLORS.guildMembers)
+          .setImage('attachment://guild-members.png')
+          .setFooter({ text: `${guild.members.length}/${GUILD_MAX} members` })],
+        files: [{ attachment: await withRenderSlot(async () =>
+            guildMembersCardPng({ name: guild.name, rows })),
+          name: 'guild-members.png' }],
+      });
     }
     // info
     const guild = g.guild && db.guilds?.[g.guild];

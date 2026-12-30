@@ -722,7 +722,9 @@ export function buyPerk(rec, perkId, value) {
 
 // Guilds live in db.guilds: { nameLower: {name, leader, members:[],
 // waitlist:[], joinedXp:{id:xpAtJoin}, createdAt} }
-export const GUILD_MAX = 30;
+// Max 5 members per guild (da, 2026-12-30). Guilds already
+// over 5 keep their members; no new joins until under cap.
+export const GUILD_MAX = 5;
 export const guildNameOk = (n) => /^[\p{L}\p{N}][\p{L}\p{N} -]{1,23}$/u
   .test(String(n || '').trim()) && !abusiveText(n);
 // Lookalike names (0/o, 1/l, rn/m, spacing) cannot shadow an

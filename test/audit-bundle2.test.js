@@ -136,7 +136,7 @@ test('guild suite: lookalike, waitlist, switch, rename, kick, transfer, delete, 
   leaveGuild(db, 'a', a);
   // Waitlist on full guild, promoted on leave.
   const full = db.guilds['day owls'];
-  full.members = Array.from({ length: 30 }, (_, i) => `m${i}`);
+  full.members = Array.from({ length: 5 }, (_, i) => `m${i}`);
   full.members[0] = 'b';
   const d = mk('d');
   const wait = joinGuild(db, 'd', 'day owls', d);
