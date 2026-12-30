@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { questFor, questTaskCount, questReward, ensureQuests,
   completeQuest, revokeQuestItem, toggleGoal, startGoals,
   buyPerk, setPerkValue, ownedPerks, createGuild, joinGuild,
-  leaveGuild, switchGuild, renameGuild, kickGuildMember,
+  leaveGuild, renameGuild, kickGuildMember,
   transferGuild, deleteGuild, guildXp, guildLeaderboard,
   helpProofOk, replyProofOk, GOALS, QUEST_LOAD_BUDGET } from '../src/lib/game.js';
 import { xpForLevel } from '../src/lib/xp.js';
@@ -123,11 +123,17 @@ test('guild suite: lookalike, waitlist, switch, rename, kick, transfer, delete, 
   assert.equal(transferGuild(db, 'a', 'b', a).ok, true);
   assert.equal(kickGuildMember(db, 'b', 'a', b).ok, true);
   assert.equal(a.game.guild, null);
-  // Switch in one step.
+  // One guild at a time: joining another while in one is blocked
+  // (da, 2026-12-30) — leave first, then join.
   createGuild(db, 'c', 'Solo Club', c);
-  const sw = switchGuild(db, 'a', 'solo club', a);
-  assert.equal(sw.ok, true);
-  assert.equal(a.game.guild, 'solo club');
+  joinGuild(db, 'a', 'solo club', a);
+  const blocked = joinGuild(db, 'a', 'day owls', a);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, 'already-in-other');
+  assert.equal(blocked.current, 'Solo Club');
+  assert.equal(joinGuild(db, 'a', 'solo club', a).reason,
+    'already-in-that');
+  leaveGuild(db, 'a', a);
   // Waitlist on full guild, promoted on leave.
   const full = db.guilds['day owls'];
   full.members = Array.from({ length: 30 }, (_, i) => `m${i}`);

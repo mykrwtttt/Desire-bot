@@ -5,18 +5,18 @@ import { createCanvas, Image, GlobalFonts } from '@napi-rs/canvas';
 import { HUNTER_TEMPLATE_B64, QUEST_FRAME_B64,
   FONT_BOLD_B64, FONT_REG_B64, QUEST_FONT_DISPLAY_B64,
   QUEST_FONT_BODY_B64, FONT_DEVANAGARI_B64,
-  FONT_DEVANAGARI_BOLD_B64, GUILD_INVITE_B64,
+  FONT_DEVANAGARI_BOLD_B64, GUILD_INVITE_PANEL_B64,
   WELCOME_TEMPLATE_B64, QUEST_PANEL_B64, RANKUP_PANEL_B64,
   LEVELUP_PANEL_B64, STREAK_PANEL_B64, SHOP_PANEL_B64,
   GUILD_INFO_PANEL_B64, TOP_GUILDS_PANEL_B64,
   LEADERBOARD_PANEL_B64, SUPPORTER_PANEL_B64, HELP_PANEL_B64,
   STATS_PANEL_B64, QUEST_LIST_PANEL_B64, COINS_PANEL_B64 } from './cardAssets.js';
 
-let ready = false, template = null, questFrame = null, guildInviteTemplate = null, welcomeTemplate = null;
+let ready = false, template = null, questFrame = null, welcomeTemplate = null;
 let questPanel = null, rankUpPanel = null, levelUpPanel = null, streakPanel = null, shopPanel = null;
 let guildInfoPanel = null, topGuildsPanel = null, leaderboardPanel = null;
 let supporterPanel = null, helpPanel = null, statsPanel = null;
-let questListPanel = null, coinsPanel = null;
+let questListPanel = null, coinsPanel = null, guildInvitePanel = null;
 function setup() {
   if (ready) return;
   GlobalFonts.register(Buffer.from(FONT_BOLD_B64, 'base64'), 'DesireBold');
@@ -35,8 +35,6 @@ function setup() {
   template.src = Buffer.from(HUNTER_TEMPLATE_B64, 'base64');
   questFrame = new Image();
   questFrame.src = Buffer.from(QUEST_FRAME_B64, 'base64');
-  guildInviteTemplate = new Image();
-  guildInviteTemplate.src = Buffer.from(GUILD_INVITE_B64, 'base64');
   welcomeTemplate = new Image();
   welcomeTemplate.src = Buffer.from(WELCOME_TEMPLATE_B64, 'base64');
   const panel = (b64) => { const i = new Image();
@@ -54,6 +52,7 @@ function setup() {
   statsPanel = panel(STATS_PANEL_B64);
   questListPanel = panel(QUEST_LIST_PANEL_B64);
   coinsPanel = panel(COINS_PANEL_B64);
+  guildInvitePanel = panel(GUILD_INVITE_PANEL_B64);
   ready = true;
 }
 // Encode then release the native canvas surface: without this
@@ -273,7 +272,7 @@ function panelStage(key) {
     guildInfo: guildInfoPanel, topGuilds: topGuildsPanel,
     leaderboard: leaderboardPanel, supporter: supporterPanel,
     help: helpPanel, stats: statsPanel, questList: questListPanel,
-    coins: coinsPanel }[key];
+    coins: coinsPanel, guildInvite: guildInvitePanel }[key];
   const W = 1600, H = 800;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
   ctx.drawImage(templateImg, 0, 0, W, H);
@@ -752,81 +751,15 @@ export function welcomeCardPng(input) {
   return png(cv);
 }
 
-// Guild invite card (da template 2048x1152, 2026-12-30): every
-// filled detail sits exactly in its placeholder — pfps clipped
-// inside the rings, names/ranks/guild centered in their bars
-// (textBaseline middle at the measured bar centers), join and
-// invited-by names right after their printed labels. One font
-// family for all filled text; long/Hindi names shrink to fit.
-export function guildInviteCardPng({ inviterName = '', inviterRank = 'E',
-  inviterAvatar = null, inviteeName = '', inviteeRank = 'E',
-  inviteeAvatar = null, guildName = '' } = {}) {
-  setup();
-  const W = 2048, H = 1152;
-  const cv = createCanvas(W, H), ctx = cv.getContext('2d');
-  ctx.drawImage(guildInviteTemplate, 0, 0, W, H);
-  const drawPfp = (pic, cx, cy, r) => {
-    if (!pic) return;
-    try {
-      const img = new Image(); img.src = pic;
-      const side = Math.min(img.width, img.height);
-      ctx.save();
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
-      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2,
-        side, side, cx - r, cy - r, r * 2, r * 2);
-      ctx.restore();
-    } catch { /* template silhouette stays */ }
-  };
-  drawPfp(inviterAvatar, 1138, 368, 104);
-  drawPfp(inviteeAvatar, 1712, 368, 104);
-  // Template bars are AI-drawn and not perfectly level, so text
-  // centered on them still looked off (da, 2026-12-30). Redraw
-  // clean bars on an exact grid over the placeholders and center
-  // every detail in OUR bars — alignment is then exact by
-  // construction, same purple glass style as the template.
-  const bar = (x, y, w, h, r = 18) => {
-    ctx.save();
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
-    ctx.fillStyle = '#0c0618'; ctx.fill();
-    ctx.strokeStyle = 'rgba(168,85,247,0.85)'; ctx.lineWidth = 2;
-    ctx.shadowColor = 'rgba(147,51,234,0.8)'; ctx.shadowBlur = 12;
-    ctx.stroke(); ctx.restore();
-  };
-  bar(925, 484, 426, 78); bar(1499, 484, 426, 78);      // names
-  bar(990, 562, 296, 76); bar(1564, 562, 296, 76);      // ranks
-  bar(975, 774, 875, 100, 22);                            // guild
-  bar(815, 934, 1110, 102, 22);                           // join
-  bar(1090, 1036, 645, 80);                              // invited by
-  ctx.textBaseline = 'middle';
-  const centered = (str, cx, cy, maxW, size, color = '#ffffff') => {
-    const t = clean(str, 40);
-    ctx.textAlign = 'center';
-    text(ctx, t, cx, cy, fit(ctx, t, maxW, size),
-      { color, glowColor: 'rgba(147,51,234,0.9)' });
-  };
-  const afterLabel = (str, x, cy, maxW, size) => {
-    const t = clean(str, 40);
-    ctx.textAlign = 'left';
-    text(ctx, t, x, cy, fit(ctx, t, maxW, size),
-      { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
-  };
-  centered(inviterName, 1138, 527, 380, 42);
-  centered(inviteeName, 1712, 527, 380, 42);
-  centered(`Rank ${clean(inviterRank, 8)}`, 1138, 604, 250, 36, '#d8b4fe');
-  centered(`Rank ${clean(inviteeRank, 8)}`, 1712, 604, 250, 36, '#d8b4fe');
-  centered(guildName, 1412, 823, 800, 56, '#d8b4fe');
-  // Join / invited-by bars are redrawn whole, labels included,
-  // so label and value share one exact baseline.
-  ctx.textAlign = 'left';
-  text(ctx, 'Join:  /guild join', 860, 989, 44,
-    { color: '#c4b5fd', glowColor: 'rgba(147,51,234,0.9)' });
-  text(ctx, 'name:', 1272, 989, 44,
-    { color: '#a855f7', glowColor: 'rgba(147,51,234,0.9)' });
-  afterLabel(guildName, 1440, 989, 460, 44);
-  text(ctx, 'Invited by:', 1125, 1075, 40,
-    { color: '#c4b5fd', glowColor: 'rgba(147,51,234,0.9)' });
-  afterLabel(inviterName, 1380, 1075, 330, 42);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  return png(cv);
+// Guild invite panel (da, 2026-12-30): JOIN OUR GUILD, guild
+// name centered in the big bar, Leader/Members/Level values on
+// their lines. Image untouched, text only in the spaces.
+export function guildInviteCardPng({ guildName = '', leaderName = '',
+  members = 0, level = 0 } = {}) {
+  const { put, done } = panelStage('guildInvite');
+  put(clean(guildName, 40), 1095, 478, 680, 46);
+  put(clean(leaderName || 'member', 32), 1200, 560, 500, 36);
+  put(String(members), 1200, 632, 500, 36);
+  put(String(level), 1200, 702, 500, 36);
+  return done();
 }

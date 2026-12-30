@@ -743,7 +743,8 @@ const snapshotJoin = (guild, userId, rec) => {
 };
 export function createGuild(db, userId, name, rec) {
   const g = ensureGame(rec);
-  if (g.guild) return { ok: false, reason: 'already-in-guild' };
+  if (g.guild) return { ok: false, reason: 'already-in-other',
+    current: db.guilds?.[g.guild]?.name || g.guild };
   if (!guildNameOk(name)) return { ok: false, reason: 'bad-name' };
   db.guilds ??= {};
   const key = name.trim().toLowerCase();
@@ -757,8 +758,15 @@ export function createGuild(db, userId, name, rec) {
 }
 export function joinGuild(db, userId, name, rec) {
   const g = ensureGame(rec);
-  if (g.guild) return { ok: false, reason: 'already-in-guild' };
   const guild = db.guilds?.[String(name || '').trim().toLowerCase()];
+  // One guild at a time (da, 2026-12-30): no silent switching —
+  // leave the current guild first, then join the next one.
+  if (g.guild) {
+    const current = db.guilds?.[g.guild]?.name || g.guild;
+    if (guild && g.guild === guild.name.toLowerCase())
+      return { ok: false, reason: 'already-in-that', guild, current };
+    return { ok: false, reason: 'already-in-other', guild, current };
+  }
   if (!guild) return { ok: false, reason: 'not-found' };
   guild.waitlist ??= [];
   if (guild.members.length >= GUILD_MAX) {
@@ -801,31 +809,17 @@ export function leaveGuild(db, userId, rec) {
   }
   return { ok: true, name };
 }
-// Switch in one step: leave the old guild, join the new one.
-// A full target waitlists instead and the old guild is kept.
-export function switchGuild(db, userId, name, rec) {
-  const g = ensureGame(rec);
-  const target = db.guilds?.[String(name || '').trim().toLowerCase()];
-  if (!target) return { ok: false, reason: 'not-found' };
-  if (g.guild === target.name.toLowerCase())
-    return { ok: false, reason: 'already-in-guild' };
-  if (target.members.length >= GUILD_MAX)
-    return joinGuild(db, userId, name,
-      { ...rec, game: { ...g, guild: null } });
-  const from = g.guild ? leaveGuild(db, userId, rec).name : null;
-  const r = joinGuild(db, userId, name, rec);
-  return { ...r, from };
-}
 const leaderGuild = (db, userId, rec) => {
   const g = ensureGame(rec);
   const guild = g.guild && db.guilds?.[g.guild];
   if (!guild) return { error: 'not-in-guild' };
-  if (guild.leader !== userId) return { error: 'leader-only' };
+  if (guild.leader !== userId)
+    return { error: 'leader-only', guildName: guild.name };
   return { guild, key: g.guild };
 };
 export function renameGuild(db, userId, name, rec) {
-  const { guild, key, error } = leaderGuild(db, userId, rec);
-  if (error) return { ok: false, reason: error };
+  const { guild, key, error, guildName } = leaderGuild(db, userId, rec);
+  if (error) return { ok: false, reason: error, guildName };
   if (!guildNameOk(name)) return { ok: false, reason: 'bad-name' };
   const newKey = name.trim().toLowerCase();
   if (newKey !== key && (db.guilds[newKey] ||
@@ -840,8 +834,8 @@ export function renameGuild(db, userId, name, rec) {
   return { ok: true, guild };
 }
 export function deleteGuild(db, userId, rec) {
-  const { guild, key, error } = leaderGuild(db, userId, rec);
-  if (error) return { ok: false, reason: error };
+  const { guild, key, error, guildName } = leaderGuild(db, userId, rec);
+  if (error) return { ok: false, reason: error, guildName };
   for (const id of guild.members)
     if (db.users?.[id]?.game) db.users[id].game.guild = null;
   delete db.guilds[key];
@@ -849,23 +843,61 @@ export function deleteGuild(db, userId, rec) {
   return { ok: true, name: guild.name };
 }
 export function kickGuildMember(db, userId, targetId, rec) {
-  const { guild, error } = leaderGuild(db, userId, rec);
-  if (error) return { ok: false, reason: error };
+  const { guild, error, guildName } = leaderGuild(db, userId, rec);
+  if (error) return { ok: false, reason: error, guildName };
   if (targetId === userId) return { ok: false, reason: 'cannot-kick-self' };
   if (!guild.members.includes(targetId))
-    return { ok: false, reason: 'not-member' };
+    return { ok: false, reason: 'not-member', guild };
   guild.members = guild.members.filter(m => m !== targetId);
   if (db.users?.[targetId]?.game) db.users[targetId].game.guild = null;
   promoteWaitlist(db, guild);
   return { ok: true, guild };
 }
 export function transferGuild(db, userId, targetId, rec) {
-  const { guild, error } = leaderGuild(db, userId, rec);
-  if (error) return { ok: false, reason: error };
-  if (!guild.members.includes(targetId) || targetId === userId)
-    return { ok: false, reason: 'not-member' };
+  const { guild, error, guildName } = leaderGuild(db, userId, rec);
+  if (error) return { ok: false, reason: error, guildName };
+  if (targetId === userId)
+    return { ok: false, reason: 'cannot-transfer-self', guild };
+  if (!guild.members.includes(targetId))
+    return { ok: false, reason: 'not-member', guild };
   guild.leader = targetId;
   return { ok: true, guild };
+}
+// Invite guards (da, 2026-12-30): plain reasons the module
+// turns into clear member messages. Invite records live in
+// db.guildInvites: {id: {guildKey, guildName, inviterId,
+// inviteeId, createdAt, status}}.
+export const GUILD_INVITE_TTL_MS = 7 * 86_400_000;
+export function guildInviteBlock(db, guild, targetId) {
+  if (!guild) return { reason: 'not-in-guild' };
+  if (guild.members.includes(targetId))
+    return { reason: 'already-in-that', guild };
+  const otherKey = db.users?.[targetId]?.game?.guild;
+  if (otherKey) return { reason: 'already-in-other', guild,
+    current: db.guilds?.[otherKey]?.name || otherKey };
+  if (guild.members.length >= GUILD_MAX)
+    return { reason: 'full', guild };
+  return null;
+}
+export function guildInviteState(db, invite, userId, rec,
+    now = Date.now()) {
+  if (!invite) return { reason: 'invite-not-found' };
+  if (invite.inviteeId !== userId)
+    return { reason: 'not-invitee', invite };
+  if (invite.status === 'accepted')
+    return { reason: 'invite-accepted', invite };
+  if (invite.status === 'declined')
+    return { reason: 'invite-declined', invite };
+  if (now - (invite.createdAt || 0) > GUILD_INVITE_TTL_MS)
+    return { reason: 'invite-expired', invite };
+  const guild = db.guilds?.[invite.guildKey];
+  if (!guild) return { reason: 'guild-gone', invite };
+  const g = ensureGame(rec);
+  if (g.guild === invite.guildKey)
+    return { reason: 'already-in-that', invite, guild };
+  if (g.guild) return { reason: 'already-in-other', invite, guild,
+    current: db.guilds?.[g.guild]?.name || g.guild };
+  return { ok: true, invite, guild };
 }
 // Guild XP counts what members earned WHILE in the guild, so a
 // high-XP member joining does not inflate the score. Legacy

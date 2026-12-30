@@ -209,7 +209,9 @@ export default {
       files: [{ attachment: streakFrameCardPng({
         username: target.username, count, best,
         doneToday: raw.lastDate === today }), name: 'streak-card.png' }],
-      embeds: [], ...extra });
+      embeds: [ctx.embed('', '', { author: false,
+        image: 'attachment://streak-card.png',
+        color: PANEL_COLORS.streak })], ...extra });
     if (id === UI_BUTTONS.leaderboard) {
       await interaction.deferReply?.({ flags: 64 }).catch(() => {});
       const payload = await leaderboardPayload(ctx, db, interaction.user.id, 0);

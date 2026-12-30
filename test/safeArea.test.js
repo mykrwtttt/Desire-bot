@@ -126,19 +126,17 @@ test('one format: cardPayload is embed-only, edit clears photo', () => {
   assert.deepEqual(e.attachments, []);
 });
 
-test('safe area: guild invite card worst case', () => {
-  // Placeholder bars on the 2048x1152 template: text must stay
-  // inside the right-hand detail area, never over the sword/art.
-  check('guild-invite', { x: 840, y: 240, w: 1060, h: 895 },
+test('safe area: guild invite panel worst case', () => {
+  // da panel 1600x800: guild bar + Leader/Members/Level lines on
+  // the right; text must stay inside that detail area.
+  check('guild-invite', { x: 700, y: 420, w: 800, h: 320 },
     () => guildInviteCardPng({
-      inviterName: HINDI, inviterRank: 'SS',
-      inviteeName: LONG, inviteeRank: 'E',
-      guildName: 'The Extremely Long Guild Name Of Shadows' }));
-  check('guild-invite-long', { x: 840, y: 240, w: 1060, h: 895 },
+      guildName: 'The Extremely Long Guild Name Of Shadows',
+      leaderName: HINDI, members: 30, level: 161 }));
+  check('guild-invite-long', { x: 700, y: 420, w: 800, h: 320 },
     () => guildInviteCardPng({
-      inviterName: LONG, inviterRank: 'D',
-      inviteeName: HINDI, inviteeRank: 'SS',
-      guildName: 'मयंकसिंहरावत_दिल्ली_गिल्ड' }));
+      guildName: 'मयंकसिंहरावत_दिल्ली_गिल्ड',
+      leaderName: LONG, members: 1, level: 0 }));
 });
 
 test('safe area: da panels worst case (2026-12-30)', () => {

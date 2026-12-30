@@ -1,6 +1,6 @@
 import { nextProgressStreak, streakFlame, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
 import { istDateString, graceDateFor, prevDayStr } from '../lib/social.js';
-import { emptyState } from '../lib/ui.js';
+import { emptyState, PANEL_COLORS } from '../lib/ui.js';
 import { UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 import { streakFrameCardPng } from '../lib/playerCard.js';
 import { cardPayload } from '../lib/cardReply.js';
@@ -53,8 +53,11 @@ export default {
     // the streak started, one repeat shows already-counted, then silence.
     const kind = streakNoticeKind(rec, countDate, inProgress);
     if (!kind) return true;
-    // Photo card only, nothing above it (da simple rule).
+    // Streak panel inside its embed, nothing above it (da).
     const sent = await msg.reply({ allowedMentions: { parse: [], users: [msg.author.id], repliedUser: false },
+      embeds: [ctx.embed('', '', { author: false,
+        image: 'attachment://streak-card.png',
+        color: PANEL_COLORS.streak })],
       files: [{ attachment: streakFrameCardPng({ username: msg.author.username,
         count: r.count, best: r.best, doneToday: countDate === today }),
         name: 'streak-card.png' }] }).then(() => true).catch(() => false);
@@ -94,7 +97,7 @@ export default {
     const raw = db.users[target.id]?.progressStreak || { count: 0, best: 0, lastDate: null }; // read-only: no record for lookups
     const today = istDateString();
     const s = { ...raw, count: effectiveStreak(raw, today), best: effectiveBest(raw, today) };
-    // Photo card only (da format audit); render failure falls
+    // Streak panel in its embed (da); render failure falls
     // back to the same words as a plain embed, never both.
     let card = null;
     try { card = streakFrameCardPng({ username: target.username,
@@ -102,7 +105,10 @@ export default {
     catch { card = null; }
     return respond({ allowedMentions: { parse: [] },
       ...(card
-        ? { files: [{ attachment: card, name: 'streak-card.png' }] }
+        ? { embeds: [ctx.embed('', '', { author: false,
+              image: 'attachment://streak-card.png',
+              color: PANEL_COLORS.streak })],
+            files: [{ attachment: card, name: 'streak-card.png' }] }
         : { embeds: [ctx.embed(`${target.username} · streak`,
             s.count
               ? `**Day ${s.count}** ${s.lastDate === today ? '(done for today)' : '(post a photo in #progress today)'}\n\n» Best streak: **${s.best} days**`

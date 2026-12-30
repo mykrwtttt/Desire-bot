@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rankForLevel, questFor, completeQuest, applyPenalty, awardCoins,
-  buyPerk, createGuild, joinGuild, leaveGuild, helpProofOk, replyProofOk } from '../src/lib/game.js';
+  buyPerk, createGuild, joinGuild, leaveGuild, renameGuild,
+  deleteGuild, kickGuildMember, transferGuild, guildInviteBlock,
+  guildInviteState, GUILD_INVITE_TTL_MS,
+  helpProofOk, replyProofOk } from '../src/lib/game.js';
 import { normalizeName, STRUCTURE } from '../src/lib/structure.js';
 
 test('ranks climb slowly, many ranks', () => {
@@ -46,6 +49,93 @@ test('guild create join leave, one guild only', () => {
   assert.equal(leaveGuild(db, 'u1', a).ok, true);
   assert.equal(db.guilds['night owls'].leader, 'u2');
 });
+test('guild guards: every blocked case has a clear reason', () => {
+  const db = { users: {}, guilds: {} };
+  const mk = (id) => (db.users[id] = { xp: 0, game: {} });
+  const a = mk('a'), b = mk('b'), c = mk('c'), d = mk('d');
+  createGuild(db, 'a', 'Night Owls', a);
+  createGuild(db, 'c', 'Solo Club', c);
+  // Already in a guild: create another / join another / rejoin own.
+  let r = createGuild(db, 'a', 'Second Guild', a);
+  assert.equal(r.reason, 'already-in-other');
+  assert.equal(r.current, 'Night Owls');
+  r = joinGuild(db, 'a', 'solo club', a);
+  assert.equal(r.reason, 'already-in-other');
+  assert.equal(r.current, 'Night Owls');
+  assert.equal(joinGuild(db, 'a', 'night owls', a).reason,
+    'already-in-that');
+  assert.equal(joinGuild(db, 'b', 'nope guild', b).reason, 'not-found');
+  // Invite blocks: same guild, other guild, full guild, free member.
+  joinGuild(db, 'b', 'night owls', b);
+  const owls = db.guilds['night owls'];
+  assert.equal(guildInviteBlock(db, owls, 'b').reason,
+    'already-in-that');
+  r = guildInviteBlock(db, owls, 'c');
+  assert.equal(r.reason, 'already-in-other');
+  assert.equal(r.current, 'Solo Club');
+  assert.equal(guildInviteBlock(db, owls, 'd'), null);
+  owls.members = Array.from({ length: 30 }, (_, i) => `m${i}`);
+  owls.members[0] = 'a'; owls.members[1] = 'b';
+  assert.equal(guildInviteBlock(db, owls, 'd').reason, 'full');
+  r = joinGuild(db, 'd', 'night owls', d);
+  assert.equal(r.reason, 'full'); assert.equal(r.position, 1);
+  owls.members = ['a', 'b'];
+  // Not in a guild / not leader / self / non-member.
+  assert.equal(leaveGuild(db, 'd', d).reason, 'not-in-guild');
+  assert.equal(renameGuild(db, 'd', 'New Name', d).reason,
+    'not-in-guild');
+  assert.equal(deleteGuild(db, 'd', d).reason, 'not-in-guild');
+  assert.equal(kickGuildMember(db, 'd', 'a', d).reason, 'not-in-guild');
+  assert.equal(transferGuild(db, 'd', 'a', d).reason, 'not-in-guild');
+  r = renameGuild(db, 'b', 'Day Owls', b);
+  assert.equal(r.reason, 'leader-only');
+  assert.equal(r.guildName, 'Night Owls');
+  assert.equal(deleteGuild(db, 'b', b).reason, 'leader-only');
+  assert.equal(kickGuildMember(db, 'b', 'a', b).reason, 'leader-only');
+  assert.equal(transferGuild(db, 'b', 'a', b).reason, 'leader-only');
+  assert.equal(kickGuildMember(db, 'a', 'a', a).reason,
+    'cannot-kick-self');
+  assert.equal(transferGuild(db, 'a', 'a', a).reason,
+    'cannot-transfer-self');
+  assert.equal(kickGuildMember(db, 'a', 'c', a).reason, 'not-member');
+  assert.equal(transferGuild(db, 'a', 'c', a).reason, 'not-member');
+});
+
+test('guild invite button states: expired/accepted/declined/etc', () => {
+  const db = { users: {}, guilds: {}, guildInvites: {} };
+  const mk = (id) => (db.users[id] = { xp: 0, game: {} });
+  const a = mk('a'), b = mk('b'), c = mk('c');
+  createGuild(db, 'a', 'Night Owls', a);
+  createGuild(db, 'c', 'Solo Club', c);
+  const inv = (over = {}) => ({ guildKey: 'night owls',
+    guildName: 'Night Owls', inviterId: 'a', inviteeId: 'b',
+    createdAt: Date.now(), status: 'pending', ...over });
+  assert.equal(guildInviteState(db, null, 'b', b).reason,
+    'invite-not-found');
+  assert.equal(guildInviteState(db, inv(), 'a', a).reason,
+    'not-invitee');
+  assert.equal(guildInviteState(db,
+    inv({ status: 'accepted' }), 'b', b).reason, 'invite-accepted');
+  assert.equal(guildInviteState(db,
+    inv({ status: 'declined' }), 'b', b).reason, 'invite-declined');
+  assert.equal(guildInviteState(db,
+    inv({ createdAt: Date.now() - GUILD_INVITE_TTL_MS - 1 }),
+    'b', b).reason, 'invite-expired');
+  assert.equal(guildInviteState(db,
+    inv({ guildKey: 'gone guild', guildName: 'Gone' }), 'b', b)
+    .reason, 'guild-gone');
+  // Invitee in another guild / already in this guild / free.
+  b.game.guild = 'solo club';
+  let r = guildInviteState(db, inv(), 'b', b);
+  assert.equal(r.reason, 'already-in-other');
+  assert.equal(r.current, 'Solo Club');
+  b.game.guild = 'night owls';
+  assert.equal(guildInviteState(db, inv(), 'b', b).reason,
+    'already-in-that');
+  b.game.guild = null;
+  assert.equal(guildInviteState(db, inv(), 'b', b).ok, true);
+});
+
 test('anti-cheat proof rules', () => {
   assert.equal(helpProofOk({ words: 3, isOwnPost: false }), false);
   assert.equal(helpProofOk({ words: 9, isOwnPost: true }), false);

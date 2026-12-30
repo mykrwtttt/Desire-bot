@@ -13,7 +13,7 @@ export const PANEL_COLORS = {
   shop: 0x8C816A, guildInfo: 0x8C7D74, topGuilds: 0x8C766E,
   leaderboard: 0x73768C, supporter: 0x8C6C64, help: 0xD49955,
   stats: 0x6A748C, coins: 0x8C4D21, bump: 0x6D708C,
-  intro: 0x2C0D8C, progress: 0x7B748C, guildInvite: 0x391B8C,
+  intro: 0x2C0D8C, progress: 0x7B748C, guildInvite: 0x8C7269,
   cmds: 0x8C7D75, advice: 0x8C7461, helpForum: 0x8D7B6F,
   resources: 0x8C725F, partner: 0x8C7F71,
   // Purple quest-frame cards (profile edit, guide/server map).

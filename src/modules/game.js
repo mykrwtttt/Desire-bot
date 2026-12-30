@@ -11,8 +11,9 @@ import { hasProgressPhoto } from '../lib/streak.js';
 import { progressBar, pct } from '../lib/ui.js';
 import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, questFor,
   questsFor, ensureGame, ensureQuests, completeQuest, revokeQuestItem, applyPenalty, QUEST_DAILY_CAP, awardCoins, SHOP, buyPerk,
-  createGuild, joinGuild, leaveGuild, switchGuild, renameGuild,
+  createGuild, joinGuild, leaveGuild, renameGuild,
   deleteGuild, kickGuildMember, transferGuild, guildLeaderboard,
+  guildInviteBlock, guildInviteState,
   guildXp, helpProofOk, replyProofOk,
   focusProofOk, GOAL_BUTTONS, ownedPerks, activeGoals, questTaskCount,
   selectedGoals, toggleGoal, startGoals, promoteNextGoals, rankLabel,
@@ -539,8 +540,69 @@ export default {
         const guild = g.guild && db.guilds?.[g.guild];
         if (guild) await interaction.editReply(
           await guildPayload(ctx, db, guild));
+        else await interaction.followUp(cardPayload(ctx, { flags: 64,
+          title: 'guild',
+          desc: 'You are not in a guild. Create one with `/guild create`, or join one with `/guild join`.' }));
       }
       return true;
+    }
+    const inviteBtn = /^guildinvite:(join|decline):(.+)$/.exec(id);
+    if (inviteBtn) {
+      const db = ctx.getDb(), rec = ctx.user(interaction.user.id);
+      ensureGame(rec);
+      const invite = db.guildInvites?.[inviteBtn[2]];
+      const say = async (desc) => {
+        await interaction.reply(cardPayload(ctx,
+          { flags: 64, title: 'guild invite', desc }));
+        return true;
+      };
+      const st = guildInviteState(db, invite, interaction.user.id, rec);
+      const guildName = st.guild?.name || invite?.guildName || 'that guild';
+      if (inviteBtn[1] === 'decline') {
+        if (st.reason === 'invite-not-found')
+          return say('This invite is no longer valid. Ask for a new invite with `/guild invite`.');
+        if (st.reason === 'not-invitee')
+          return say(`This invite is for <@${invite.inviteeId}>, so only they can reply to it.`);
+        if (st.reason === 'invite-accepted' ||
+            st.reason === 'already-in-that')
+          return say(`You already joined **${guildName}**, so this invite is done.`);
+        if (st.reason === 'invite-declined')
+          return say(`You already declined the invite to **${guildName}**.`);
+        if (st.reason === 'invite-expired') {
+          invite.status = 'expired'; ctx.save();
+          return say('This invite has expired. Ask for a new invite with `/guild invite`.');
+        }
+        invite.status = 'declined'; ctx.save();
+        return say(`You declined the invite to **${guildName}**.`);
+      }
+      if (!st.ok) {
+        if (st.reason === 'invite-expired' && invite) {
+          invite.status = 'expired'; ctx.save();
+        }
+        return say({
+          'invite-not-found': 'This invite is no longer valid. Ask for a new invite with `/guild invite`.',
+          'not-invitee': `This invite is for <@${invite?.inviteeId}>, so only they can join with it. Join a guild yourself with \`/guild join\`.`,
+          'invite-accepted': `You already accepted this invite and joined **${guildName}**.`,
+          'already-in-that': `You are already in **${guildName}**, so you can't join it again.`,
+          'invite-declined': `You declined this invite to **${guildName}**. Ask for a new invite if you changed your mind.`,
+          'invite-expired': 'This invite has expired. Ask for a new invite with `/guild invite`.',
+          'guild-gone': `**${guildName}** no longer exists, so this invite can't be used.`,
+          'already-in-other': `You are already in **${st.current}**, so you can't join **${guildName}**. Leave **${st.current}** first with \`/guild leave\`, then use this invite.`,
+        }[st.reason] || 'This invite could not be used.');
+      }
+      const r = joinGuild(db, interaction.user.id, st.guild.name, rec);
+      if (!r.ok) {
+        ctx.save();
+        return say(r.reason === 'full'
+          ? `**${guildName}** is full (30 members). You are **#${r.position} on the waitlist** — you join automatically when a seat opens.`
+          : 'This invite could not be used. Try `/guild join` instead.');
+      }
+      invite.status = 'accepted'; ctx.save();
+      await finishQuest({ author: interaction.user,
+        member: interaction.member, guild: interaction.guild,
+        createdAt: new Date() }, ctx, 'guild',
+        `guild-join:${istDateString()}`).catch(() => {});
+      return say(`You joined **${guildName}**. See your guild with \`/guild info\`.`);
     }
     const shopBuy = /^shop:buy:([a-z]+)(?::([^:]+))?$/.exec(id);
     if (shopBuy) {
@@ -839,21 +901,26 @@ export default {
     // guild
     if (sub === 'create' || sub === 'join') {
       const name = interaction.options.getString('name', true);
-      // Joining while in another guild switches in one step.
+      // One guild at a time (da, 2026-12-30): already in a guild
+      // means create/join is blocked with a clear message.
       const r = sub === 'create'
         ? createGuild(db, interaction.user.id, name, rec)
-        : g.guild ? switchGuild(db, interaction.user.id, name, rec)
         : joinGuild(db, interaction.user.id, name, rec);
       if (!r.ok) {
         ctx.save();
         return reply('guild',
           r.reason === 'full'
-            ? `That guild is full (30 members). You are **#${r.position} on the waitlist** — you join automatically when a seat opens.`
-            : { 'already-in-guild': 'You are already in that guild.',
-              'name-taken': 'That guild name is taken, or too similar to an existing guild. Pick another name.',
-              'bad-name': 'Guild name: 2-24 letters, numbers, space or dash.',
-              'not-found': 'No guild with that name. Check the name, or `/guild create` your own.',
-              }[r.reason] || 'Something went wrong.');
+            ? `**${r.guild.name}** is full (30 members). You are **#${r.position} on the waitlist** — you join automatically when a seat opens.`
+            : r.reason === 'already-in-that'
+              ? `You are already in **${r.current}**, so you can't join it again.`
+              : r.reason === 'already-in-other'
+                ? sub === 'create'
+                  ? `You are already in **${r.current}**, so you can't create another guild. Leave **${r.current}** first with \`/guild leave\`.`
+                  : `You are already in **${r.current}**, so you can't join another guild. Leave **${r.current}** first with \`/guild leave\`, then join.`
+                : { 'name-taken': 'That guild name is taken, or too similar to an existing guild. Pick another name.',
+                  'bad-name': 'Guild name: 2-24 letters, numbers, space or dash.',
+                  'not-found': `No guild named **${name}**. Check the name, or create your own with \`/guild create\`.`,
+                  }[r.reason] || 'Something went wrong.');
       }
       ctx.save();
       // Guild quest proof: joining a guild with people, or
@@ -868,14 +935,14 @@ export default {
       const payload = await guildPayload(ctx, db, r.guild, 0);
       if (sub === 'create')
         payload.content = 'Guild created. Invite a friend with `/guild invite` — a guild quest task counts when someone joins or you invite them.';
-      else if (r.from)
-        payload.content = `You left **${r.from}** and joined **${r.guild.name}**.`;
+      else
+        payload.content = `You joined **${r.guild.name}**.`;
       return respond(payload);
     }
     if (sub === 'leave') {
       const r = leaveGuild(db, interaction.user.id, rec); ctx.save();
-      return reply('guild', r.ok ? `You left **${r.name}**.`
-        : emptyState('You are not in a guild.',
+      return reply('guild', r.ok ? `You left **${r.name}**. You can now join or create another guild.`
+        : emptyState('You are not in a guild, so there is nothing to leave.',
             '`/guild create name:<name>` or `/guild join name:<name>`'));
     }
     if (sub === 'rename') {
@@ -883,8 +950,8 @@ export default {
       const r = renameGuild(db, interaction.user.id, name, rec);
       ctx.save();
       return reply('guild', r.ok ? `Guild renamed to **${r.guild.name}**.`
-        : { 'leader-only': 'Only the guild leader can rename the guild.',
-            'not-in-guild': 'You are not in a guild.',
+        : { 'leader-only': `Only the leader of **${r.guildName}** can rename it. You are a member, not the leader.`,
+            'not-in-guild': 'You are not in a guild, so you have no guild to rename. Create one with `/guild create`.',
             'name-taken': 'That name is taken, or too similar to an existing guild.',
             'bad-name': 'Guild name: 2-24 letters, numbers, space or dash.',
             }[r.reason] || 'Something went wrong.');
@@ -895,8 +962,8 @@ export default {
       return reply('guild', r.ok
         ? `Guild **${r.name}** deleted. Members are free to join or create another guild.`
         : r.reason === 'leader-only'
-          ? 'Only the guild leader can delete the guild. `/guild leave` to leave it yourself.'
-          : 'You are not in a guild.');
+          ? `Only the leader of **${r.guildName}** can delete it. You can leave it yourself with \`/guild leave\`.`
+          : 'You are not in a guild, so you have no guild to delete.');
     }
     if (sub === 'kick' || sub === 'transfer') {
       const target = interaction.options.getUser('user', true);
@@ -908,16 +975,25 @@ export default {
         ? sub === 'kick'
           ? `**${target.username}** was removed from **${r.guild.name}**.`
           : `**${target.username}** is now the leader of **${r.guild.name}**.`
-        : { 'leader-only': 'Only the guild leader can do that.',
-            'not-in-guild': 'You are not in a guild.',
-            'not-member': `**${target.username}** is not in your guild.`,
-            'cannot-kick-self': 'You cannot kick yourself. `/guild leave` or `/guild delete` instead.',
+        : { 'leader-only': sub === 'kick'
+              ? `Only the leader of **${r.guildName}** can kick members.`
+              : `Only the leader of **${r.guildName}** can transfer leadership.`,
+            'not-in-guild': sub === 'kick'
+              ? 'You are not in a guild, so you have no members to kick.'
+              : 'You are not in a guild, so you have no leadership to transfer.',
+            'not-member': sub === 'kick'
+              ? `**${target.username}** is not in **${r.guild?.name}**, so you can't kick them.`
+              : `**${target.username}** is not in **${r.guild?.name}**, so they can't become its leader. They must join first.`,
+            'cannot-kick-self': 'You cannot kick yourself. Use `/guild leave` to leave, or `/guild delete` to delete the guild.',
+            'cannot-transfer-self': `You are already the leader of **${r.guild?.name}**.`,
             }[r.reason] || 'Something went wrong.');
     }
     if (sub === 'top') {
       // Top-guilds panel, rows 1-5 (da, 2026-12-30).
       const rows = guildLeaderboard(db).slice(0, 5)
         .map(r => ({ name: r.guild.name, xp: r.xp }));
+      if (!rows.length) return reply('guild',
+        'No guilds yet. Create the first one with `/guild create`.');
       return respond({
         allowedMentions: { parse: [] },
         embeds: [new EmbedBuilder().setColor(PANEL_COLORS.topGuilds)
@@ -930,11 +1006,21 @@ export default {
     if (sub === 'invite') {
       const target = interaction.options.getUser('user', true);
       const guild = g.guild && db.guilds?.[g.guild];
-      if (!guild) return reply('guild', 'Join or create a guild first: `/guild create`.');
-      if (target.bot || target.id === interaction.user.id)
-        return reply('guild invite', 'Invite a real member — not yourself or a bot.');
-      if (guild.members.includes(target.id))
-        return reply('guild invite', `**${target.username}** is already in **${guild.name}**.`);
+      if (!guild) return reply('guild invite',
+        'You are not in a guild, so you can\'t invite anyone yet. Create one with `/guild create`, or join one with `/guild join`.');
+      if (target.id === interaction.user.id)
+        return reply('guild invite',
+          `You are already in **${guild.name}** — you can't invite yourself.`);
+      if (target.bot)
+        return reply('guild invite',
+          'Bots can\'t join guilds. Invite a real member instead.');
+      const block = guildInviteBlock(db, guild, target.id);
+      if (block) return reply('guild invite',
+        block.reason === 'already-in-that'
+          ? `**${target.username}** is already in **${guild.name}**, so they don't need an invite.`
+          : block.reason === 'already-in-other'
+            ? `**${target.username}** is already in **${block.current}**, so they can't join **${guild.name}**. They would have to leave **${block.current}** first.`
+            : `**${guild.name}** is full (30 members), so you can't invite anyone right now.`);
       // One invite ping per person per day: no invite spam.
       g.inviteAt ??= {};
       if (Date.now() - (g.inviteAt[target.id] || 0) < 86_400_000)
@@ -944,30 +1030,47 @@ export default {
       const ch = ctx.channelOf(interaction.guild, 'guild');
       if (!ch?.isTextBased())
         return reply('guild invite', 'The guild channel is missing, so the invite was not sent. Tell staff.');
-      const rankOf = (id) =>
-        rankForLevel(levelFromXp(db.users[id]?.xp || 0));
+      const leaderUser = ctx.client.users.cache.get(guild.leader)
+        || await ctx.client.users.fetch(guild.leader).catch(() => null);
       const card = await withRenderSlot(async () => guildInviteCardPng({
-        inviterName: interaction.user.username,
-        inviterRank: rankOf(interaction.user.id),
-        inviterAvatar: await fetchAvatar(interaction.user),
-        inviteeName: target.username,
-        inviteeRank: rankOf(target.id),
-        inviteeAvatar: await fetchAvatar(target),
-        guildName: guild.name }));
+        guildName: guild.name,
+        leaderName: leaderUser?.username || 'member',
+        members: guild.members.length,
+        level: levelFromXp(guildXp(db, guild)) }));
+      // Invite record backs the Join/Decline buttons: expired,
+      // accepted and declined invites answer clearly (da).
+      db.guildInvites ??= {};
+      for (const [id, inv] of Object.entries(db.guildInvites))
+        if (Date.now() - (inv.createdAt || 0) > 30 * 86_400_000)
+          delete db.guildInvites[id];
+      const inviteId = `${Date.now().toString(36)}${Math.random()
+        .toString(36).slice(2, 8)}`;
+      db.guildInvites[inviteId] = { guildKey: g.guild,
+        guildName: guild.name, inviterId: interaction.user.id,
+        inviteeId: target.id, createdAt: Date.now(),
+        status: 'pending' };
       const sent = await ch.send({
         allowedMentions: { parse: [], users: [target.id] },
         content: `<@${target.id}>`,
         embeds: [new EmbedBuilder().setColor(PANEL_COLORS.guildInvite)
           .setImage('attachment://guild-invite.png')],
-        files: [{ attachment: card, name: 'guild-invite.png' }] })
+        files: [{ attachment: card, name: 'guild-invite.png' }],
+        components: ctx.buttons([
+          actionButton(`guildinvite:join:${inviteId}`,
+            'Join guild', 'Primary'),
+          actionButton(`guildinvite:decline:${inviteId}`,
+            'Decline', 'Secondary')]) })
         .then(() => true).catch(() => false);
-      if (!sent) return reply('guild invite', 'The invite could not be sent. Try again in a bit.');
+      if (!sent) {
+        delete db.guildInvites[inviteId]; ctx.save();
+        return reply('guild invite', 'The invite could not be sent. Try again in a bit.');
+      }
       g.inviteAt[target.id] = Date.now(); ctx.save();
       await finishQuest({ author: interaction.user,
         member: interaction.member, guild: interaction.guild,
         createdAt: new Date() }, ctx, 'guild',
         `guild-invite:${today}:${target.id}`).catch(() => {});
-      return reply('guild invite sent', `Invite sent to **${target.username}** for guild **${guild.name}**.`);
+      return reply('guild invite sent', `Invite sent to **${target.username}** for guild **${guild.name}**. They can tap Join guild in the guild channel.`);
     }
     // info
     const guild = g.guild && db.guilds?.[g.guild];

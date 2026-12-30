@@ -310,6 +310,9 @@ export default {
         const card = await rankUpCardFor(target, data);
         return interaction.reply({ allowedMentions: { parse: [] }, flags: 64,
           content: `<@${target.id}>`,
+          embeds: [ctx.embed('', '', { author: false,
+            image: 'attachment://rank-up.png',
+            color: PANEL_COLORS.rankUp })],
           files: [{ attachment: card, name: 'rank-up.png' }] });
       }
       const target = interaction.options.getUser('user', true);

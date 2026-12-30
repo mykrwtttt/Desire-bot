@@ -1630,10 +1630,15 @@ test('status rotation: lines, 3min interval, streaming badge kept',()=>{
   assert.match(idx,/startPresenceRotation\(c\)/);
 });
 
-test('streak card: panel card wired in streak module',()=>{
-  const mod=readFileSync(new URL('../src/modules/streak.js',import.meta.url),'utf8');
-  assert.match(mod,/streakFrameCardPng/);
-  assert.match(mod,/name: 'streak-card\.png'/);
+test('streak card: panel image inside embed everywhere (da)',()=>{
+  for(const f of ['streak.js','profile.js']){
+    const mod=readFileSync(new URL('../src/modules/'+f,import.meta.url),'utf8');
+    assert.match(mod,/streakFrameCardPng/);
+    assert.match(mod,/image: 'attachment:\/\/streak-card\.png'/);
+    assert.match(mod,/color: PANEL_COLORS\.streak/);
+  }
+  const streak=readFileSync(new URL('../src/modules/streak.js',import.meta.url),'utf8');
+  assert.equal((streak.match(/PANEL_COLORS\.streak/g)||[]).length,2);
 });
 
 import {rankUpCardPng} from '../src/lib/playerCard.js';
