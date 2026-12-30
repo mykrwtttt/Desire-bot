@@ -5,7 +5,9 @@ import { levelFromXp, levelProgress } from '../lib/xp.js';
 import { effectiveStreak, effectiveBest } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
 import { rankForLevel, nextRank, SHOP, ownedPerks, setPerkValue,
-  perkValueText, PERK_LIMITS } from '../lib/game.js';
+  perkValueText, PERK_LIMITS, rankLabel, prestigeSuffix } from '../lib/game.js';
+import { emptyState } from '../lib/ui.js';
+import { withRenderSlot } from '../lib/renderQueue.js';
 import { hunterCardPng, profileEditCardPng } from '../lib/playerCard.js';
 import { leaderboardPayload, shopPayload } from '../lib/systemPages.js';
 import { cardPayload } from '../lib/cardReply.js';
@@ -31,6 +33,9 @@ async function fetchAvatar(user) {
   return null;
 }
 async function renderProfile(interaction, ctx, target) {
+  return withRenderSlot(() => renderProfileInner(interaction, ctx, target));
+}
+async function renderProfileInner(interaction, ctx, target) {
   const guild = interaction.guild;
   const member = guild?.members.cache.get(target.id)
     || await guild?.members.fetch(target.id).catch(() => null);
@@ -56,15 +61,34 @@ async function renderProfile(interaction, ctx, target) {
   if (photo && card.photoHash && photoHash(photo) !== card.photoHash)
     photo = null; // source changed since approval: pause it
   const prog = levelProgress(d.xp);
+  const rank = rankForLevel(d.level);
+  const prestige = Number(card.prestige) || 0;
+  const notStarted = !d.xp && !d.streak && !(game.questsDone > 0) &&
+    !(game.goals?.length);
   const png = hunterCardPng({ username: target.username, level: d.level,
-    rank: rankForLevel(d.level), streak: d.streak, xp: prog.intoLevel,
+    rank: rankLabel(rank, prestige), streak: d.streak, xp: prog.intoLevel,
     xpNext: prog.intoLevel + prog.neededForNext,
     coins: game.coins || 0, avatar, photo,
     bio: card.bio || '', title: card.title || '',
     colour: card.colour ?? null, ring: card.ring ?? null,
-    prestige: Number(card.prestige) || 0,
+    prestige, notStarted,
     guild: game.guild ? ctx.getDb().guilds?.[game.guild]?.name || '' : 'No guild yet' });
-  return { files: [{ attachment: png, name: 'hunter-card.png' }] };
+  // Clickable text beside the card (audit 134/54): the image
+  // cannot carry links or mentions, and the server owner's
+  // nickname cannot show their rank — this embed does both.
+  const mention = (key) => {
+    const ch = ctx.channelOf?.(guild, key);
+    return ch ? `<#${ch.id}>` : `#${key}`;
+  };
+  const guildName = game.guild
+    ? ctx.getDb().guilds?.[game.guild]?.name || '' : '';
+  const desc = notStarted
+    ? emptyState(`${target.username} has not started yet.`,
+        `run \`/quest\` in ${mention('cmds')} to pick goals and start Day 1.`)
+    : `${ctx.SEP}\n\n» **Rank ${rankLabel(rank, prestige)}**${prestigeSuffix(rank, prestige)} · Level ${d.level} · ${d.xp} XP\n\n» Streak: **Day ${d.streak}** · Coins: **${game.coins || 0}**${guildName ? ` · Guild: **${guildName}**` : ''}\n\n» Next step: today's quest in ${mention('cmds')} (\`/quest\`), proof photo in ${mention('progress')}.\n\n${ctx.SEP}`;
+  return { files: [{ attachment: png, name: 'hunter-card.png' }],
+    embeds: [ctx.embed(`${target.username} · Rank ${rankLabel(rank, prestige)}`,
+      desc, { image: 'attachment://hunter-card.png' })] };
 }
 
 // /profile edit payload. Bought: ONLY the hunter card (top) +
@@ -97,7 +121,8 @@ async function editPayload(interaction, ctx, { edit = false } = {}) {
   return {
     allowedMentions: { parse: [] },
     embeds: [ctx.embed('profile edit',
-      'You have bought nothing you can edit yet.\n\nBuy a card perk in `/coins shop` — bio, title, colour, ring or photo — then edit it here any time for free.',
+      emptyState('You have bought nothing you can edit yet.',
+        'buy a card perk in `/coins shop` — bio, title, colour, ring or photo — then edit it here any time for free.'),
       { image: 'attachment://profile-edit.png' })],
     files: [{ attachment: profileEditCardPng({ username: user.username,
       avatar, owned, coins }), name: 'profile-edit.png' }],
@@ -120,9 +145,14 @@ export default {
   commands: ['profile'],
   async onCommand(interaction, ctx) {
     const sub = interaction.options.getSubcommand?.(false) || 'show';
-    if (sub === 'edit')
+    if (sub === 'edit') {
+      if (interaction.deferReply) {
+        await interaction.deferReply({ flags: 64 }).catch(() => {});
+        return interaction.editReply(await editPayload(interaction, ctx));
+      }
       return interaction.reply({ flags: 64,
         ...(await editPayload(interaction, ctx)) });
+    }
     const target = interaction.options.getUser?.('user') || interaction.user;
     if (target.bot)
       return interaction.reply(cardPayload(ctx, { flags: 64, title: 'profile',
@@ -194,8 +224,10 @@ export default {
       embeds: [ctx.embed(title, desc,
         { image: 'attachment://streak-card.png' })], ...extra });
     if (id === UI_BUTTONS.leaderboard) {
-      await interaction.reply({ flags: 64,
-        ...(await leaderboardPayload(ctx, db, interaction.user.id, 0)) });
+      await interaction.deferReply?.({ flags: 64 }).catch(() => {});
+      const payload = await leaderboardPayload(ctx, db, interaction.user.id, 0);
+      await (interaction.deferred ? interaction.editReply(payload)
+        : interaction.reply({ flags: 64, ...payload }));
       return true;
     }
     const targetId = id.split(':')[2];
@@ -203,8 +235,11 @@ export default {
       || await ctx.client.users.fetch(targetId).catch(() => null)
       || interaction.user;
     if (id.startsWith('ui:profile:')) {
+      await interaction.deferReply?.({ flags: 64 }).catch(() => {});
       const payload = await renderProfile(interaction, ctx, target);
-      await interaction.reply({ allowedMentions: { parse: [] }, flags: 64, ...payload });
+      await (interaction.deferred
+        ? interaction.editReply({ allowedMentions: { parse: [] }, ...payload })
+        : interaction.reply({ allowedMentions: { parse: [] }, flags: 64, ...payload }));
       return true;
     }
     const raw = db.users?.[target.id]?.progressStreak || { count: 0, best: 0, lastDate: null };
@@ -214,7 +249,8 @@ export default {
     await reply(`${target.username} · streak`,
       count
         ? `${ctx.SEP}\n\n**Day ${count}** ${raw.lastDate === today ? '(done for today)' : '(post a photo in #progress today)'}\n\n» Best streak: **${best} days**\n\n${ctx.SEP}`
-        : `${ctx.SEP}\n\nYour streak has not started yet.\n\nPost today's progress photo in #progress — that makes **Day 1**.\n\n${ctx.SEP}`,
+        : emptyState('Your streak has not started yet.',
+            "post today's progress photo in #progress — that makes **Day 1**."),
       { components: ctx.buttons ? ctx.buttons([
           actionButton(UI_BUTTONS.profile(target.id), 'Profile'),
           actionButton(UI_BUTTONS.leaderboard, 'Leaderboard'),
@@ -232,8 +268,18 @@ export default {
         rec0.game.modalNonce[perkId] !== nonce) {
       await interaction.reply(cardPayload(ctx, { flags: 64,
         title: 'profile edit',
-        desc: 'A newer edit window replaced this one, so nothing was changed. Use the newest window.' }));
+        desc: 'This edit window expired or a newer one replaced it, so nothing was changed. Reopen it below — it starts from your current value.',
+        components: ctx.buttons ? ctx.buttons([actionButton(
+          `profile:edit:${perkId}:${interaction.user.id}`,
+          'Reopen edit window', 'Primary')]) : [] }));
       return true;
+    }
+    // Photo check + card re-render can pass 3s: acknowledge
+    // first when this submit is not editing a message in place.
+    let deferred = false;
+    if (!interaction.isFromMessage?.() && interaction.deferReply) {
+      deferred = true;
+      await interaction.deferReply({ flags: 64 }).catch(() => {});
     }
     if (ownerId !== interaction.user.id) {
       await interaction.reply(cardPayload(ctx, { flags: 64,
@@ -276,6 +322,7 @@ export default {
     const payload = await editPayload(interaction, ctx,
       { edit: fromMessage });
     if (fromMessage) await interaction.update(payload);
+    else if (deferred) await interaction.editReply(payload);
     else await interaction.reply({ flags: 64, ...payload });
     return true;
   },

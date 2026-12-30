@@ -19,6 +19,11 @@ export function healthProblems(guild, config, ctx) {
     if (found.isTextBased?.() && perms &&
         (!perms.has('ViewChannel') || !perms.has('SendMessages')))
       problems.push(`Bot cannot view/send in #${found.name} (${key}).`);
+    // Slowmode on #progress blocks back-to-back proof photos
+    // (audit 116). Channels are owner-managed, so the bot never
+    // changes it — it reports it here for a one-tap manual fix.
+    if (key === 'progress' && Number(found.rateLimitPerUser) > 0)
+      problems.push(`#${found.name} has ${found.rateLimitPerUser}s slowmode — proof photos will be blocked back-to-back. Set slowmode to 0 in that channel.`);
   }
   const me = guild.members.me;
   for (const rank of ['E', 'D', 'C', 'B', 'A', 'S', 'SS']) {
@@ -32,5 +37,36 @@ export function healthProblems(guild, config, ctx) {
     if ((r?.name || r?.id) && !ctx.roleOf(guild, key))
       problems.push(`Role missing: ${key} (${r.name || r.id})`);
   }
+  // Gateway intents the features depend on (audit 125). The
+  // portal-side privileged toggles cannot be set from code, but
+  // a client started without them is visible here instead of
+  // features silently doing nothing.
+  const intents = guild.client?.options?.intents;
+  if (intents?.has) {
+    for (const [bit, name] of [[2, 'GuildMembers'], [256, 'GuildPresences'],
+        [32768, 'MessageContent']])
+      if (!intents.has(bit))
+        problems.push(`Gateway intent ${name} is off — features that need it will not work. Enable it in the Discord developer portal (Bot page) and restart.`);
+  }
   return problems;
+}
+
+// Runtime MessageContent detection (audit 125): with the intent
+// off in the portal, member messages arrive with empty content.
+// A real message always carries something, so several messages
+// with no content, attachments, embeds or stickers in a row is
+// the intent being off, not members posting nothing. Returns
+// true once, when the warning should be logged.
+export function emptyContentSignal(state, msg, now = Date.now()) {
+  const empty = !String(msg?.content || '').trim() &&
+    !(msg?.attachments?.size || msg?.attachments?.length) &&
+    !(msg?.embeds?.length) && !(msg?.stickers?.size || msg?.stickers?.length);
+  if (!empty) return false;
+  state.times = (state.times || []).filter(t => now - t < 600_000);
+  state.times.push(now);
+  if (state.times.length >= 5 && !state.warned) {
+    state.warned = true;
+    return true;
+  }
+  return false;
 }

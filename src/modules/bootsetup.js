@@ -94,7 +94,8 @@ async function setupGuild(guild, ctx) {
     for (const m of members.values()) {
       if (m.user.bot || m.id === guild.ownerId) continue;
       const rank = rankForLevel(levelFromXp(ctx.getDb().users[m.id]?.xp || 0));
-      const want = nicknameWithRank(m.displayName, rank);
+      const prestige = Number(ctx.getDb().users[m.id]?.game?.card?.prestige) || 0;
+      const want = nicknameWithRank(m.displayName, rank, prestige);
       if (m.nickname !== want) {
         const ok = await m.setNickname(want, 'rank in name').then(() => true).catch(() => false);
         if (ok) fixed++;

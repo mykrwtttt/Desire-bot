@@ -4,7 +4,8 @@
 // changes with the first item on the page. Guild: 3 members per page.
 import { headerCardPng, pageCardPng, shopFrameCardPng } from './playerCard.js';
 import { actionButton } from './ui.js';
-import { SHOP, guildXp, rankForLevel } from './game.js';
+import { SHOP, guildXp, rankForLevel, rankLabel, prestigeSuffix } from './game.js';
+import { withRenderSlot } from './renderQueue.js';
 import { levelFromXp } from './xp.js';
 import { logger } from './logger.js';
 
@@ -104,7 +105,12 @@ export function reuseHeader(message) {
   const header = list.find(a => a?.name === 'header.png' && a?.id);
   return header ? { id: header.id } : null;
 }
-async function payload(ctx, { title, sub, rows, footer, buttons, reuse = null }) {
+async function payload(ctx, opts) {
+  // Render cap (audit 128): page/header cards build one at a
+  // time per slot, never a burst of buffers at once.
+  return withRenderSlot(() => payloadInner(ctx, opts));
+}
+async function payloadInner(ctx, { title, sub, rows, footer, buttons, reuse = null }) {
   const page = { attachment: pageCardPng({ rows, footer }), name: 'page.png' };
   const headerUrl = reuse?.url
     || (!reuse?.id ? await hostedHeaderUrl(ctx, title, sub) : null);
@@ -156,13 +162,21 @@ export async function leaderboardPayload(ctx, db, userId, page = 0, { reuseHeade
     .sort((a, b) => b.xp - a.xp || (a.uid < b.uid ? -1 : 1));
   const p = clampPage(page, sorted.length);
   const slice = sorted.slice(p * PAGE_SIZE, p * PAGE_SIZE + PAGE_SIZE);
+  // The owner's nickname cannot show their rank (audit 54), so
+  // their leaderboard row carries the [Rank] prefix instead.
+  const ownerId = ctx.config?.ownerId ||
+    ctx.client?.guilds?.cache?.get?.(ctx.config?.guildId)?.ownerId;
   const rows = await Promise.all(slice.map(async (x, i) => {
     const u = ctx.client.users.cache.get(x.uid)
       || await ctx.client.users.fetch(x.uid).catch(() => null);
     const level = levelFromXp(x.xp);
+    const rank = rankForLevel(level);
+    const prestige = Number(db.users[x.uid]?.game?.card?.prestige) || 0;
+    const name = u ? u.username : 'member';
     return { icon: String(p * PAGE_SIZE + i + 1),
-      title: u ? u.username : 'member',
-      sub: `Level ${level} · Rank ${rankForLevel(level)}`,
+      title: x.uid === ownerId
+        ? `${name} [${rankLabel(rank, prestige)} Rank]` : name,
+      sub: `Level ${level} · Rank ${rankLabel(rank, prestige)}${prestigeSuffix(rank, prestige)}`,
       value: `${x.xp.toLocaleString('en-US')} XP` };
   }));
   const pos = sorted.findIndex(x => x.uid === userId) + 1;
@@ -170,9 +184,10 @@ export async function leaderboardPayload(ctx, db, userId, page = 0, { reuseHeade
   if (!sorted.length)
     return payload(ctx, { title: 'Leaderboard', sub: 'Top players by XP',
       rows: [{ icon: '★', title: 'No XP yet',
-        sub: 'Post a progress photo or finish a quest to earn XP.',
+        sub: 'Next step: post a progress photo or finish a quest.',
         value: '' }],
-      footer: '', reuse, buttons: [arrows('lb', 0, 1)] });
+      footer: 'Next step: /quest in #cmds', reuse,
+      buttons: [arrows('lb', 0, 1)] });
   const jump = [];
   if (pages > 3) {
     jump.push(actionButton('lb:page:0', 'First', 'Secondary', p === 0));
@@ -202,7 +217,8 @@ export async function shopPayload(ctx, coins, page = 0,
     embeds: [ctx.embed('coin shop',
       `🪙 **${coins} coins**\n\nPress a button below, then write your value. Bought once, editing is free in \`/profile edit\`.${SHOP.every(x => x.repeatable || owned.includes(x.id)) ? '\n\nYou own every card perk. Prestige stars keep coins useful.' : ''}`,
       { image: 'attachment://shop.png' })],
-    files: [{ attachment: shopFrameCardPng({ coins, items, owned }),
+    files: [{ attachment: await withRenderSlot(async () =>
+        shopFrameCardPng({ coins, items, owned })),
       name: 'shop.png' }],
     components: ctx.buttons(
       items.map(item => actionButton(`shop:buy:${item.id}${suffix}`,
@@ -217,13 +233,19 @@ export async function guildPayload(ctx, db, guild, page = 0, { reuseHeader: reus
   const members = guild?.members || [];
   const p = clampPage(page, members.length);
   const slice = members.slice(p * PAGE_SIZE, p * PAGE_SIZE + PAGE_SIZE);
+  const ownerId = ctx.config?.ownerId ||
+    ctx.client?.guilds?.cache?.get?.(ctx.config?.guildId)?.ownerId;
   const rows = await Promise.all(slice.map(async (id) => {
     const u = ctx.client.users.cache.get(id)
       || await ctx.client.users.fetch(id).catch(() => null);
     const xp = db.users[id]?.xp || 0, level = levelFromXp(xp);
+    const rank = rankForLevel(level);
+    const prestige = Number(db.users[id]?.game?.card?.prestige) || 0;
+    const name = u ? u.username : 'member';
     return { icon: id === guild.leader ? '♛' : '★',
-      title: u ? u.username : 'member',
-      sub: `${id === guild.leader ? 'Leader · ' : ''}Level ${level} · Rank ${rankForLevel(level)}`,
+      title: id === ownerId
+        ? `${name} [${rankLabel(rank, prestige)} Rank]` : name,
+      sub: `${id === guild.leader ? 'Leader · ' : ''}Level ${level} · Rank ${rankLabel(rank, prestige)}${prestigeSuffix(rank, prestige)}`,
       value: `${xp.toLocaleString('en-US')} XP` };
   }));
   // Static sub (hosted once per guild name); live numbers in footer.

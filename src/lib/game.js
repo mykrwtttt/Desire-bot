@@ -10,11 +10,22 @@ export const RANKS = [
 ];
 export const rankForLevel = (level) =>
   [...RANKS].reverse().find(([l]) => level >= l)?.[1] || 'E';
-// Nickname shows rank in brackets: [E Rank] name — bot sets it, members cannot.
-export const nicknameWithRank = (name, rank) => {
+// SS prestige display (audit 57): stars bought at the top rank
+// show as SS★n everywhere the rank shows — nickname, hunter
+// card, quest card, leaderboard, profile. Below SS, stars show
+// separately (★n) so the rank itself stays clean.
+export const rankLabel = (rank, prestige = 0) =>
+  rank === 'SS' && prestige > 0 ? `SS★${prestige}` : rank;
+export const prestigeSuffix = (rank, prestige = 0) =>
+  prestige > 0 && rank !== 'SS' ? ` · ★${prestige}` : '';
+// Nickname shows rank in brackets: name [E Rank] — bot sets it,
+// members cannot. The server owner's nickname cannot be edited
+// by any bot (audit 54), so their rank shows on their card,
+// leaderboard row and profile instead.
+export const nicknameWithRank = (name, rank, prestige = 0) => {
   const base = String(name || 'member')
     .replace(/^\[[^\]]+ Rank\]\s*/, '').replace(/\s*\[[^\]]+ Rank\]$/, '').trim() || 'member';
-  const suffix = ` [${rank} Rank]`;
+  const suffix = ` [${rankLabel(rank, prestige)} Rank]`;
   // Discord nicknames cap at 32 chars: trim the NAME, never the
   // rank suffix (a sliced "[SS Ra" reads broken and loses rank).
   return base.slice(0, Math.max(1, 32 - suffix.length)).trimEnd() + suffix;
@@ -520,8 +531,28 @@ export function applyPenalty(rec, todayStr) {
   const before = Math.max(0, rec.xp || 0);
   rec.xp = Math.max(0, before - 20 * missed);
   g.penalizedThrough = yesterday;
+  // Remember the charge so a midnight-grace proof for the last
+  // missed day can refund exactly that day (audit 96).
+  g.lastPenalty = { through: yesterday, days: missed,
+    xp: before - rec.xp, refundedFor: null };
   return { ok: true, xp: rec.xp - before, missedDays: missed,
     missedDate: last.date };
+}
+
+// Midnight-grace refund: proof that lands in the grace window
+// for a day already charged the -20 penalty gets that day back,
+// once. Only the most recent charge can be refunded, and only
+// for its last day (the grace day is always yesterday).
+export function refundGracePenalty(rec, graceDate) {
+  const g = ensureGame(rec);
+  const p = g.lastPenalty;
+  if (!p || p.through !== graceDate || p.refundedFor === graceDate)
+    return { ok: false };
+  const amount = Math.min(20, p.xp || 0);
+  if (!amount) return { ok: false };
+  p.refundedFor = graceDate;
+  rec.xp = Math.max(0, rec.xp || 0) + amount;
+  return { ok: true, xp: amount };
 }
 
 // Coins from bump/vote, cooldown so spam cannot farm them.

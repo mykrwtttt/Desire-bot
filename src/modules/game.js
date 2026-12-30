@@ -1,6 +1,11 @@
 import { Events, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } from 'discord.js';
 import { createHash } from 'node:crypto';
-import { istDateString } from '../lib/social.js';
+import { istDateString, graceDateFor } from '../lib/social.js';
+import { proofFreshness, perceptualHash, nearDuplicateProof,
+  rememberProofHash } from '../lib/proofPhoto.js';
+import { ageGate } from '../lib/anticheat.js';
+import { emptyState } from '../lib/ui.js';
+import { withRenderSlot } from '../lib/renderQueue.js';
 import { levelFromXp, levelProgress } from '../lib/xp.js';
 import { hasProgressPhoto } from '../lib/streak.js';
 import { progressBar, pct } from '../lib/ui.js';
@@ -10,7 +15,8 @@ import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, q
   deleteGuild, kickGuildMember, transferGuild, guildLeaderboard,
   guildXp, helpProofOk, replyProofOk,
   focusProofOk, GOAL_BUTTONS, ownedPerks, activeGoals, questTaskCount,
-  selectedGoals, toggleGoal, startGoals, promoteNextGoals } from '../lib/game.js';
+  selectedGoals, toggleGoal, startGoals, promoteNextGoals, rankLabel,
+  refundGracePenalty, perkValueText } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
 import { questCardPng, questOptionsCardPng, coinsCardPng } from '../lib/playerCard.js';
 import { fetchCardPhoto, photoHash, isGif } from '../lib/profile.js';
@@ -42,7 +48,8 @@ export async function syncRankRole(member, ctx) {
   // Bracket rank beside the name: [E] name. Owner nickname cannot be
   // changed by a bot — that failure is expected and silent.
   try {
-    const wantNick = nicknameWithRank(member.displayName, rankForLevel(level));
+    const prestige = Number(ctx.getDb().users[member.id]?.game?.card?.prestige) || 0;
+    const wantNick = nicknameWithRank(member.displayName, rankForLevel(level), prestige);
     if (member.nickname !== wantNick && member.id !== member.guild.ownerId)
       await member.setNickname(wantNick, 'rank in name');
   } catch {}
@@ -78,7 +85,8 @@ async function fetchAvatar(user) {
 }
 
 async function questPayload(user, q, { done = false, note = '',
-  ping = false, edit = false } = {}) {
+  ping = false, edit = false, prestige = 0 } = {}) {
+  return withRenderSlot(async () => {
   const avatar = await fetchAvatar(user);
   return {
     content: `<@${user.id}>`,
@@ -88,7 +96,7 @@ async function questPayload(user, q, { done = false, note = '',
     ...(edit ? { embeds: [], attachments: [] } : {}),
     files: [{ attachment: questCardPng({ username: user.username,
       quest: q.text, lines: q.lines, proofNote: q.proofNote,
-      xp: q.xp, coins: q.coins, rank: q.rank,
+      xp: q.xp, coins: q.coins, rank: rankLabel(q.rank, prestige),
       doneFlags: (q.items || []).map(i => !!i.done),
       done, note, avatar }),
       name: 'quest-card.png' }],
@@ -96,6 +104,7 @@ async function questPayload(user, q, { done = false, note = '',
     // only (da flow). Editing in place clears old components.
     ...(edit ? { components: [] } : {}),
   };
+  });
 }
 
 
@@ -110,6 +119,9 @@ async function questPayload(user, q, { done = false, note = '',
 // the owner's id, so another member tapping them cannot change
 // or replace someone else's card.
 async function optionsPayload(ctx, user, rec, today, { edit = false } = {}) {
+  return withRenderSlot(() => optionsPayloadInner(ctx, user, rec, today, { edit }));
+}
+async function optionsPayloadInner(ctx, user, rec, today, { edit = false } = {}) {
   const g = ensureGame(rec);
   promoteNextGoals(rec, today);
   const firstTime = !activeGoals(rec).length;
@@ -139,33 +151,51 @@ async function optionsPayload(ctx, user, rec, today, { edit = false } = {}) {
     allowedMentions: { parse: [] },
     ...(edit ? { attachments: [] } : {}),
     embeds: [ctx.embed('quest options', firstTime
-      ? `Tap the goals you want — pick as many as you like, tap again to remove one. This card stays open while you choose.\n\nThen tap **Start quest** and your quest arrives right away.${taskNote}`
+      ? `Welcome to Desire. This is your daily quest — pick your goals, finish the list with proof photos, earn XP and coins, and climb from Rank E to SS.\n\nTap the goals you want — pick as many as you like, tap again to remove one. This card stays open while you choose.\n\nThen tap **Start quest** and your quest arrives right away.${taskNote}`
       : `Tap goals to add or remove them — pick as many as you like, tap again to remove one. This card stays open while you choose.\n\n${pending ? `Changes start from **${pendingFrom === today ? "today's next quest" : `the quest on ${pendingFrom}`}**. A quest list already started never changes.\n\nSelected: **${names.join(', ')}**` : "Today's quest is already made from these goals. Changes apply to the next quest that has not started yet."}${taskNote}`,
       { image: 'attachment://quest-options.png' })],
     files: [{ attachment: questOptionsCardPng({ username: user.username,
       selected, firstTime, goals: GOAL_BUTTONS,
-      rank: rankForLevel(levelFromXp(rec.xp || 0)), avatar }),
+      rank: rankLabel(rankForLevel(levelFromXp(rec.xp || 0)),
+        Number(rec.game?.card?.prestige) || 0), avatar }),
       name: 'quest-options.png' }],
     components: ctx.buttons(...rows),
   };
 }
 
-async function finishQuest(msg, ctx, proof, proofKey = null, kind = null) {
-  const today = istDateString(msg.createdAt || new Date());
+async function finishQuest(msg, ctx, proof, proofKey = null, kind = null,
+    proofMeta = null) {
+  const when = msg.createdAt || new Date();
+  const today = istDateString(when);
   const rec = ctx.user(msg.author.id);
   // No goals picked yet = no quest exists. A photo/help/guild
   // action before setup must not create and complete a default
   // quest the member never chose.
   if (!activeGoals(rec).length) return false;
-  const quests = todaysQuests(rec, msg.author.id, today);
+  // Midnight grace (audit 96): proof in the first 2 hours after
+  // IST midnight counts for yesterday's unfinished list first,
+  // before today's quest/penalty runs. If yesterday was already
+  // charged the -20, completing an item refunds that day.
+  const graceDate = graceDateFor(when);
+  const graceQuest = graceDate && (rec.game?.quests || [])
+    .find(q => q.date === graceDate && Array.isArray(q.items) &&
+      q.items.some(i => !i.done && i.proof === proof &&
+        (!kind || i.kind === kind)));
+  const targetDate = graceQuest ? graceDate : today;
+  const quests = graceQuest ? [graceQuest]
+    : todaysQuests(rec, msg.author.id, today);
   if (!quests[0]?.items?.some(i => !i.done && i.proof === proof &&
       (!kind || i.kind === kind)))
     return false;
   const before = levelFromXp(rec.xp || 0);
   const rankBefore = rankForLevel(before);
-  const r = completeQuest(rec, today, proof, proofKey, kind);
+  const r = completeQuest(rec, targetDate, proof, proofKey, kind);
   if (!r.ok) return false;
+  if (graceQuest) refundGracePenalty(rec, graceDate);
   if (msg.id) r.item.proofMsgId = msg.id;
+  // Proof metadata retained for staff spot-check (audit 19/104).
+  if (proofMeta) r.item.proofMeta = { ...proofMeta, msgId: msg.id || null,
+    channelId: msg.channel?.id || null, at: Date.now() };
   const q = r.quest;
   ctx.save();
   const newRank = await syncRankRole(msg.member, ctx);
@@ -186,7 +216,8 @@ async function finishQuest(msg, ctx, proof, proofKey = null, kind = null) {
   if (ch?.isTextBased())
     await ch.send(await questPayload(msg.author,
       { ...q, xp: r.totalXp ?? r.xp, coins: r.totalCoins ?? r.coins },
-      { done: true, note, ping: true }))
+      { done: true, note, ping: true,
+        prestige: Number(rec.game?.card?.prestige) || 0 }))
       .catch(() => {});
   return true;
 }
@@ -261,7 +292,8 @@ export default {
               || ctx.client.users.cache.get(id)
               || await ctx.client.users.fetch(id).catch(() => null)
               || { id, username: 'member' };
-            await ch.send(await questPayload(user, q, { ping: true }));
+            await ch.send(await questPayload(user, q, { ping: true,
+              prestige: Number(rec.game?.card?.prestige) || 0 }));
             db.questPostedFor.ids.push(id);
             ctx.save(); // crash after this cannot re-ping them
             // Penalty may have dropped their rank: sync role/nick.
@@ -308,8 +340,9 @@ export default {
         if (newM.guild.id !== ctx.config.guildId || newM.user.bot) return;
         if (oldM.nickname === newM.nickname) return;
         const level = levelFromXp(ctx.getDb().users[newM.id]?.xp || 0);
+        const prestige = Number(ctx.getDb().users[newM.id]?.game?.card?.prestige) || 0;
         if (newM.nickname !== nicknameWithRank(newM.displayName,
-            rankForLevel(level)))
+            rankForLevel(level), prestige))
           await syncRankRole(newM, ctx);
       } catch {}
     });
@@ -337,6 +370,10 @@ export default {
         if (!kind) return;
         for (const user of msg.mentions.users.values()) {
           if (user.bot) continue;
+          // Farmable coins need a 3-day-old account (audit 103):
+          // a fresh alt bumping for coins earns nothing.
+          if (!ageGate({ createdTimestamp: user.createdTimestamp },
+              { minAccountMs: 3 * 86_400_000 }).ok) continue;
           const rec = ctx.user(user.id);
           const r = awardCoins(rec, kind);
           if (r.ok) { ctx.save();
@@ -370,30 +407,67 @@ export default {
     if (inChan('progress') && hasProgressPhoto(msg)) {
       // One distinct photo completes one task. The content hash
       // stops the same photo (re-uploaded, renamed) counting
-      // again today or on a later day.
+      // again; EXIF date + perceptual hash stop clearly-old and
+      // cropped/recompressed re-uploads (audit 19/104). What the
+      // photo shows still cannot be verified without a vision
+      // service — caption claim + retained proof metadata are
+      // the staff spot-check trail.
       const atts = [...(msg.attachments?.values?.() || [])]
         .filter(a => hasProgressPhoto([a])).slice(0, 4);
+      const caption = String(msg.content || '').toLowerCase();
+      const kinds = ['body', 'fitness', 'study', 'chess', 'habits',
+        'coding', 'reading', 'discipline', 'music', 'language',
+        'business', 'art', 'exam', 'writing', 'money', 'mindfulness'];
+      const named = kinds.find(k =>
+        new RegExp(`\\b${k}\\b`).test(caption));
+      let rejected = null;
       for (const att of atts) {
-        let key = null;
+        let key = null, buf = null;
         try {
-          const res = await fetch(att.url,
-            { signal: AbortSignal.timeout(8000) });
-          if (res.ok) {
-            const buf = Buffer.from(await res.arrayBuffer());
-            if (buf.length) key = 'photo:' +
-              createHash('sha256').update(buf).digest('hex');
+          if (!att.size || att.size <= 20 * 1024 * 1024) {
+            const res = await fetch(att.url,
+              { signal: AbortSignal.timeout(8000) });
+            if (res.ok) {
+              buf = Buffer.from(await res.arrayBuffer());
+              if (buf.length) key = 'photo:' +
+                createHash('sha256').update(buf).digest('hex');
+            }
           }
         } catch { /* no key: still counts once via item state */ }
-        // A caption naming the task ("study", "body"...) ticks
-        // that exact task, so the claim is checkable; no caption
-        // ticks the first unfinished photo task as before.
-        const caption = String(msg.content || '').toLowerCase();
-        const kinds = ['body', 'fitness', 'study', 'chess', 'habits',
-          'coding', 'reading', 'discipline', 'music', 'language',
-          'business', 'art', 'exam', 'writing', 'money', 'mindfulness'];
-        const named = kinds.find(k =>
-          new RegExp(`\\b${k}\\b`).test(caption));
-        await finishQuest(msg, ctx, 'progress-photo', key, named || null);
+        const rec = ctx.user(msg.author.id);
+        const fresh = buf ? proofFreshness(buf) : { status: 'unknown' };
+        const phash = buf ? perceptualHash(buf) : null;
+        if (fresh.status === 'stale') { rejected = 'stale'; continue; }
+        if (nearDuplicateProof(rec.game?.proofHashes, phash)) {
+          rejected = 'duplicate'; continue;
+        }
+        const ticked = await finishQuest(msg, ctx, 'progress-photo',
+          key, named || null,
+          { capturedAt: fresh.capturedAt || null,
+            freshness: fresh.status, phash });
+        if (ticked && phash) {
+          rememberProofHash(rec, { h: phash, at: Date.now(),
+            msgId: msg.id || null });
+          ctx.save();
+        }
+      }
+      if (rejected) {
+        const note = await msg.reply({ allowedMentions: { parse: [] },
+          content: rejected === 'stale'
+            ? 'That photo looks like it was taken a while ago, so it did not tick a quest task. Post a fresh photo of today\'s work.'
+            : 'That photo looks like proof you already used, so it did not tick a quest task. Post a new photo of new work.' })
+          .catch(() => null);
+        if (note) setTimeout(() => note.delete().catch(() => {}), 15_000);
+        // One staff log a day per member: spot-check trail
+        // without spamming the log on every re-upload.
+        const rec = ctx.user(msg.author.id);
+        const today = istDateString();
+        if (rec.proofRejectLogDay !== today) {
+          rec.proofRejectLogDay = today; ctx.save();
+          await Promise.resolve(ctx.log?.(msg.guild, 'proof photo rejected',
+            `» **Member:** ${msg.author.tag}\n\n» **Reason:** ${rejected === 'stale' ? 'photo EXIF date is over a week old' : 'near-duplicate of an earlier proof photo'}\n\n» **Message:** ${msg.url || msg.id}`, 'mod'))
+            .catch(() => {});
+        }
       }
     }
     else if (inChan('help') && msg.channel.isThread?.()) {
@@ -410,10 +484,25 @@ export default {
         const g = ensureGame(rec);
         g.helpProofPairs ??= {};
         const lastPair = g.helpProofPairs[starter.author.id] || 0;
+        // Reverse pair too: two alts taking turns helping each
+        // other is the same farm in the other direction.
+        const reverseLast = ctx.getDb().users?.[starter.author.id]
+          ?.game?.helpProofPairs?.[msg.author.id] || 0;
         const starterAge = Date.now() -
           (starter.author.createdTimestamp || 0);
+        // Alt gates (audit 25): the asking account is 7+ days
+        // old and has been here 3+ days, and the helper joined
+        // at least 12 hours ago. A normal new member's quest
+        // still works — only this farmable tick waits.
+        const helperGate = ageGate(
+          { joinedTimestamp: msg.member?.joinedTimestamp },
+          { minMemberMs: 12 * 3600e3 }).ok;
+        const starterGate = ageGate(
+          { joinedTimestamp: starter.member?.joinedTimestamp },
+          { minMemberMs: 3 * 86_400_000 }).ok;
         if (Date.now() - lastPair >= 7 * 86_400_000 &&
-            starterAge >= 7 * 86_400_000) {
+            Date.now() - reverseLast >= 7 * 86_400_000 &&
+            starterAge >= 7 * 86_400_000 && helperGate && starterGate) {
           const done = await finishQuest(msg, ctx, 'help-reply',
             `msg:${msg.id}`);
           if (done) { g.helpProofPairs[starter.author.id] = Date.now(); ctx.save(); }
@@ -470,9 +559,12 @@ export default {
           return true;
         }
         ctx.save();
+        const rank = rankForLevel(levelFromXp(rec.xp || 0));
+        if (rank === 'SS')
+          syncRankRole(interaction.member, ctx).catch(() => {});
         await interaction.reply(cardPayload(ctx, { flags: 64,
           title: 'prestige star',
-          desc: `★ You now have **${r.prestige} prestige star${r.prestige === 1 ? '' : 's'}** on your hunter card.\nCoins left: **${r.balance}**` }));
+          desc: `★ You now have **${r.prestige} prestige star${r.prestige === 1 ? '' : 's'}** on your hunter card.${rank === 'SS' ? ` Your rank now shows as **${rankLabel(rank, r.prestige)}**.` : ''}\nCoins left: **${r.balance}**` }));
         return true;
       }
       const nonce = Date.now().toString(36);
@@ -490,6 +582,10 @@ export default {
             : perk.id === 'bio' ? 'Your card bio' : 'Your card title')
             .setStyle(perk.id === 'bio' ? TextInputStyle.Paragraph : TextInputStyle.Short)
             .setRequired(true)
+            // Reopen with the current value (audit 100): if a
+            // window expires, reopening never starts from blank.
+            .setValue(perkValueText(rec, perk.id)
+              .slice(0, perk.id === 'photo' ? 500 : perk.id === 'bio' ? 50 : 40))
             .setMaxLength(perk.id === 'photo' ? 500 : perk.id === 'bio' ? 50 : 40)));
       await interaction.showModal(modal);
       return true;
@@ -572,11 +668,22 @@ export default {
     const rec = ctx.user(interaction.user.id);
     const perkId = id.split(':')[2];
     const nonce = id.split(':')[3];
+    // Photo check can take seconds: acknowledge first (101).
+    let deferred = false;
+    if (interaction.deferReply) {
+      deferred = true;
+      await interaction.deferReply({ flags: 64 }).catch(() => {});
+    }
+    const respond = (payload) => deferred
+      ? interaction.editReply(payload) : interaction.reply(payload);
     if (nonce && rec.game?.modalNonce?.[perkId] &&
         rec.game.modalNonce[perkId] !== nonce) {
-      await interaction.reply(cardPayload(ctx, { flags: 64,
+      await respond(cardPayload(ctx, { flags: 64,
         title: 'coin shop',
-        desc: 'A newer edit window replaced this one, so nothing was changed or charged.' }));
+        desc: 'This edit window expired or a newer one replaced it, so nothing was changed or charged. Reopen it below — it starts from your current value.',
+        components: ctx.buttons ? ctx.buttons([actionButton(
+          `shop:buy:${perkId}:${interaction.user.id}`,
+          'Reopen edit window', 'Primary')]) : [] }));
       return true;
     }
     const value = interaction.fields.getTextInputValue('value');
@@ -584,7 +691,7 @@ export default {
     if (perkId === 'photo') {
       photoBuf = await fetchCardPhoto(value);
       if (!photoBuf || isGif(photoBuf)) {
-        await interaction.reply(cardPayload(ctx, { flags: 64,
+        await respond(cardPayload(ctx, { flags: 64,
           title: 'coin shop',
           desc: photoBuf
             ? 'GIF photos are not supported on the card — use a PNG or JPG image link. Nothing was charged.'
@@ -596,7 +703,7 @@ export default {
     if (r.ok && perkId === 'photo' && photoBuf)
       rec.game.card.photoHash = photoHash(photoBuf);
     if (!r.ok) {
-      await interaction.reply(cardPayload(ctx, { flags: 64,
+      await respond(cardPayload(ctx, { flags: 64,
         title: 'coin shop', desc: r.reason === 'not-enough'
           ? `Not enough coins. This costs **${r.price}**, you have **${r.balance}**.\nEarn coins: quest +20, bump +10, vote +15.`
           : r.reason === 'too-long' ? `That is too long — keep it under **${r.limit}** characters. Nothing was charged.`
@@ -605,7 +712,7 @@ export default {
       return true;
     }
     ctx.save();
-    await interaction.reply(cardPayload(ctx, { flags: 64,
+    await respond(cardPayload(ctx, { flags: 64,
       title: r.alreadyOwned ? 'perk updated' : 'perk added',
       desc: `**${r.perk.name}** is on your hunter card now.${r.alreadyOwned ? ' Editing is free — no coins charged.' : ''}\nCoins left: **${r.balance}**\nSee it: \`/profile show\` · Change it any time: \`/profile edit\`` }));
     return true;
@@ -633,23 +740,41 @@ export default {
       // caller's goal/rank, never written back.
       const quests = stored ? [stored]
         : questsFor(interaction.user.id, today, existing);
+      if (interaction.deferReply)
+        await interaction.deferReply({ flags: 64 }).catch(() => {});
       const payload = await questPayload(interaction.user, nextQuest(quests),
-        { done: quests[0].done });
-      return interaction.reply({ ...payload, flags: 64,
+        { done: quests[0].done,
+          prestige: Number(existing.game?.card?.prestige) || 0 });
+      const out = { ...payload,
         content: `<@${interaction.user.id}> · Quest test preview — ` +
-          'no XP, coins or quest progress changed.' });
+          'no XP, coins or quest progress changed.' };
+      if (interaction.deferReply) return interaction.editReply(out);
+      return interaction.reply({ ...out, flags: 64 });
     }
     const rec = ctx.user(interaction.user.id);
     const g = ensureGame(rec);
     const today = istDateString();
-    const reply = (title, desc, opts = {}) => interaction.reply(
+    // Defer first (audit 101): avatar/photo fetches and card
+    // renders must never eat Discord's 3-second reply window
+    // and look like a failed command.
+    let deferred = false;
+    const defer = async () => {
+      if (interaction.deferReply && !deferred) {
+        deferred = true;
+        await interaction.deferReply().catch(() => {});
+      }
+    };
+    const respond = (payload) => deferred
+      ? interaction.editReply(payload) : interaction.reply(payload);
+    await defer();
+    const reply = (title, desc, opts = {}) => respond(
       cardPayload(ctx, { title, desc, ...opts }));
     const sub = interaction.options.getSubcommand?.(false) || null; // /quest has no subcommand
 
     if (interaction.commandName === 'quest-list') {
       const payload = await optionsPayload(ctx, interaction.user, rec, today);
       ctx.save();
-      return interaction.reply(payload);
+      return respond(payload);
     }
     if (interaction.commandName === 'quest') {
       // First time (no goals yet): multi-pick options, then Start
@@ -659,16 +784,17 @@ export default {
       if (!activeGoals(rec).length) {
         const payload = await optionsPayload(ctx, interaction.user, rec, today);
         ctx.save();
-        return interaction.reply(payload);
+        return respond(payload);
       }
       const quests = todaysQuests(rec, interaction.user.id, today);
       ctx.save();
-      return interaction.reply(await questPayload(interaction.user,
-        nextQuest(quests), { done: quests[0].done }));
+      return respond(await questPayload(interaction.user,
+        nextQuest(quests), { done: quests[0].done,
+          prestige: Number(rec.game?.card?.prestige) || 0 }));
     }
 
     if (interaction.commandName === 'coins') {
-      if (sub === 'shop') return interaction.reply(await shopPayload(ctx, g.coins, 0,
+      if (sub === 'shop') return respond(await shopPayload(ctx, g.coins, 0,
           { ownerId: interaction.user.id, owned: ownedPerks(rec).map(x => x.id) }));
       if (sub === 'buy') {
         const perkId = interaction.options.getString('perk', true);
@@ -698,7 +824,7 @@ export default {
         !ownedIds.includes(x.id));
       const fmtWait = (ms) => ms <= 0 ? 'ready now'
         : `in ${Math.floor(ms / 3600e3)}h ${Math.ceil(ms % 3600e3 / 60e3)}m`;
-      return interaction.reply({ allowedMentions: { parse: [] },
+      return respond({ allowedMentions: { parse: [] },
         embeds: [ctx.embed('your coins',
           `🪙 **${g.coins} coins**\n\nEarn: quest tasks pay coins as you finish them, plus a completion bonus · bump +10 · vote +15\n${nextPerk ? `Next perk: **${nextPerk.name}** — ${Math.min(g.coins, nextPerk.price)} of ${nextPerk.price} coins.\n` : 'You own every card perk. Prestige stars in the shop keep coins useful.\n'}Bump coins ${fmtWait(coinReadyInMs(rec, 'bump'))} · Vote coins ${fmtWait(coinReadyInMs(rec, 'vote'))}\nSpend: \`/coins shop\``,
           { image: 'attachment://coins.png' })],
@@ -736,17 +862,18 @@ export default {
           member: interaction.member, guild: interaction.guild,
           createdAt: new Date() }, ctx, 'guild',
           `guild-join:${today}`).catch(() => {});
-      await interaction.deferReply();
       const payload = await guildPayload(ctx, db, r.guild, 0);
       if (sub === 'create')
         payload.content = 'Guild created. Invite a friend with `/guild invite` — a guild quest task counts when someone joins or you invite them.';
       else if (r.from)
         payload.content = `You left **${r.from}** and joined **${r.guild.name}**.`;
-      return interaction.editReply(payload);
+      return respond(payload);
     }
     if (sub === 'leave') {
       const r = leaveGuild(db, interaction.user.id, rec); ctx.save();
-      return reply('guild', r.ok ? `You left **${r.name}**.` : 'You are not in a guild.');
+      return reply('guild', r.ok ? `You left **${r.name}**.`
+        : emptyState('You are not in a guild.',
+            '`/guild create name:<name>` or `/guild join name:<name>`'));
     }
     if (sub === 'rename') {
       const name = interaction.options.getString('name', true);
@@ -822,8 +949,8 @@ export default {
     // info
     const guild = g.guild && db.guilds?.[g.guild];
     if (!guild) return reply('guild',
-      'You are not in a guild yet.\n\n`/guild create name:<name>` — make your own group.\n`/guild join name:<name>` — join a friend\'s guild.');
-    await interaction.deferReply();
-    return interaction.editReply(await guildPayload(ctx, db, guild, 0));
+      emptyState('You are not in a guild yet.',
+        '`/guild create name:<name>` for your own group, or `/guild join name:<name>` to join a friend\'s.'));
+    return respond(await guildPayload(ctx, db, guild, 0));
   },
 };

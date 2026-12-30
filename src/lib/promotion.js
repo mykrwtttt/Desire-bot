@@ -2,6 +2,24 @@
 // One member post every 24 hours. Discord slowmode caps at 6 hours,
 // so the bot enforces the full day itself and persists it in the store.
 export const PROMOTION_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+// Alt bypass (audit 115): the 24h rule is per account, so a fresh
+// alt could post a second link at once. Promotion now also needs
+// a 7-day-old account that has been in the server a day — normal
+// members promoting their own work are unaffected after day one,
+// throwaway alts are not worth making. Staff stay exempt.
+export const PROMOTION_MIN_ACCOUNT_MS = 7 * 86_400_000;
+export const PROMOTION_MIN_MEMBER_MS = 86_400_000;
+export function promotionGate(member, now = Date.now()) {
+  const created = member?.user?.createdTimestamp || 0;
+  const joined = member?.joinedTimestamp || 0;
+  if (created && now - created < PROMOTION_MIN_ACCOUNT_MS)
+    return { ok: false, reason: 'account-too-new',
+      retryAfterMs: PROMOTION_MIN_ACCOUNT_MS - (now - created) };
+  if (joined && now - joined < PROMOTION_MIN_MEMBER_MS)
+    return { ok: false, reason: 'member-too-new',
+      retryAfterMs: PROMOTION_MIN_MEMBER_MS - (now - joined) };
+  return { ok: true };
+}
 
 export function promotionState(db) {
   db.promotion ??= {};

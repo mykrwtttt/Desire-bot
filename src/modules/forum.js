@@ -1,10 +1,12 @@
 import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { FORUMS, LIFECYCLE_FORUMS, HELPER_ROLE, countContribution, countBump, isBumpSuccess, nextStage, dueAction, rankMatches, promptSpec, forceTargetError } from '../lib/forum.js';
-import { isMeaningful, contentHash, dailyCap, threadCap } from '../lib/anticheat.js';
+import { isMeaningful, contentHash, dailyCap, threadCap, ageGate } from '../lib/anticheat.js';
 import { DISBOARD_BOT_ID } from '../lib/moderation.js';
 import { istDateString } from '../lib/social.js';
 import { forumPromptState } from '../lib/catchup.js';
-import { lookingRole, addLooking, partnerDone } from '../lib/partner.js';
+import { lookingRole, addLooking, partnerDone, addToPartnerWaitlist,
+  partnerWaitersToPing, markPartnerWaitersPinged,
+  prunePartnerWaitlist } from '../lib/partner.js';
 import { NO_MENTIONS, userMentions, denialText } from '../lib/access.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
@@ -44,17 +46,47 @@ async function ask(thread, ctx, forum) {
 const memberInfo = (m) => ({ id: m.id, bot: m.user.bot,
   online: !!m.presence && m.presence.status !== 'offline',
   roles: [...m.roles.cache.values()].map(r => r.name) });
-async function mentionMatches(thread, ctx, st, role, title, line) {
+async function mentionMatches(thread, ctx, st, role, title, line,
+    waitlist = false) {
   await thread.guild.members.fetch().catch(() => {});
   const owner = await thread.guild.members.fetch(st.owner).catch(() => null);
   const members = role ? [...role.members.values()].map(memberInfo) : [];
   const picked = rankMatches(members, st.owner, owner ? memberInfo(owner).roles : []);
   const mentions = picked.map(p => `<@${p.id}>`).join(' ');
+  // No match is not a dead end (audit 86): the searcher joins
+  // the waitlist and gets pinged when a new search appears.
+  if (!picked.length && waitlist) {
+    addToPartnerWaitlist(ctx.getDb(), st.owner); ctx.save();
+  }
   await thread.send(cardPayload(ctx, {
     content: mentions || undefined, allowedMentions: userMentions(picked.map(p => p.id)),
     title, desc: `${ctx.SEP}\n\n${picked.length ? `» ${line}`
-      : '» Nobody matching is around right now. We will check again soon.'}\n\n${ctx.SEP}` })).catch(() => {});
+      : waitlist
+        ? '» Nobody matching is around right now, so you are on the partner waitlist. When a new partner search appears, the bot will mention you there. The waitlist lasts 14 days.'
+        : '» Nobody matching is around right now. We will check again soon.'}\n\n${ctx.SEP}` })).catch(() => {});
   return picked;
+}
+// A new partner search pings opted-in waiters (audit 86):
+// oldest first, capped, only members still holding the looking
+// role, at most one ping a week each.
+async function pingPartnerWaiters(thread, ctx) {
+  const db = ctx.getDb();
+  const role = lookingRole(thread.guild, ctx);
+  const candidates = partnerWaitersToPing(db, thread.ownerId);
+  const ping = [];
+  for (const e of candidates) {
+    const member = await thread.guild.members.fetch(e.userId).catch(() => null);
+    if (member && role && member.roles.cache.has(role.id)) ping.push(e.userId);
+  }
+  if (!ping.length) { ctx.save(); return; }
+  const sent = await thread.send(cardPayload(ctx, {
+    content: ping.map(id => `<@${id}>`).join(' '),
+    allowedMentions: userMentions(ping),
+    title: 'partner waitlist',
+    desc: `${ctx.SEP}\n\n» A new partner search just appeared here, and you were waiting for a match. Say hello and grow together.\n\n» Found someone already? Use \`/partner found\` and the bot stops mentioning you.\n\n${ctx.SEP}` }))
+    .then(() => true).catch(() => false);
+  if (sent) markPartnerWaitersPinged(db, ping);
+  ctx.save();
 }
 async function closeThread(thread, ctx, why) {
   const db = ctx.getDb(); db.forums ??= {};
@@ -71,6 +103,9 @@ async function sweep(ctx) {
   const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
   if (!guild) return;
   const db = ctx.getDb(); db.forums ??= {};
+  const waitBefore = (db.partnerWait || []).length;
+  prunePartnerWaitlist(db);
+  if ((db.partnerWait || []).length !== waitBefore) ctx.save();
   // After offline time many prompts can be due at once: cap
   // actions per sweep so members are not burst-pinged; the
   // rest go out on the next sweep.
@@ -170,6 +205,10 @@ export default {
       if (forum === 'partner') {
         const owner = await thread.guild.members.fetch(thread.ownerId).catch(() => null);
         if (owner) await addLooking(owner, ctx, 'Posted in #partner');
+        // Posting is opting in: waiters hear about this search,
+        // and this searcher waits for the next one too.
+        await pingPartnerWaiters(thread, ctx).catch(() => {});
+        addToPartnerWaitlist(ctx.getDb(), thread.ownerId); ctx.save();
       }
     }
   },
@@ -178,6 +217,13 @@ export default {
     if (!forum || msg.channel.id === ctx.channelId(msg.guild, forum)) return true;
     if (msg.webhookId || msg.channel.ownerId === msg.author.id) return true;
     if (!isMeaningful(msg.content, { minWords: 4 })) return true;
+    // Helper-role farming gate (audit 25/103): a fresh alt's
+    // replies still post, they just do not count toward the
+    // helper role until the account/member is a little older.
+    if (!ageGate({ createdTimestamp: msg.author.createdTimestamp,
+        joinedTimestamp: msg.member?.joinedTimestamp },
+        { minAccountMs: 3 * 86_400_000, minMemberMs: 86_400_000 }).ok)
+      return true;
     const rec = ctx.user(msg.author.id);
     const hash = contentHash(msg.content);
     if (hash && hash === rec.lastHelpHash) return true; // copy-paste farming
@@ -231,7 +277,8 @@ export default {
         // Onboarding opt-in role, whatever its exact name is in the server.
         const role = lookingRole(thread.guild, ctx);
         await mentionMatches(thread, ctx, st, role, 'partner match',
-          'You match well with this member. Say hello and grow together.');
+          'You match well with this member. Say hello and grow together.',
+          true);
       } else {
         const role = ctx.roleOf(thread.guild, HELPER_ROLE[forum]);
         await mentionMatches(thread, ctx, st, role, 'help needed',

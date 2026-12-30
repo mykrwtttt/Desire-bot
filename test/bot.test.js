@@ -740,7 +740,7 @@ test('profile, warnings, announce commands',async()=>{
     user:{id:'u1',username:'da',displayAvatarURL:()=>'ava'},
     guild:{members:{cache:new Map([['u1',member]]),fetch:async()=>member}},
     options:{getSubcommand:()=>'show',getUser:()=>null},reply:async p=>{payload=p;}},pctx);
-  assert.equal(payload.embeds,undefined); // photo only
+  assert.match(payload.embeds[0].description,/Rank E/); // clickable text beside card
   assert.equal(payload.files[0].name,'hunter-card.png');
   await profileModule.onCommand({
     user:{id:'u1',username:'da'},
@@ -1126,7 +1126,7 @@ test('ui buttons have handlers: streak/leaderboard/profile ephemeral',async()=>{
     assert.equal(handled,true,customId);
     assert.equal(payload.flags,64,customId);
     assert.deepEqual(payload.allowedMentions,{parse:[]});
-    assert.ok(payload.embeds?.[0]?.description?.includes('---') || payload.files?.[0]?.name==='hunter-card.png' || payload.files?.[0]?.name==='header.png',customId);
+    assert.ok((payload.embeds?.[0]?.description?.includes('---') || payload.embeds?.[0]?.description?.includes('━')) || payload.files?.[0]?.name==='hunter-card.png' || payload.files?.[0]?.name==='header.png',customId);
   }
   assert.equal(await profileModule.onButton({customId:'ticket_close'},ctx),false);
 });

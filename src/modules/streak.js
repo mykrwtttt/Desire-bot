@@ -1,5 +1,6 @@
 import { nextProgressStreak, streakFlame, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, streakNoticeText, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
-import { istDateString } from '../lib/social.js';
+import { istDateString, graceDateFor, prevDayStr } from '../lib/social.js';
+import { emptyState } from '../lib/ui.js';
 import { UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 import { streakFrameCardPng, infoCardPng } from '../lib/playerCard.js';
 import { cardPayload } from '../lib/cardReply.js';
@@ -37,25 +38,42 @@ export default {
       .filter(isProgressPhoto).map(a => `${a.name}:${a.size}`).join(',');
     if (hash && rec.lastStreakHash === hash && rec.progressStreak?.lastDate !== today) return true;
     if (hash) rec.lastStreakHash = hash;
-    const r = nextProgressStreak(rec, today);
+    // Midnight grace (audit 96): a photo in the first 2 hours
+    // after IST midnight counts for yesterday when yesterday is
+    // the missing day, so a late finish keeps the streak. When
+    // yesterday already counted, it counts for today as usual.
+    const graceDate = graceDateFor(msg.createdAt);
+    const countDate = graceDate &&
+        rec.progressStreak?.lastDate === prevDayStr(graceDate)
+      ? graceDate : today;
+    const r = nextProgressStreak(rec, countDate);
     rec.progressStreak = { count: r.count, lastDate: r.lastDate, best: r.best };
     ctx.save();
     // Confirmation only in #progress: first progress post of the day shows
     // the streak started, one repeat shows already-counted, then silence.
-    const kind = streakNoticeKind(rec, today, inProgress);
+    const kind = streakNoticeKind(rec, countDate, inProgress);
     if (!kind) return true;
     const sent = await msg.reply({ allowedMentions: { parse: [], users: [msg.author.id], repliedUser: false },
       files: [{ attachment: streakFrameCardPng({ username: msg.author.username,
-        count: r.count, best: r.best, doneToday: true }),
+        count: r.count, best: r.best, doneToday: countDate === today }),
         name: 'streak-card.png' }],
       embeds: [ctx.embed(`Day ${r.count}`,
         streakNoticeText(kind, r, msg.author),
         { thumbnail: msg.author.displayAvatarURL(),
           image: 'attachment://streak-card.png' })] }).then(() => true).catch(() => false);
-    if (sent) { markStreakNotice(rec, today, kind); ctx.save(); }
+    if (sent) { markStreakNotice(rec, countDate, kind); ctx.save(); }
     return true;
   },
   async onCommand(interaction, ctx) {
+    // Defer first (audit 101): leaderboard user fetches and
+    // card renders must not eat the 3-second reply window.
+    let deferred = false;
+    if (interaction.deferReply) {
+      deferred = true;
+      await interaction.deferReply().catch(() => {});
+    }
+    const respond = (payload) => deferred
+      ? interaction.editReply(payload) : interaction.reply(payload);
     const sub = interaction.options.getSubcommand?.() || 'show';
     const db = ctx.getDb();
     if (sub === 'leaderboard') {
@@ -66,14 +84,16 @@ export default {
         const u = ctx.client.users.cache.get(x.uid) || await ctx.client.users.fetch(x.uid).catch(() => null);
         return `${u ? u.username : 'member'} — ${streakFlame(x.eff)} Day ${x.eff} · best ${effectiveBest(x.s, istDateString())}`;
       }));
-      return interaction.reply({ allowedMentions: { parse: [] },
+      return respond({ allowedMentions: { parse: [] },
         files: [{ attachment: infoCardPng({ title: 'streak leaderboard',
           lines: rows.length ? rows.map((r, i) => `${i + 1}. ${r}`)
             : ['No streaks yet.', 'Post a photo in progress to start Day 1.'],
           footer: 'Post a progress photo every day' }),
           name: 'streak-leaderboard.png' }],
         embeds: [ctx.embed('streak leaderboard',
-          `${ctx.SEP}\n\n${rows.length ? rankLines(rows) : 'No streaks yet. Post a photo in #progress to start Day 1.'}\n\n${ctx.SEP}`,
+          rows.length ? `${ctx.SEP}\n\n${rankLines(rows)}\n\n${ctx.SEP}`
+            : emptyState('No streaks yet.',
+                'post a photo in #progress to start Day 1.'),
           { image: 'attachment://streak-leaderboard.png' })],
         components: ctx.buttons ? ctx.buttons([
           actionButton(UI_BUTTONS.streak(interaction.user.id), 'My streak'),
@@ -89,12 +109,13 @@ export default {
     try { card = streakFrameCardPng({ username: target.username,
       count: s.count, best: s.best, doneToday: s.lastDate === today }); }
     catch { card = null; }
-    return interaction.reply({ allowedMentions: { parse: [] },
+    return respond({ allowedMentions: { parse: [] },
       files: card ? [{ attachment: card, name: 'streak-card.png' }] : [],
       embeds: [ctx.embed(`${target.username} · streak`,
         s.count
           ? `${ctx.SEP}\n\n**Day ${s.count}** ${s.lastDate === today ? '(done for today)' : '(post a photo in #progress today)'}\n\n» Best streak: **${s.best} days**\n\nPost a photo in #progress every day and the streak keeps growing — there is no limit.\n\n${ctx.SEP}`
-          : `${ctx.SEP}\n\nYour streak has not started yet.\n\nPost today's progress photo in #progress — that makes **Day 1**.\n\n${ctx.SEP}`,
+          : emptyState('Your streak has not started yet.',
+              "post today's progress photo in #progress — that makes **Day 1**."),
         { thumbnail: target.displayAvatarURL(),
           ...(card ? { image: 'attachment://streak-card.png' } : {}) })],
       components: ctx.buttons ? ctx.buttons([

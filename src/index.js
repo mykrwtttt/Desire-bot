@@ -18,7 +18,7 @@ import { ButtonGuard } from './lib/buttonGuard.js';
 import { logger } from './lib/logger.js';
 import { startOwnerApi } from './lib/ownerApi.js';
 import { cardPayload } from './lib/cardReply.js';
-import { healthProblems } from './lib/health.js';
+import { healthProblems, emptyContentSignal } from './lib/health.js';
 const buttonGuard = new ButtonGuard();
 
 const client = new Client({ intents: [
@@ -64,8 +64,18 @@ client.once(Events.ClientReady, async (c) => {
 });
 client.on(Events.GuildCreate, (g) => { if (g.id === config.guildId) registerCommands(g); });
 
+const emptyContentState = { times: [], warned: false };
 client.on(Events.MessageCreate, async (msg) => {
   if (msg.author.bot || msg.webhookId || msg.system || !msg.guild) return;
+  // MessageContent intent off in the portal shows up as member
+  // messages with no content at all (audit 125): warn staff
+  // once instead of features silently doing nothing.
+  if (emptyContentSignal(emptyContentState, msg)) {
+    logger.error('health', 'member messages arriving with empty content — MessageContent intent is likely off in the developer portal');
+    await ctx.log(msg.guild, 'bot health check',
+      '» Member messages are arriving with empty content, so proof captions, help answers and automod text checks cannot work.\n\n» Enable the **Message Content Intent** in the Discord developer portal (your app → Bot → Privileged Gateway Intents), then restart the bot.', 'bot')
+      .catch(() => {});
+  }
   for (const m of modules) {
     if (!m.onMessage || !ctx.isEnabled(m.name)) continue;
     try { if (await m.onMessage(msg, ctx) === false) break; }
@@ -174,7 +184,25 @@ client.on(Events.InteractionCreate, async (interaction) => {
       subcommand: interaction.options?.getSubcommand?.(false) || null,
     });
     if (wait) return deny('slow down', cooldownText(command, wait));
+    // First command welcome (audit 82): nothing essential is
+    // DM-only, and a new member whose DMs are closed still gets
+    // the welcome + next step, once, right here.
+    const db = ctx.getDb();
+    const existing = db.users?.[interaction.user.id];
+    const joined = interaction.member?.joinedTimestamp || 0;
+    const firstCommand = !existing?.firstCommandSeen &&
+      !existing?.xp && !(existing?.game?.goals?.length) &&
+      joined && Date.now() - joined < 7 * 86_400_000;
+    if (firstCommand) {
+      const rec = ctx.user(interaction.user.id);
+      rec.firstCommandSeen = true; ctx.save();
+    }
     await mod.onCommand(interaction, ctx);
+    if (firstCommand && (interaction.replied || interaction.deferred))
+      await interaction.followUp(cardPayload(ctx, { flags: 64,
+        title: 'welcome to Desire',
+        desc: `${ctx.SEP}\n\n» Welcome. Desire is a daily quest game: pick your goals, finish one quest list a day with proof photos, earn XP and coins, and climb from Rank E to SS.\n\n» Next step: run \`/quest\` here in #cmds to pick your goals.\n\n${ctx.SEP}` }))
+        .catch(() => {});
   } catch (e) {
     if (e?.code === 10062) { // unknown interaction: reply window already gone
       logger.info('interaction', 'interaction expired, skipped'); return;

@@ -6,7 +6,7 @@ import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
 import {
   promotionCheck, recordPromotion, recordPromotionViolation,
-  rebuildPromotionFromHistory, formatPromotionWait,
+  rebuildPromotionFromHistory, formatPromotionWait, promotionGate,
   isPromotionThreadStarter, markPromotionThreadStarter,
 } from '../lib/promotion.js';
 
@@ -114,6 +114,17 @@ async function linkNotice(ctx, member, channel) {
   }
 }
 
+// Fresh-alt promotion gate notice (audit 115).
+async function promotionGateNotice(ctx, member, channel, retryAfterMs) {
+  const text = `Promotion opens once your account is 7 days old and you have been in Desire for a day. You can post in #promotion in ${formatPromotionWait(retryAfterMs)}.`;
+  const payload = cardPayload(ctx, { title: 'promotion',
+    desc: `${ctx.SEP}\n\n» ${text}\n\n${ctx.SEP}` });
+  const dm = await member?.send(payload).then(() => true).catch(() => false);
+  if (!dm && channel?.isTextBased()) {
+    const note = await channel.send(payload).catch(() => null);
+    if (note) setTimeout(() => note.delete().catch(() => {}), 10_000);
+  }
+}
 async function handlePromotionViolation(ctx, member, channel, remainingMs, what) {
   const db = ctx.getDb();
   const { violations, shouldLog } =
@@ -169,6 +180,16 @@ export default {
     const owner = thread.ownerId
       ? await thread.guild.members.fetch(thread.ownerId).catch(() => null) : null;
     if (!owner || owner.user.bot || ctx.isStaff(owner)) return;
+    const gate = promotionGate(owner, thread.createdTimestamp || Date.now());
+    if (!gate.ok) {
+      void deleteScheduler.enqueue({
+        id: thread.id, channelId: thread.id,
+        delete: () => thread.delete('Promotion: account/member too new'),
+      });
+      void promotionGateNotice(ctx, owner, thread, gate.retryAfterMs)
+        .catch(() => {});
+      return;
+    }
     const db = ctx.getDb();
     const check = promotionCheck(db, owner.id, thread.createdTimestamp || Date.now());
     if (!check.allowed) {
@@ -226,6 +247,17 @@ export default {
     // #promotion 24-hour cooldown, after automod so a deleted scam post
     // does not burn the member's one post. Reactions are untouched.
     if (promotion && !isStaff(msg.member)) {
+      const gate = promotionGate(msg.member, msg.createdTimestamp || now);
+      if (!gate.ok) {
+        ctx.automodDeletes?.mark(msg.id);
+        void deleteScheduler.enqueue({
+          id: msg.id, channelId: msg.channel.id,
+          delete: () => msg.delete(),
+        });
+        void promotionGateNotice(ctx, msg.member, msg.channel,
+          gate.retryAfterMs).catch(() => {});
+        return false;
+      }
       const db = ctx.getDb();
       if (isPromotionThreadStarter(db, msg.author.id, msg.channel.id)) {
         markPromotionThreadStarter(db, msg.author.id, msg.id); ctx.save();

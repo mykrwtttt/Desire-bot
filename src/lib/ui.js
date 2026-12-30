@@ -68,3 +68,9 @@ export const channelButton = (label, guildId, channelId) =>
     ? linkButton(label, `https://discord.com/channels/${guildId}/${channelId}`)
     : null;
 export const buttonRow = (specs) => (specs || []).filter(Boolean).slice(0, 5);
+
+// One empty-state shape everywhere (audit 154): what is empty,
+// then the exact next step. Commands pass their own two lines;
+// the format never drifts per command again.
+export const emptyState = (what, next) =>
+  `${SEP}\n\n**${what}**\n\n» Next step: ${next}\n\n${SEP}`;

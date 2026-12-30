@@ -2,10 +2,11 @@ import { Events } from 'discord.js';
 import { bumpSupporter, supporterProgress } from '../lib/supporter.js';
 import { progressBar } from '../lib/ui.js';
 import { mergeSupporterCounts } from '../lib/stateless.js';
-import { isMeaningful, contentHash, dailyCap, threadCap } from '../lib/anticheat.js';
+import { isMeaningful, contentHash, dailyCap, threadCap, ageGate } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
+import { emptyState } from '../lib/ui.js';
 import { infoCardPng } from '../lib/playerCard.js';
 const threadCounts = new Map();
 
@@ -94,6 +95,10 @@ export default {
     if (helpId && parentId === helpId && msg.channel.id !== helpId) {
       if (msg.webhookId || msg.channel.ownerId === msg.author.id) return true; // self-reply farming
       if (!isMeaningful(msg.content, { minWords: 4 })) return true;
+      if (!ageGate({ createdTimestamp: msg.author.createdTimestamp,
+          joinedTimestamp: msg.member?.joinedTimestamp },
+          { minAccountMs: 3 * 86_400_000, minMemberMs: 86_400_000 }).ok)
+        return true;
       const rec = ctx.user(msg.author.id);
       const hash = contentHash(msg.content);
       if (hash && hash === rec.lastHelpHash) return true;
@@ -129,7 +134,11 @@ export default {
         `Resources ${Math.min(p.learn, p.learnTarget)} / ${p.learnTarget}`,
         p.done ? 'Target complete — the supporter role is yours'
                : 'Complete both targets = supporter role, automatic'],
-      desc: `${ctx.SEP}\n\n**Help** ${progressBar(p.help, p.helpTarget)} ${Math.min(p.help, p.helpTarget)}/${p.helpTarget}\n\n` +
+      desc: (!p.help && !p.learn && !p.done
+          ? emptyState('No supporter progress yet.',
+              'help someone in #help or share a resource — progress counts automatically.') + '\n\n'
+          : '') +
+        `${ctx.SEP}\n\n**Help** ${progressBar(p.help, p.helpTarget)} ${Math.min(p.help, p.helpTarget)}/${p.helpTarget}\n\n` +
         `**Resources** ${progressBar(p.learn, p.learnTarget)} ${Math.min(p.learn, p.learnTarget)}/${p.learnTarget}\n\n${ctx.SEP}\n\n` +
         (p.done ? '» target complete — the supporter role is yours'
                 : '» complete both targets = supporter role, automatic') +

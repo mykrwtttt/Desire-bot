@@ -36,7 +36,7 @@ try {
     // slow the leaderboard and bloat the file.
     const g = rec.game || {};
     if (!rec.xp && !g.goals?.length && !g.goal && !(g.coins > 0) &&
-        !rec.progressStreak?.count && !rec.bumps &&
+        !rec.progressStreak?.count && !rec.bumps && !rec.firstCommandSeen &&
         !Object.keys(rec.warnings || {}).length)
       delete db.users[id];
   }

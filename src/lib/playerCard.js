@@ -6,7 +6,8 @@
 import { createCanvas, Image, GlobalFonts } from '@napi-rs/canvas';
 import { HUNTER_TEMPLATE_B64, RANKUP_TEMPLATE_B64, QUEST_FRAME_B64,
   FONT_BOLD_B64, FONT_REG_B64, QUEST_FONT_DISPLAY_B64,
-  QUEST_FONT_BODY_B64 } from './cardAssets.js';
+  QUEST_FONT_BODY_B64, FONT_DEVANAGARI_B64,
+  FONT_DEVANAGARI_BOLD_B64 } from './cardAssets.js';
 
 let ready = false, template = null, rankUpTemplate = null, questFrame = null;
 function setup() {
@@ -16,6 +17,13 @@ function setup() {
   // Quest card fonts (da, 2026-12-30): cleaner/premium than DejaVu.
   GlobalFonts.register(Buffer.from(QUEST_FONT_DISPLAY_B64, 'base64'), 'QuestDisplay');
   GlobalFonts.register(Buffer.from(QUEST_FONT_BODY_B64, 'base64'), 'QuestBody');
+  // Hindi (Devanagari) subsets so Hindi names render as Hindi,
+  // not boxes (audit 139). Emoji fall back to a system colour
+  // emoji font when the host has one; otherwise cardDisplayText
+  // strips pictographs so they never show as tofu boxes — the
+  // full name still shows in the embed text beside the card.
+  GlobalFonts.register(Buffer.from(FONT_DEVANAGARI_B64, 'base64'), 'DesireDevanagari');
+  GlobalFonts.register(Buffer.from(FONT_DEVANAGARI_BOLD_B64, 'base64'), 'DesireDevanagariBold');
   template = new Image();
   template.src = Buffer.from(HUNTER_TEMPLATE_B64, 'base64');
   rankUpTemplate = new Image();
@@ -32,13 +40,24 @@ const png = (cv) => {
   cv.width = 0; cv.height = 0;
   return buf;
 };
+// Pictographs the card fonts cannot draw would render as tofu
+// boxes (audit 139), so they are stripped from card text only.
+// ★ and ✓ stay: the card fonts have them and prestige/ticks
+// need them. The embed text beside the card keeps the full name.
+export const cardDisplayText = (v) => [...String(v ?? '')]
+  .filter(ch => {
+    const c = ch.codePointAt(0);
+    if (c === 0x2605 || c === 0x2713) return true;
+    return !(c >= 0x1f000 || c === 0xfe0f || c === 0x200d ||
+      (c >= 0x2600 && c <= 0x27bf));
+  }).join('').replace(/\s+/g, ' ').trim();
 const clean = (v, max = 24) => {
-  const t = String(v ?? '').replace(/\s+/g, ' ').trim();
+  const t = cardDisplayText(v);
   return (t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t) || 'member';
 };
 function text(ctx, str, x, y, size, { bold = true, color = '#f5faff', glow = true,
   glowColor = 'rgba(60,160,255,0.9)' } = {}) {
-  ctx.font = `${size}px ${bold ? 'DesireBold, QuestBody, DesireSans' : 'DesireSans, QuestBody'}`;
+  ctx.font = `${size}px ${bold ? 'DesireBold, DesireDevanagariBold, QuestBody, DesireSans, DesireDevanagari, Noto Color Emoji' : 'DesireSans, DesireDevanagari, QuestBody, Noto Color Emoji'}`;
   if (glow) { ctx.shadowColor = glowColor; ctx.shadowBlur = 12; }
   ctx.fillStyle = color;
   ctx.fillText(str, x, y);
@@ -62,7 +81,7 @@ const hexOf = (v) => v === undefined || v === null ? null
 export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
   xp = 0, xpNext = 500, coins = 0, guild = '', avatar = null,
   bio = '', title = '', colour = null, photo = null, ring = null,
-  prestige = 0 } = {}) {
+  prestige = 0, notStarted = false } = {}) {
   setup();
   const W = 1160, H = 544, S = W / 2320;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
@@ -105,8 +124,14 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
   const num = (v) => Number(v || 0).toLocaleString('en-US');
   text(ctx, num(level), 1012 * S, 532 * S,
     fit(ctx, num(level), 260 * S, 58 * S));
-  text(ctx, clean(rank, 4), 1318 * S, 522 * S, 52 * S, { color: '#aae1ff' });
-  text(ctx, clean(rank, 4), 1438 * S, 532 * S, 58 * S);
+  // Rank may be an SS prestige label (SS★2): the hexagon holds
+  // the base rank only, the full label sits beside it, fitted.
+  const rankText = clean(rank, 6);
+  const rankBase = rankText.replace(/★.*$/, '');
+  text(ctx, rankBase, 1318 * S, 522 * S,
+    fit(ctx, rankBase, 110 * S, 52 * S), { color: '#aae1ff' });
+  text(ctx, rankText, 1438 * S, 532 * S,
+    fit(ctx, rankText, 280 * S, 58 * S));
   const streakText = num(streak);
   const streakSize = fit(ctx, streakText, 150 * S, 58 * S);
   text(ctx, streakText, 1792 * S, 532 * S, streakSize);
@@ -117,11 +142,11 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
   const xpText = num(xp), xpNextText = `/ ${num(xpNext)}`;
   const xpSize = fit(ctx, `${xpText} ${xpNextText}`, 820 * S, 52 * S);
   text(ctx, xpText, 952 * S, 668 * S, xpSize);
-  ctx.font = `${xpSize}px DesireBold`;
+  ctx.font = `${xpSize}px DesireBold, DesireDevanagariBold`;
   text(ctx, xpNextText, (952 + ctx.measureText(xpText).width / S + 18) * S,
     668 * S, Math.max(18, xpSize - 6 * S),
     { bold: false, color: '#96b4dc' });
-  text(ctx, `${pct}%`, 1935 * S, 662 * S, 34 * S, { bold: false, color: '#96b4dc', glow: false });
+  text(ctx, `${pct}%`, 1935 * S, 662 * S, 38 * S, { bold: false, color: '#96b4dc', glow: false });
   if (pct > 0) {
     const bw = 1080 * S * pct / 100;
     ctx.fillStyle = accent || 'rgba(30,130,255,0.95)';
@@ -131,10 +156,10 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
     fit(ctx, clean(guild || 'No guild yet', 24), 700 * S, 48 * S));
   // Bio + coins under the photo circle (empty template space):
   // bio wrapped to two centered lines, coins below it.
-  const bioText = String(bio || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const bioText = cardDisplayText(bio).slice(0, 120);
   ctx.textAlign = 'center';
   if (bioText) {
-    ctx.font = `${40 * S}px DesireSans`;
+    ctx.font = `${44 * S}px DesireSans, DesireDevanagari`;
     // Break a single huge word: it would otherwise run off
     // both sides of the card at fixed font size.
     const words = bioText.split(' ').flatMap(w =>
@@ -148,13 +173,21 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
     if (line) lines.push(line);
     lines.slice(0, 2).forEach((l, i) =>
       text(ctx, i === 1 && lines.length > 2 ? `${l}…` : l,
-        400 * S, (838 + i * 52) * S, 40 * S,
+        400 * S, (838 + i * 56) * S, 44 * S,
         { bold: false, color: accent || '#cfe6ff', glow: false }));
+  } else if (notStarted) {
+    // Inactive zero card (audit 78): say plainly that nothing
+    // has started and give the one next step, instead of bare
+    // zeros that look like a broken profile.
+    text(ctx, 'Not started yet', 400 * S, 842 * S, 46 * S,
+      { color: '#f5d0fe', glowColor: 'rgba(168,85,247,0.9)' });
+    text(ctx, 'Run /quest in #cmds to begin', 400 * S, 900 * S, 38 * S,
+      { bold: false, color: '#cfe6ff', glow: false });
   }
   const coinText = `🪙 ${num(coins)} coins` +
     (prestige > 0 ? `  ·  ★${prestige}` : '');
   text(ctx, coinText, 400 * S, 972 * S,
-    fit(ctx, coinText, 560 * S, 44 * S),
+    fit(ctx, coinText, 560 * S, 48 * S),
     { color: '#f5d0fe', glowColor: 'rgba(168,85,247,0.9)' });
   ctx.textAlign = 'left';
   return png(cv);
@@ -239,7 +272,7 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
   // never two tiny columns that turn unreadable on a phone.
   const W = 1600, cx = W / 2;
   const purple = 'rgba(168,85,247,0.95)';
-  const DISPLAY = 'QuestDisplay, DesireBold', BODY = 'QuestBody, DesireSans';
+  const DISPLAY = 'QuestDisplay, DesireBold, DesireDevanagariBold, Noto Color Emoji', BODY = 'QuestBody, DesireSans, DesireDevanagari, Noto Color Emoji';
   const raw = clean(quest, 400);
   const splitAt = raw.indexOf(' Proof: ');
   // ﹒ (channel prefix) renders as a wide spaced dot in the card
@@ -284,8 +317,10 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
     }
     return wrapped;
   };
-  let listSize = list.length <= 4 ? 40 : list.length === 5 ? 36
-    : list.length === 6 ? 34 : list.length === 7 ? 32 : 31;
+  // Phone-readable minimums (audit 142): the card grows taller
+  // instead of the font shrinking below 34px at 8 tasks.
+  let listSize = list.length <= 4 ? 42 : list.length === 5 ? 38
+    : list.length === 6 ? 36 : list.length === 7 ? 35 : 34;
   let visual = [];
   for (;;) {
     visual = list.flatMap((l, ti) => wrap(l, listSize, 1120, 3)
@@ -293,7 +328,7 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
     const fitsClassic = list.length <= 4 &&
       visual.length * (listSize + 13) <= 372;
     if (fitsClassic || (list.length > 4 &&
-        visual.length <= list.length * 2 + 2) || listSize <= 26) break;
+        visual.length <= list.length * 2 + 2) || listSize <= 30) break;
     listSize -= 2;
   }
   const lh = listSize + 12;
@@ -373,11 +408,11 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
   center(done ? 'QUEST COMPLETE' : 'DAILY QUEST', 334, 54,
     { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
   const sub = done && note ? clean(note, 90)
-    : [clean(username, 20), rank ? `Rank ${clean(rank, 4)}` : '']
+    : [clean(username, 20), rank ? `Rank ${clean(rank, 6)}` : '']
         .filter(Boolean).join('  ·  ');
   let subSize = 30;
   ctx.font = `${subSize}px ${BODY}`;
-  while (ctx.measureText(sub).width > 1040 && subSize > 22) {
+  while (ctx.measureText(sub).width > 1040 && subSize > 24) {
     subSize -= 2; ctx.font = `${subSize}px ${BODY}`;
   }
   center(sub, 380, subSize, { color: '#d8b4fe' });
@@ -391,7 +426,7 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
   // left-aligned as a whole and centered in the frame, hanging
   // indent on wrapped lines. Proof is a small note under the
   // list, never a numbered task.
-  center('DO THIS', 436, 25,
+  center('DO THIS', 436, 27,
     { font: DISPLAY, color: '#c4b5fd', spacing: 5 });
   ctx.font = `${listSize}px ${BODY}`;
   const blockW = Math.max(...visual.map(v =>
@@ -414,7 +449,7 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
   });
 
   if (proofText)
-    center(proofText, proofY, 25, { color: '#c4b5fd' });
+    center(proofText, proofY, 27, { color: '#c4b5fd' });
 
   // Reward pill inside the frame, centered, margin below.
   const reward = `+${xp} XP  ·  +${coins} coins`;
@@ -445,7 +480,7 @@ function frameStage(W, H) {
   ctx.beginPath(); ctx.roundRect(176, 152, W - 352, H - 224, 26); ctx.fill();
   ctx.strokeStyle = 'rgba(192,132,252,0.35)'; ctx.lineWidth = 2; ctx.stroke();
   const cx = W / 2, purple = 'rgba(168,85,247,0.95)';
-  const DISPLAY = 'QuestDisplay, DesireBold', BODY = 'QuestBody, DesireSans';
+  const DISPLAY = 'QuestDisplay, DesireBold, DesireDevanagariBold, Noto Color Emoji', BODY = 'QuestBody, DesireSans, DesireDevanagari, Noto Color Emoji';
   const center = (str, y, size, { font = BODY, color = '#ffffff',
     glow = false, spacing = 0 } = {}) => {
     ctx.font = `${size}px ${font}`;
@@ -521,7 +556,7 @@ export function questOptionsCardPng({ username, goal = null,
   pfp(username, avatar);
   center('QUEST OPTIONS', 334, 54,
     { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
-  const sub = [clean(username, 20), rank ? `Rank ${clean(rank, 4)}` : '']
+  const sub = [clean(username, 20), rank ? `Rank ${clean(rank, 6)}` : '']
     .filter(Boolean).join('  ·  ');
   center(sub, 382, 30, { color: '#d8b4fe' });
   divider(414);
@@ -601,9 +636,9 @@ export function progressStickyCardPng() {
   ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
   center(pill, 743, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
   center('Only post what you are comfortable sharing with the server.',
-    788, 23, { color: '#a78bfa' });
+    788, 25, { color: '#a78bfa' });
   center('One photo for each quest task  ·  /streak  ·  /leaderboard',
-    824, 23, { color: '#a78bfa' });
+    824, 25, { color: '#a78bfa' });
   return png(cv);
 }
 
@@ -640,7 +675,7 @@ export function bumpStickyCardPng() {
   center('just whenever you remember us. Thank you.', 696, 31,
     { color: '#d8b4fe' });
   center('Feeling extra kind? Vote on Top.gg below  ·  ' +
-    '5 bumps = supporter  ·  +10 coins per bump', 754, 22,
+    '5 bumps = supporter  ·  +10 coins per bump', 754, 24,
     { color: '#a78bfa' });
   return png(cv);
 }
@@ -691,7 +726,7 @@ export function infoCardPng({ title = 'Desire', lines = [],
   const y0 = 452 + Math.max(0, (6 - shown.length)) * 26;
   shown.forEach((row, i) => center(row, y0 + i * 54, 34,
     { color: i === 0 ? '#ffffff' : '#e9d5ff' }));
-  if (footer) center(clean(footer, 72), 806, 23, { color: '#a78bfa' });
+  if (footer) center(clean(footer, 72), 806, 25, { color: '#a78bfa' });
   return png(cv);
 }
 
@@ -864,9 +899,9 @@ export function welcomeCardPng(input) {
     ? `Hey ${clean(username, 20)}, your progress is still here`
     : `Hey ${clean(username, 20)}, you have spawned into the game`;
   let size = 40;
-  ctx.font = `${size}px QuestBody, DesireSans`;
+  ctx.font = `${size}px QuestBody, DesireSans, DesireDevanagari`;
   while (ctx.measureText(hey).width > 1080 && size > 26) {
-    size -= 2; ctx.font = `${size}px QuestBody, DesireSans`;
+    size -= 2; ctx.font = `${size}px QuestBody, DesireSans, DesireDevanagari`;
   }
   center(hey, 468, size, { color: '#ffffff' });
   center(returning

@@ -52,3 +52,19 @@ export function validateCommands(commands) {
   }
   return errors;
 }
+
+// Age gate for farmable rewards (audit 25/103/115): alt identity
+// cannot be proven, but a throwaway account joined minutes ago
+// should not instantly farm help ticks, promotion links or bump
+// coins. Core quest flow is never gated by this. Missing
+// timestamps pass: unknown age is not proof of an alt.
+export function ageGate({createdTimestamp=0,joinedTimestamp=0}={},
+    {minAccountMs=0,minMemberMs=0,now=Date.now()}={}) {
+  if (minAccountMs && createdTimestamp && now-createdTimestamp<minAccountMs)
+    return {ok:false,reason:'account-too-new',
+      retryAfterMs:minAccountMs-(now-createdTimestamp)};
+  if (minMemberMs && joinedTimestamp && now-joinedTimestamp<minMemberMs)
+    return {ok:false,reason:'member-too-new',
+      retryAfterMs:minMemberMs-(now-joinedTimestamp)};
+  return {ok:true};
+}

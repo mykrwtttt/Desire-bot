@@ -349,11 +349,14 @@ export default {
       await interaction.deferReply();
       return interaction.editReply(await leaderboardPayload(ctx, db, interaction.user.id, 0));
     }
+    if (interaction.deferReply)
+      await interaction.deferReply().catch(() => {});
     const target = interaction.options.getUser('user') || interaction.user;
     const p = levelProgress(db.users[target.id]?.xp || 0); // read-only lookup
     const { position, total } = rankOf(db, target.id);
     const span = p.intoLevel + p.neededForNext;
-    return interaction.reply({ allowedMentions: { parse: [] },
+    return (interaction.deferReply ? interaction.editReply : interaction.reply)
+      .call(interaction, { allowedMentions: { parse: [] },
       files: [{ attachment: infoCardPng({ title: `level ${p.level}`,
         lines: [target.username, `Position #${position} of ${total}`,
           `${p.xp} XP total`,
