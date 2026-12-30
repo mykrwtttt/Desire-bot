@@ -420,12 +420,12 @@ export function topGuildsCardPng({ rows = [] } = {}) {
 export function guildMembersCardPng({ name = 'Guild', rows = [] } = {}) {
   const { put, done } = panelStage('guildMembers');
   put(clean(name, 40), 1077, 374, 680, 40);
-  const rowsY = [430, 477, 522, 569, 614];
+  const rowsY = [423, 470, 516, 562, 608];
   rows.slice(0, 5).forEach((r, i) => {
     put(clean(r.name, 32) + (r.leader ? ' — Leader' : ''),
       795, rowsY[i], 400, 28, 'left');
     put(`${r.rank} Rank · Level ${r.level}`,
-      1440, rowsY[i], 230, 26, 'right', '#cbb98f');
+      1400, rowsY[i], 230, 26, 'right', '#cbb98f');
   });
   return done();
 }
