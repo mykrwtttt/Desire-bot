@@ -15,18 +15,35 @@ export const canGainXp=(last,now,cd=60_000)=>!last||now-last>=cd;
 // (streak still counts, quests still pay XP + coins). A level-up
 // from quest XP does not use up the progress level-up.
 export const XP_DAILY_GAIN_CAP = 40;
+// Hidden payout point (da, 2026-12-30): streak counts on the first
+// progress photo, but progress XP does NOT pay on it. Each day a
+// random task number from 2..taskCount is picked secretly; XP pays
+// once, only when that many valid progress photos are in. One fake
+// photo therefore earns nothing.
 export const progressXpCapped = (rec, dateStr) =>
-  rec.progressLevelUpDay === dateStr;
-export function applyProgressXp(rec, dateStr, gain) {
+  rec.progressLevelUpDay === dateStr ||
+  (rec.progressXpDay?.date === dateStr && rec.progressXpDay.paid);
+export function applyProgressXp(rec, dateStr, gain,
+  { taskCount = 4, rand = Math.random } = {}) {
+  const level = levelFromXp(rec.xp || 0);
   if (progressXpCapped(rec, dateStr))
-    return { ok: false, reason: 'levelled-up-today', xp: 0,
-      level: levelFromXp(rec.xp || 0) };
-  const before = levelFromXp(rec.xp || 0);
+    return { ok: false, reason: 'paid-today', xp: 0, level };
+  if (rec.progressXpDay?.date !== dateStr) {
+    const max = Math.max(2, Math.floor(taskCount) || 4);
+    rec.progressXpDay = { date: dateStr, count: 0,
+      target: 2 + Math.floor(rand() * (max - 1)), paid: false };
+  }
+  const day = rec.progressXpDay;
+  day.count++;
+  if (day.count < day.target)
+    return { ok: true, waiting: true, xp: 0,
+      levelBefore: level, level, levelledUp: false };
+  day.paid = true;
   rec.xp = (rec.xp || 0) + gain;
   const after = levelFromXp(rec.xp);
-  if (after > before) rec.progressLevelUpDay = dateStr;
-  return { ok: true, xp: gain, levelBefore: before, level: after,
-    levelledUp: after > before };
+  if (after > level) rec.progressLevelUpDay = dateStr;
+  return { ok: true, xp: gain, levelBefore: level, level: after,
+    levelledUp: after > level };
 }
 export const isProgressXpPost = ({ inProgress = false, attachments = [] } = {}) =>
   !!inProgress && [...attachments].some(isProgressPhoto);

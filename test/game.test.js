@@ -241,7 +241,13 @@ test('progress-photo XP + ranks card + panel pagination', async () => {
   await levelsModule.onMessage(msg('p1', []), ctx);
   assert.equal(rec.xp, 0); // progress text-only: no XP
   await levelsModule.onMessage(msg('p1', [photo], ''), ctx);
-  assert.ok(rec.xp >= 15 && rec.xp <= 25); // progress photo: XP
+  assert.equal(rec.xp, 0); // first photo: streak only, no XP yet
+  for (let i = 2; i <= 4 && !rec.xp; i++) {
+    rec.lastXpAt = 0;
+    await levelsModule.onMessage(msg('p1',
+      [{ name: `win${i}.png`, size: 50000 + i, contentType: 'image/png' }], ''), ctx);
+  }
+  assert.ok(rec.xp >= 15 && rec.xp <= 25); // hidden payout point reached
   const after = rec.xp;
   await levelsModule.onMessage(msg('p1',
     [{ name: 'win2.png', size: 11, contentType: 'image/png' }], ''), ctx);
@@ -325,6 +331,9 @@ test('one daily list, reward once when all done; progress level-up once a day', 
 
   // Progress XP: pays until the first progress level-up of the day.
   const p = { xp: xpForLevel(1) - 10 }; // 10 XP below level 1
+  const g0 = applyProgressXp(p, '2026-12-30', 25, { rand: () => 0 });
+  assert.equal(g0.waiting, true); assert.equal(g0.xp, 0);
+  assert.equal(p.xp, xpForLevel(1) - 10); // first photo pays nothing
   const g1 = applyProgressXp(p, '2026-12-30', 25);
   assert.equal(g1.ok, true); assert.equal(g1.levelledUp, true);
   assert.equal(p.xp, xpForLevel(1) + 15); // levelling gain pays in full
@@ -342,7 +351,9 @@ test('one daily list, reward once when all done; progress level-up once a day', 
   assert.ok(p.xp > xpForLevel(1) + 15);
   // Next IST day: progress XP works again.
   assert.equal(progressXpCapped(p, '2026-12-31'), false);
-  assert.equal(applyProgressXp(p, '2026-12-31', 20).ok, true);
+  assert.equal(applyProgressXp(p, '2026-12-31', 20,
+    { rand: () => 0 }).waiting, true);
+  assert.equal(applyProgressXp(p, '2026-12-31', 20).xp, 20);
 });
 
 // 2026-12-30 (da): one card, mixed DO THIS list of 4 real

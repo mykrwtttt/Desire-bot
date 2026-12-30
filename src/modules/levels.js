@@ -222,8 +222,11 @@ export default {
       return true;
     }
     rec.lastXpHash = hash;
+    const todayQuest = (rec.game?.quests || [])
+      .find(q => q.date === istDateString());
     const gain = applyProgressXp(rec, istDateString(),
-      xpGain(Math.random, config.xpMin, config.xpMax));
+      xpGain(Math.random, config.xpMin, config.xpMax),
+      { taskCount: todayQuest?.items?.length || 4 });
     const before = gain.levelBefore, after = gain.level;
     rec.lastXpAt = now; save();
     if (after > before) {
