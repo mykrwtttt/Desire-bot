@@ -7,7 +7,6 @@ import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
 import { emptyState } from '../lib/ui.js';
-import { infoCardPng } from '../lib/playerCard.js';
 const threadCounts = new Map();
 
 // Supporter auto-role: 50 help contributions + 3 resources posts (targets
@@ -29,18 +28,11 @@ async function maybeGrant(member, rec, result, ctx, announce = true) {
   const lvl = ctx.channelOf(member.guild, 'lvl');
   if (announce && lvl?.isTextBased()) await lvl.send({ allowedMentions: { parse: [], users: [member.id] },
     content: `${member}`,
-    files: [{ attachment: infoCardPng({ title: 'supporter earned',
-      lines: [`${member.user.username} is now a supporter`,
-        `Help contributions: ${result.help}`,
-        `Resources shared: ${result.learn}`,
-        'Thank you for helping Desire grow.'] }),
-      name: 'supporter.png' }],
     embeds: [ctx.embed('supporter earned',
       `${ctx.SEP}\n\n**${member.user.username}** is now a **supporter**\n\n${ctx.SEP}\n\n` +
       `» Help contributions: ${result.help}\n\n» Resources shared: ${result.learn}\n\n` +
       `Thank you for helping Desire grow.\n\n${ctx.SEP}`,
-      { thumbnail: member.user.displayAvatarURL(),
-        image: 'attachment://supporter.png' })],
+      { thumbnail: member.user.displayAvatarURL() })],
   }).catch(() => {});
   await ctx.log(member.guild, 'supporter earned',
     `» **Member:** ${member.user.tag}\n\n» **Help:** ${result.help} · **Resources:** ${result.learn}`, 'mod');

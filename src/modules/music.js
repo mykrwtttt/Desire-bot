@@ -5,7 +5,6 @@ import { parseQuery, autocompleteChoices, MUSIC_PAUSED, MUSIC_PAUSED_TEXT } from
 import { progressBar } from '../lib/ui.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
-import { infoCardPng } from '../lib/playerCard.js';
 
 // Heavy music stack (@discordjs/voice + youtubei.js) is lazy-loaded only
 // when music is unpaused — while paused it costs zero boot time/RSS on
@@ -51,7 +50,7 @@ function trackEmbed(ctx, s, title = 'Now playing') {
   return ctx.embed(title,
     `**[${t.title}](${t.url})**\n\n${bar ? `${bar}\n\n` : ''}${ctx.SEP}`,
     { thumbnail: t.thumbnail || undefined,
-      image: 'attachment://now-playing.png', fields: [
+      fields: [
       { name: 'Duration', value: formatDuration(t.duration), inline: true },
       { name: 'Volume', value: `${Math.round(s.volume * 100)}%`, inline: true },
       { name: 'Queue', value: s.queue.tracks.length ? `${s.queue.tracks.length} song(s) next` : 'empty', inline: true },
@@ -63,12 +62,6 @@ function trackEmbed(ctx, s, title = 'Now playing') {
 function trackPayload(ctx, s, title = 'Now playing') {
   const t = s.queue.current;
   return { allowedMentions: { parse: [] },
-    files: [{ attachment: infoCardPng({ title,
-      lines: t ? [t.title, `Duration ${formatDuration(t.duration)}`,
-        `Volume ${Math.round(s.volume * 100)}% · Loop ${s.queue.loop}`,
-        s.queue.tracks.length ? `${s.queue.tracks.length} song(s) next`
-          : 'Queue empty after this'] : ['The queue is empty.'] }),
-      name: 'now-playing.png' }],
     embeds: [trackEmbed(ctx, s, title)] };
 }
 const sessions = new Map(); // guildId -> session
@@ -373,13 +366,9 @@ export default {
       const pos = s.queue.tracks.length - accepted + 1;
       return interaction.editReply({ allowedMentions: { parse: [] },
         attachments: [],
-        files: [{ attachment: infoCardPng({ title: 'queued',
-          lines: [first.title, `Duration ${formatDuration(first.duration)}`,
-            `Position #${pos} in queue`] }), name: 'queued.png' }],
         embeds: [ctx.embed('queued',
         `**[${first.title}](${first.url})**\n\n${ctx.SEP}`,
-        { thumbnail: first.thumbnail || undefined,
-          image: 'attachment://queued.png', fields: [
+        { thumbnail: first.thumbnail || undefined, fields: [
           { name: 'Duration', value: formatDuration(first.duration), inline: true },
           { name: 'Position', value: `#${pos} in queue`, inline: true },
           { name: 'Voice', value: `${joined.channel}`, inline: true },
@@ -446,16 +435,11 @@ export default {
     if (sub === 'nowplaying')
       return interaction.reply(trackPayload(ctx, s));
     return interaction.reply({ allowedMentions: { parse: [] },
-      files: [{ attachment: infoCardPng({ title: 'queue',
-        lines: [`Now: ${cur.title}`, ...lines.slice(0, 5)],
-        footer: `Loop ${s.queue.loop} · Volume ${Math.round(s.volume * 100)}%` }),
-        name: 'queue.png' }],
       embeds: [ctx.embed('queue',
       `**Now:** [${cur.title}](${cur.url}) · ${formatDuration(cur.duration)}\n\n${ctx.SEP}\n\n` +
       (lines.length ? lines.join('\n\n') : 'Nothing else in the queue.') +
       (s.queue.tracks.length > 10 ? `\n\n» +${s.queue.tracks.length - 10} more` : '') +
       `\n\n${ctx.SEP}\n\n» Loop: ${s.queue.loop} · Volume: ${Math.round(s.volume * 100)}%\n\n${ctx.SEP}`,
-      { thumbnail: cur.thumbnail || undefined,
-        image: 'attachment://queue.png' })] });
+      { thumbnail: cur.thumbnail || undefined })] });
   },
 };

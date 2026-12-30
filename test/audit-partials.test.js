@@ -228,7 +228,5 @@ test('profile show: rank text beside card, not-started next step', async () => {
     options: { getSubcommand: () => 'show', getUser: () => null },
     reply: async (p) => { out = p; } }, ctx);
   assert.equal(out.files[0].name, 'hunter-card.png');
-  assert.match(out.embeds[0].description, /has not started yet/);
-  assert.match(out.embeds[0].description, /Next step/);
-  assert.match(out.embeds[0].title, /Rank E/);
+  assert.deepEqual(out.embeds, [], 'photo only, no duplicate embed');
 });

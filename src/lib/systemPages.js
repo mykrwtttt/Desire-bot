@@ -211,12 +211,12 @@ export async function shopPayload(ctx, coins, page = 0,
   const p = clampPage(page, SHOP.length);
   const items = SHOP.slice(p * PAGE_SIZE, p * PAGE_SIZE + PAGE_SIZE);
   const suffix = ownerId ? `:${ownerId}` : '';
+  // Photo card only (da audit): coins/prices/owned are on the
+  // card, purchase buttons below it — no embed repeating them.
   return {
     allowedMentions: { parse: [] },
     attachments: [],
-    embeds: [ctx.embed('coin shop',
-      `🪙 **${coins} coins**\n\nPress a button below, then write your value. Bought once, editing is free in \`/profile edit\`.${SHOP.every(x => x.repeatable || owned.includes(x.id)) ? '\n\nYou own every card perk. Prestige stars keep coins useful.' : ''}`,
-      { image: 'attachment://shop.png' })],
+    embeds: [],
     files: [{ attachment: await withRenderSlot(async () =>
         shopFrameCardPng({ coins, items, owned })),
       name: 'shop.png' }],

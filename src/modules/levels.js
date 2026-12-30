@@ -9,7 +9,6 @@ import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
 import { leaderboardPayload, reuseHeader } from '../lib/systemPages.js';
 import { cardPayload } from '../lib/cardReply.js';
-import { infoCardPng } from '../lib/playerCard.js';
 
 // XP levels continuing from Lurkr, NOT scratch: on boot, members holding
 // lvl 5 / lvl 10 / mod(lvl 25) roles are seeded to that level's XP if
@@ -238,12 +237,6 @@ export default {
       const ch = channelOf(msg.guild, 'lvl');
       if (ch?.isTextBased()) await ch.send({ allowedMentions: { parse: [], users: [msg.author.id] },
         content: `${msg.author}`,
-        files: [{ attachment: infoCardPng({ title: 'level up',
-          lines: [`${msg.author.username} reached level ${after}`,
-            `${p.xp} XP total · ${p.neededForNext} XP to level ${after + 1}`,
-            ...(newRank ? [`New hunter rank: Rank ${newRank}`] : []),
-            'Keep going. Get a little better every day.'] }),
-          name: 'level-up.png' }],
         embeds: [embed('level up',
           `${SEP}\n\n**${msg.author.username}** reached **level ${after}**\n\n${SEP}\n\n` +
           `${progressBar(p.intoLevel, p.intoLevel + p.neededForNext)} ${pct(p.intoLevel, p.intoLevel + p.neededForNext)}%\n\n` +
@@ -252,8 +245,7 @@ export default {
           (newRank ? `» New hunter rank: **Rank ${newRank}**\n\n` : '') +
           `» Progress photos give no more XP today — one progress level-up per day. Quests still pay XP, and your streak still counts.\n\n` +
           `» keep going. get a little better every day.\n\n${SEP}`,
-          { thumbnail: msg.author.displayAvatarURL(),
-            image: 'attachment://level-up.png' })],
+          { thumbnail: msg.author.displayAvatarURL() })],
         components: ctx.buttons ? ctx.buttons([
           actionButton(UI_BUTTONS.profile(msg.author.id), 'Profile'),
           actionButton(UI_BUTTONS.leaderboard, 'Leaderboard')]) : [],
@@ -332,18 +324,13 @@ export default {
       }
       const r = await applyXpChange(interaction, ctx, target, newXp);
       return interaction.reply({ allowedMentions: { parse: [] },
-        files: [{ attachment: infoCardPng({ title: 'level updated',
-          lines: [`${target.username} is now level ${r.level} · Rank ${r.rankAfter}`,
-            `XP: ${r.before} to ${r.xp}`, 'Rank role + nickname synced.'] }),
-          name: 'level-updated.png' }],
         embeds: [ctx.embed('level updated',
         `**${target.username}** is now **level ${r.level} · Rank ${r.rankAfter}**\n\n${ctx.SEP}\n\n» XP: ${r.before} → **${r.xp}**` +
         (r.sync.added.length ? `\n\n» Role unlocked: **@${r.sync.added.join(', @')}**` : '') +
         (r.sync.removed.length ? `\n\n» Role removed: **@${r.sync.removed.join(', @')}**` : '') +
         `\n\n» Rank role + nickname synced.` +
         (r.sync.failed.length ? `\n\n» Role change failed — see #bot-logs.` : ''),
-        { thumbnail: target.displayAvatarURL(),
-          image: 'attachment://level-updated.png' })] });
+        { thumbnail: target.displayAvatarURL() })] });
     }
     if (interaction.commandName === 'leaderboard') {
       await interaction.deferReply();
@@ -357,18 +344,12 @@ export default {
     const span = p.intoLevel + p.neededForNext;
     return (interaction.deferReply ? interaction.editReply : interaction.reply)
       .call(interaction, { allowedMentions: { parse: [] },
-      files: [{ attachment: infoCardPng({ title: `level ${p.level}`,
-        lines: [target.username, `Position #${position} of ${total}`,
-          `${p.xp} XP total`,
-          `${p.neededForNext} XP to level ${p.level + 1}`] }),
-        name: 'level.png' }],
       embeds: [ctx.embed(`${target.username} · level ${p.level}`,
         `${ctx.SEP}\n\n${progressBar(p.intoLevel, span)} ${pct(p.intoLevel, span)}%\n\n${ctx.SEP}\n\n` +
         `» **Rank:** #${position} of ${total}\n\n` +
         `» **XP:** ${p.xp} total\n\n` +
         `» **Next level:** ${p.neededForNext} XP to level ${p.level + 1}\n\n${ctx.SEP}`,
-        { thumbnail: target.displayAvatarURL(),
-          image: 'attachment://level.png' })],
+        { thumbnail: target.displayAvatarURL() })],
       components: ctx.buttons ? ctx.buttons([
         actionButton(UI_BUTTONS.profile(target.id), 'Profile'),
         actionButton(UI_BUTTONS.streak(target.id), 'Streak'),

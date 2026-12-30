@@ -56,17 +56,17 @@ export default {
         { username: member.user.username, avatar, returning,
           rank: rankForLevel(levelFromXp(rec?.xp || 0)) }),
         name: 'welcome.png' };
-      const note = `Run /quest in ${mention(g, 'cmds')} to pick your goal.`;
+      // Photo embed only: mention on top, card below — no
+      // footer/text repeating what the card already says.
       const payload = { content: `${member}`,
         embeds: [ctx.embed('', '', { author: false,
-          image: 'attachment://welcome.png',
-          footer: 'Run /quest in #cmds to pick your goal.' })],
+          image: 'attachment://welcome.png' })],
         files: [card],
         allowedMentions: { parse: [], users: [member.id] } };
       if (ch?.isTextBased())
         await ch.send(payload).catch(() => null);
       await member.send({ ...payload,
-        content: `Welcome to Desire. ${note}`,
+        content: '',
         allowedMentions: { parse: [] } }).catch(() => {}); // DMs may be closed
     }
 

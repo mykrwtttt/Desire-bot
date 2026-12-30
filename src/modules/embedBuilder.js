@@ -14,7 +14,6 @@ import {
 } from '../lib/embedBuilder.js';
 import { welcomeBannerFile, WELCOME_BANNER_URL } from '../lib/welcomeBanner.js';
 import { cardPayload } from '../lib/cardReply.js';
-import { infoCardPng } from '../lib/playerCard.js';
 
 const NO_PING = { parse: [] };
 const sessions = new Map(); // userId -> { type, draft, channelId, interaction, awaitingUploadUntil }
@@ -64,19 +63,14 @@ function controlRows() {
 
 function previewPayload(ctx, session, member, note) {
   const payload = templatePayload(ctx, session.type, session.draft, varsFor(ctx, member), member);
-  // Purple builder card on top; the template preview below it is
-  // exactly what members will see, untouched.
+  // The template preview is exactly what members will see,
+  // untouched — no builder photo stacked above it (da audit).
   return {
     content: `Embed builder — **${session.type}** (only you see this). ` +
       'Placeholders: {user} {username} {server} {count} {streak}.' +
       (note ? `\n${note}` : ''),
     ...payload,
     attachments: [],
-    files: [{ attachment: infoCardPng({ title: 'embed builder',
-      lines: [session.type, note || 'Edit, preview, then save.'] }),
-      name: 'embed-builder.png' }, ...payload.files],
-    embeds: [ctx.embed('', '', { author: false,
-      image: 'attachment://embed-builder.png' }), ...payload.embeds],
     components: [...payload.components, ...controlRows()],
   };
 }

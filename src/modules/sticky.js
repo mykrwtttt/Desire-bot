@@ -1,7 +1,7 @@
 import { Events } from 'discord.js';
 import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js';
 import { BUMP_STICKY_TITLE, TOPGG_VOTE_URL } from '../config.js';
-import { progressStickyCardPng, bumpStickyCardPng, infoCardPng, cardTextLines } from '../lib/playerCard.js';
+import { progressStickyCardPng, bumpStickyCardPng } from '../lib/playerCard.js';
 import { linkButton } from '../lib/ui.js';
 
 // Sticky embeds in #intro, #progress, #bump and #promotion. Posted on boot,
@@ -22,14 +22,12 @@ const cleanText = (t) => (t && !HINGLISH.test(t) ? t : '');
 // reused on every sticky refresh; the message still edits/reposts
 // in place exactly like the other stickies, never duplicated.
 let progressBanner = null, bumpBanner = null;
-const stickyCards = new Map();
-const stickyCardPayload = (ctx, key, title, desc) => {
-  if (!stickyCards.has(key))
-    stickyCards.set(key, infoCardPng({ title, lines: cardTextLines(desc) }));
-  return { allowedMentions: { parse: [] },
-    embeds: [ctx.embed(title, desc, { image: `attachment://${key}-sticky.png` })],
-    files: [{ attachment: stickyCards.get(key), name: `${key}-sticky.png` }] };
-};
+// Long instruction stickies (intro/promotion) are embed-only:
+// the words are the content, no photo repeating them (da audit).
+const stickyCardPayload = (ctx, key, title, desc) => ({
+  allowedMentions: { parse: [] },
+  embeds: [ctx.embed(title, desc)],
+});
 const progressBannerFile = () => ({
   attachment: progressBanner ??= progressStickyCardPng(),
   name: 'progress-sticky.png' });
@@ -81,7 +79,7 @@ export default {
     const { config, SEP, embed } = this.ctx;
     const key = this.keyFor(channel);
     if (key === 'bump')
-      // Photo card only: a single image embed, no text above it,
+      // Photo embed only: a single image embed, no text above it,
       // plus the one clickable Top.gg vote button under it.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
@@ -108,7 +106,7 @@ export default {
         `🔕 **No mass mentions** — do not ping everyone, here or roles.\n\n${SEP}\n\n` +
         `Staff may remove posts that break these rules.`);
     if (key === 'progress')
-      // Photo card only: a single image embed, nothing else.
+      // Photo embed only: a single image embed, nothing else.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
           image: 'attachment://progress-sticky.png' })],
@@ -147,12 +145,14 @@ export default {
       // the old text+photo ones must still be found and replaced,
       // not left behind as duplicates: match old title or banner.
       oldId = hist?.find(m => m.author.id === client.user.id &&
-        m.embeds.some(e =>
+        (m.embeds.some(e =>
           [title, `🤍 ${title}`, `📸 ${title}`,
             TITLES.progress, `📸 ${TITLES.progress}`,
             BUMP_STICKY_TITLE].includes(e.title) ||
           e.image?.url?.includes('progress-sticky') ||
-          e.image?.url?.includes('bump-sticky')))?.id
+          e.image?.url?.includes('bump-sticky')) ||
+         [...(m.attachments?.values?.() || [])].some(a =>
+           ['progress-sticky.png', 'bump-sticky.png'].includes(a.name))))?.id
         || oldId;
     }
     // Edit in place when the sticky is already the bottom message

@@ -1,6 +1,5 @@
 import { translateToEnglish, buildTranslateEmbed } from '../lib/translate.js';
 import { cardPayload } from '../lib/cardReply.js';
-import { infoCardPng, cardTextLines } from '../lib/playerCard.js';
 
 // On-demand translation only (da decision 2026-12-28): no auto-translate,
 // no deleting/reposting members' messages through a webhook — that broke
@@ -37,12 +36,9 @@ export default {
     });
     // ctx.embed carries the Desire author + logo; fields/footer from lib.
     return interaction.editReply({
-      files: [{ attachment: infoCardPng({ title: embed.title,
-        lines: cardTextLines(embed.description) }),
-        name: 'translation.png' }],
+      attachments: [],
       embeds: [ctx.embed(embed.title, embed.description, {
         fields: embed.fields, footer: embed.footer.text,
-        image: 'attachment://translation.png',
       })],
       components: ctx.buttons && target?.url
         ? ctx.buttons([{ kind: 'link', label: 'Jump to message', url: target.url }]) : [],

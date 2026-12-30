@@ -10,7 +10,7 @@ import { levelFromXp, levelProgress } from '../lib/xp.js';
 import { hasProgressPhoto } from '../lib/streak.js';
 import { progressBar, pct } from '../lib/ui.js';
 import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, questFor,
-  questsFor, ensureGame, ensureQuests, completeQuest, revokeQuestItem, applyPenalty, QUEST_DAILY_CAP, awardCoins, coinReadyInMs, SHOP, buyPerk,
+  questsFor, ensureGame, ensureQuests, completeQuest, revokeQuestItem, applyPenalty, QUEST_DAILY_CAP, awardCoins, SHOP, buyPerk,
   createGuild, joinGuild, leaveGuild, switchGuild, renameGuild,
   deleteGuild, kickGuildMember, transferGuild, guildLeaderboard,
   guildXp, helpProofOk, replyProofOk,
@@ -140,20 +140,11 @@ async function optionsPayloadInner(ctx, user, rec, today, { edit = false } = {})
         ? actionButton(`quest:goal:${b.id}:${user.id}`,
             `✓ ${b.label}`, 'Primary')
         : actionButton(`quest:goal:${b.id}:${user.id}`, b.label)));
-  const names = selected.map(id =>
-    GOAL_BUTTONS.find(b => b.id === id)?.label).filter(Boolean);
-  const pendingFrom = pending ? g.nextGoalsFrom : null;
-  const taskNote = selected.length
-    ? `\n\n${selected.length} goal${selected.length === 1 ? '' : 's'} picked = **${questTaskCount(selected.length)} tasks** a day. More goals, more tasks (up to 8) — each task gets shorter, so the day stays doable.`
-    : '';
   return {
     content: `<@${user.id}>`,
     allowedMentions: { parse: [] },
     ...(edit ? { attachments: [] } : {}),
-    embeds: [ctx.embed('quest options', firstTime
-      ? `Welcome to Desire. This is your daily quest — pick your goals, finish the list with proof photos, earn XP and coins, and climb from Rank E to SS.\n\nTap the goals you want — pick as many as you like, tap again to remove one. This card stays open while you choose.\n\nThen tap **Start quest** and your quest arrives right away.${taskNote}`
-      : `Tap goals to add or remove them — pick as many as you like, tap again to remove one. This card stays open while you choose.\n\n${pending ? `Changes start from **${pendingFrom === today ? "today's next quest" : `the quest on ${pendingFrom}`}**. A quest list already started never changes.\n\nSelected: **${names.join(', ')}**` : "Today's quest is already made from these goals. Changes apply to the next quest that has not started yet."}${taskNote}`,
-      { image: 'attachment://quest-options.png' })],
+    embeds: [],
     files: [{ attachment: questOptionsCardPng({ username: user.username,
       selected, firstTime, goals: GOAL_BUTTONS,
       rank: rankLabel(rankForLevel(levelFromXp(rec.xp || 0)),
@@ -819,15 +810,8 @@ export default {
         return reply(r.alreadyOwned ? 'perk updated' : 'perk added',
           `**${r.perk.name}** is on your hunter card now.${r.alreadyOwned ? ' Editing is free — no coins charged.' : ''}\nCoins left: **${r.balance}**\nSee it: \`/profile show\` · Change it any time: \`/profile edit\``);
       }
-      const ownedIds = ownedPerks(rec).map(x => x.id);
-      const nextPerk = SHOP.find(x => !x.repeatable &&
-        !ownedIds.includes(x.id));
-      const fmtWait = (ms) => ms <= 0 ? 'ready now'
-        : `in ${Math.floor(ms / 3600e3)}h ${Math.ceil(ms % 3600e3 / 60e3)}m`;
       return respond({ allowedMentions: { parse: [] },
-        embeds: [ctx.embed('your coins',
-          `🪙 **${g.coins} coins**\n\nEarn: quest tasks pay coins as you finish them, plus a completion bonus · bump +10 · vote +15\n${nextPerk ? `Next perk: **${nextPerk.name}** — ${Math.min(g.coins, nextPerk.price)} of ${nextPerk.price} coins.\n` : 'You own every card perk. Prestige stars in the shop keep coins useful.\n'}Bump coins ${fmtWait(coinReadyInMs(rec, 'bump'))} · Vote coins ${fmtWait(coinReadyInMs(rec, 'vote'))}\nSpend: \`/coins shop\``,
-          { image: 'attachment://coins.png' })],
+        embeds: [],
         files: [{ attachment: coinsCardPng({ username: interaction.user.username,
           coins: g.coins, avatar: await fetchAvatar(interaction.user) }),
           name: 'coins.png' }] });

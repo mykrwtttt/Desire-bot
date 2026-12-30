@@ -11,7 +11,6 @@ import { NO_MENTIONS, denialText, cooldownText, withNoMentions } from '../lib/ac
 import { UI_BUTTONS, actionButton, linkButton } from '../lib/ui.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
-import { infoCardPng, cardTextLines } from '../lib/playerCard.js';
 
 // Moderation + utility, slash AND prefix (!). Hardcoded Desire behaviour:
 // mod/admin role OR the matching Discord permission; guild owner bypasses.
@@ -42,11 +41,9 @@ function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), edit =
         ? ctx.channelButtons(guild, view.links) : []);
   return {
     ...(edit ? { attachments: [] } : {}),
+    // Embed only (da): commands stay in the embed, no help photo below.
     embeds: [ctx.embed(view.title, view.description,
-      { footer: view.footer, image: 'attachment://help.png' })],
-    files: [{ attachment: infoCardPng({ title: view.title,
-      lines: cardTextLines(view.description), footer: view.footer }),
-      name: 'help.png' }],
+      { footer: view.footer })],
     components: ctx.buttons
       ? ctx.buttons(...helpComponents({
           ownerId: member.id, level, page: view.page, issuedAt, quickSpecs }))
@@ -136,10 +133,8 @@ export default {
         `Members ${guild.memberCount} · Channels ${guild.channels.cache.size}`,
         `Memory ${mb(mem.rss)} (heap ${mb(mem.heapUsed)})`,
         `CPU load ${loadavg().map(n => n.toFixed(2)).join(' / ')}`];
-      return reply({ files: [{ attachment: infoCardPng(
-          { title: 'stats', lines: statLines, footer: guild.name }),
-          name: 'stats.png' }],
-        embeds: [ctx.embed('stats', null, { image: 'attachment://stats.png', fields: [
+      return reply({
+        embeds: [ctx.embed('stats', null, { fields: [
         { name: 'Ping', value: `**${Math.max(0, ctx.client.ws.ping)}ms**`, inline: true },
         { name: 'Uptime', value: formatUptime(process.uptime()), inline: true },
         { name: 'Members', value: `${guild.memberCount}`, inline: true },
@@ -200,10 +195,7 @@ export default {
       if (!message) return err('Give the announcement message first.');
       const sent = await target.send({
         content: ping === 'updates' ? `<@&${updatesRole.id}>` : undefined,
-        files: [{ attachment: infoCardPng({ title: 'announcement',
-          lines: cardTextLines(message) }), name: 'announcement.png' }],
-        embeds: [ctx.embed('announcement', message,
-          { image: 'attachment://announcement.png' })],
+        embeds: [ctx.embed('announcement', message)],
         allowedMentions: ping === 'updates' ? { parse: [], roles: [updatesRole.id] } : { parse: [] },
       }).catch(() => null);
       if (!sent) return err('I could not post there. Check my permissions in that channel.');

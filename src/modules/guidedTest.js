@@ -6,7 +6,6 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { GUIDED_STEPS, clampStep, nextStep, stepText } from '../lib/guidedTest.js';
 import { welcomeBannerFile, WELCOME_BANNER_URL } from '../lib/welcomeBanner.js';
 import { cardPayload } from '../lib/cardReply.js';
-import { infoCardPng, cardTextLines } from '../lib/playerCard.js';
 
 const NO_PING = { parse: [] };
 const sessions = new Map(); // userId -> step index
@@ -32,11 +31,7 @@ function stepPayload(ctx, step) {
     files.push(welcomeBannerFile());
     opts.image = WELCOME_BANNER_URL;
   }
-  if (!opts.image) {
-    files.push({ attachment: infoCardPng({ title: t.title,
-      lines: cardTextLines(t.description) }), name: 'test-step.png' });
-    opts.image = 'attachment://test-step.png';
-  }
+  // Embed only: the step text is the content, no photo repeating it.
   const embed = ctx.embed(t.title, t.description, opts);
   embed.setFooter({ text: t.footer });
   return { embeds: [embed], files, attachments: [],

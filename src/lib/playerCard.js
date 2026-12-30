@@ -55,19 +55,55 @@ const clean = (v, max = 24) => {
   const t = cardDisplayText(v);
   return (t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t) || 'member';
 };
+// Safe-area capture: tests call beginSafeAreaCapture(safeRect),
+// render a card, then endSafeAreaCapture() returns every text
+// box that crossed the rect. All text paths (text(), frame and
+// quest center(), direct fillText sites via recordTextBox) feed
+// it, so a future layout change that pushes text over a border
+// fails the test suite instead of reaching members.
+let safeCapture = null;
+export function beginSafeAreaCapture(safe) {
+  safeCapture = { safe, boxes: [] };
+}
+export function endSafeAreaCapture() {
+  const cap = safeCapture;
+  safeCapture = null;
+  if (!cap) return [];
+  const { x, y, w, h } = cap.safe;
+  return cap.boxes.filter(b =>
+    b.left < x || b.right > x + w || b.top < y || b.bottom > y + h);
+}
+export function recordTextBox(ctx, str, x, y, size, align = null) {
+  if (!safeCapture || !str) return;
+  const w = ctx.measureText(str).width;
+  const a = align || ctx.textAlign || 'left';
+  const left = a === 'center' ? x - w / 2 : a === 'right' ? x - w : x;
+  const middle = ctx.textBaseline === 'middle';
+  safeCapture.boxes.push({ text: String(str).slice(0, 48),
+    left: Math.round(left), right: Math.round(left + w),
+    top: Math.round(middle ? y - size / 2 : y - size),
+    bottom: Math.round(middle ? y + size * 0.6 : y + size * 0.28) });
+}
 function text(ctx, str, x, y, size, { bold = true, color = '#f5faff', glow = true,
   glowColor = 'rgba(60,160,255,0.9)' } = {}) {
   ctx.font = `${size}px ${bold ? 'DesireBold, DesireDevanagariBold, QuestBody, DesireSans, DesireDevanagari, Noto Color Emoji' : 'DesireSans, DesireDevanagari, QuestBody, Noto Color Emoji'}`;
   if (glow) { ctx.shadowColor = glowColor; ctx.shadowBlur = 12; }
   ctx.fillStyle = color;
   ctx.fillText(str, x, y);
+  recordTextBox(ctx, str, x, y, size);
   ctx.shadowBlur = 0;
 }
+const BOLD_STACK = 'DesireBold, DesireDevanagariBold, QuestBody, DesireSans, DesireDevanagari, Noto Color Emoji';
 function fit(ctx, str, maxW, size) {
   let s = size;
-  ctx.font = `${s}px DesireBold, QuestBody, DesireSans`;
-  while (ctx.measureText(str).width > maxW && s > 18) { s -= 2; ctx.font = `${s}px DesireBold, QuestBody, DesireSans`; }
+  ctx.font = `${s}px ${BOLD_STACK}`;
+  while (ctx.measureText(str).width > maxW && s > 14) { s -= 2; ctx.font = `${s}px ${BOLD_STACK}`; }
   return s;
+}
+// Measured width at a size, same stack (safe-area checks).
+function widthAt(ctx, str, size) {
+  ctx.font = `${size}px ${BOLD_STACK}`;
+  return ctx.measureText(str).width;
 }
 
 const hexOf = (v) => v === undefined || v === null ? null
@@ -109,15 +145,20 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
     ctx.beginPath(); ctx.arc(400 * S, 470 * S, 240 * S, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3 * S; ctx.stroke();
   }
-  const name = clean(username, 20);
-  const titleText = clean(title, 40) === 'member' && !title ? '' : clean(title, 40);
-  text(ctx, name, 862 * S, 345 * S,
-    fit(ctx, name, (titleText ? 620 : 900) * S, 112 * S),
+  const name = clean(username, 24);
+  let titleText = title ? clean(title, 40) : '';
+  // Safe row: name left, title right, 48 units of air between.
+  const nameSize = fit(ctx, name, (titleText ? 700 : 1240) * S, 112 * S);
+  text(ctx, name, 862 * S, 345 * S, nameSize,
     accent ? { color: accent, glowColor: accent } : {});
   if (titleText) {
+    const room = (2140 - 862 - 48) * S - widthAt(ctx, name, nameSize);
+    while (titleText.length > 4 &&
+        widthAt(ctx, titleText, 40 * S) > room)
+      titleText = titleText.slice(0, -2).trimEnd() + '…';
     ctx.textAlign = 'right';
     text(ctx, titleText, 2140 * S, 345 * S,
-      fit(ctx, titleText, 560 * S, 52 * S),
+      fit(ctx, titleText, Math.max(room, 120 * S), 52 * S),
       { color: accent || '#aae1ff', glowColor: accent || 'rgba(60,160,255,0.9)' });
     ctx.textAlign = 'left';
   }
@@ -131,7 +172,7 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
   text(ctx, rankBase, 1318 * S, 522 * S,
     fit(ctx, rankBase, 110 * S, 52 * S), { color: '#aae1ff' });
   text(ctx, rankText, 1438 * S, 532 * S,
-    fit(ctx, rankText, 280 * S, 58 * S));
+    fit(ctx, rankText, 185 * S, 58 * S));
   const streakText = num(streak);
   const streakSize = fit(ctx, streakText, 150 * S, 58 * S);
   text(ctx, streakText, 1792 * S, 532 * S, streakSize);
@@ -153,7 +194,7 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
     ctx.beginPath(); ctx.roundRect(868 * S, 700 * S, bw, 48 * S, 10 * S); ctx.fill();
   }
   text(ctx, clean(guild || 'No guild yet', 24), 1115 * S, 912 * S,
-    fit(ctx, clean(guild || 'No guild yet', 24), 700 * S, 48 * S));
+    fit(ctx, clean(guild || 'No guild yet', 24), 590 * S, 48 * S));
   // Bio + coins under the photo circle (empty template space):
   // bio wrapped to two centered lines, coins below it.
   const bioText = cardDisplayText(bio).slice(0, 120);
@@ -166,7 +207,7 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
       w.length > 22 ? w.match(/.{1,22}/g) : [w]), lines = [];
     let line = '';
     for (const w of words) {
-      if (line && ctx.measureText(`${line} ${w}`).width > 560 * S) {
+      if (line && ctx.measureText(`${line} ${w}`).width > 520 * S) {
         lines.push(line); line = w;
       } else line = line ? `${line} ${w}` : w;
     }
@@ -187,7 +228,7 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
   const coinText = `🪙 ${num(coins)} coins` +
     (prestige > 0 ? `  ·  ★${prestige}` : '');
   text(ctx, coinText, 400 * S, 972 * S,
-    fit(ctx, coinText, 560 * S, 48 * S),
+    fit(ctx, coinText, 540 * S, 48 * S),
     { color: '#f5d0fe', glowColor: 'rgba(168,85,247,0.9)' });
   ctx.textAlign = 'left';
   return png(cv);
@@ -212,8 +253,8 @@ export function rankUpCardPng({ username, level = 0, oldRank = '', rank = 'E',
       ctx.restore();
     } catch { /* empty circle stays */ }
   }
-  const name = clean(username, 20);
-  text(ctx, name, 565 * S, 408 * S, fit(ctx, name, 1000 * S, 88 * S));
+  const name = clean(username, 28);
+  text(ctx, name, 565 * S, 408 * S, fit(ctx, name, 1560 * S, 88 * S));
   text(ctx, `Level ${level}`, 568 * S, 472 * S, 42 * S,
     { bold: false, color: '#8fd0ff' });
   const rankText = oldRank && oldRank !== rank ? `${oldRank} → ${rank}` : clean(rank, 4);
@@ -234,14 +275,19 @@ export function rankUpCardPng({ username, level = 0, oldRank = '', rank = 'E',
   }
   // Replace the template's placeholder "0 / 1000" with real numbers,
   // right-aligned inside the card so the score never runs off edge.
+  const nums = (xpNext > 0
+    ? `${Number(xp).toLocaleString('en-US')} / ${Number(xpNext).toLocaleString('en-US')}`
+    : 'MAX');
+  const numsSize = fit(ctx, nums, 300 * S, 44 * S);
+  const numsW = widthAt(ctx, nums, numsSize) / S + 44;
   const cover = ctx.createLinearGradient(2028 * S, 660 * S, 2276 * S, 752 * S);
   cover.addColorStop(0, '#071c42'); cover.addColorStop(1, '#04122e');
   ctx.fillStyle = cover;
-  ctx.beginPath(); ctx.roundRect(2028 * S, 660 * S, 248 * S, 92 * S, 12 * S); ctx.fill();
-  const nums = xpNext > 0 ? `${xp} / ${xpNext}` : 'MAX';
+  ctx.beginPath();
+  ctx.roundRect((2216 - numsW) * S, 660 * S, numsW * S, 92 * S, 12 * S);
+  ctx.fill();
   ctx.textAlign = 'right';
-  text(ctx, nums, 2258 * S, 724 * S, fit(ctx, nums, 218 * S, 44 * S),
-    { color: '#cfe6ff' });
+  text(ctx, nums, 2194 * S, 724 * S, numsSize, { color: '#cfe6ff' });
   ctx.textAlign = 'left';
   return png(cv);
 }
@@ -334,17 +380,26 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
   const lh = listSize + 12;
   const listTop = 472, listH = visual.length * lh;
   const H = Math.max(1040, listTop + listH + 330);
-  const proofY = H === 1040 ? 862 : H - 284;
-  const pillCenterY = H === 1040 ? 925 : H - 210;
+  const proofY = H === 1040 ? 848 : H - 298;
+  const pillCenterY = H === 1040 ? 908 : H - 224;
   const listCenterY = list.length <= 4 && H === 1040 ? 650
     : listTop + listH / 2;
 
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
   const fw = questFrame.width, fh = questFrame.height, bar = 100;
+  // Glow bars shortened to the inner box (da live audit): dark
+  // anime backdrop first, frame art clipped to x150..W-150 so
+  // the neon bar tips never stick out past the panel sides.
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0d0221'); bg.addColorStop(1, '#05000f');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(150, 0, W - 300, H); ctx.clip();
   ctx.drawImage(questFrame, 0, 0, fw, bar, 0, 0, W, bar * 2);
   ctx.drawImage(questFrame, 0, bar, fw, fh - bar * 2,
     0, bar * 2, W, H - bar * 4);
   ctx.drawImage(questFrame, 0, fh - bar, fw, bar, 0, H - bar * 2, W, bar * 2);
+  ctx.restore();
   // Soft dark panel inside the frame, exactly centered, so text
   // stays readable over the frame art; neon bars stay visible.
   ctx.fillStyle = 'rgba(8,0,26,0.55)';
@@ -354,6 +409,12 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
   // Centered text with middle baseline: y is the optical center.
   const center = (str, y, size, { font = BODY, color = '#ffffff',
     glow = false, spacing = 0 } = {}) => {
+    // Safe area: shrink until the line fits x260..1340.
+    while (size > 20) {
+      ctx.font = `${size}px ${font}`;
+      if (ctx.measureText(str).width + spacing * String(str).length <= 1080) break;
+      size -= 2;
+    }
     ctx.font = `${size}px ${font}`;
     try { ctx.letterSpacing = `${spacing}px`; } catch {}
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -362,6 +423,13 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
     // letterSpacing adds space after the last glyph; shift half of
     // it back so the visible text stays exactly centered.
     ctx.fillText(str, cx + spacing / 2, y);
+    if (safeCapture) {
+      const w = ctx.measureText(str).width + spacing * String(str).length;
+      safeCapture.boxes.push({ text: String(str).slice(0, 48),
+        left: Math.round(cx - w / 2), right: Math.round(cx + w / 2),
+        top: Math.round(y - size / 2),
+        bottom: Math.round(y + size * 0.6) });
+    }
     ctx.shadowBlur = 0;
     try { ctx.letterSpacing = '0px'; } catch {}
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
@@ -441,10 +509,12 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
       ctx.fillStyle = isDone ? '#4ade80' : '#c084fc';
       ctx.shadowColor = purple; ctx.shadowBlur = 10;
       ctx.fillText(isDone ? '✓' : `${v.task + 1}.`, blockX, y);
+      recordTextBox(ctx, isDone ? '✓' : `${v.task + 1}.`, blockX, y, listSize);
       ctx.shadowBlur = 0;
     }
     ctx.fillStyle = '#ffffff';
     ctx.fillText(v.text, blockX + 56, y);
+    recordTextBox(ctx, v.text, blockX + 56, y, listSize);
     ctx.textBaseline = 'alphabetic';
   });
 
@@ -472,10 +542,19 @@ function frameStage(W, H) {
   setup();
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
   const fw = questFrame.width, fh = questFrame.height, bar = 100;
+  // Glow bars shortened to the inner box (da live audit): dark
+  // anime backdrop first, frame art clipped to x150..W-150 so
+  // the neon bar tips never stick out past the panel sides.
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0d0221'); bg.addColorStop(1, '#05000f');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(150, 0, W - 300, H); ctx.clip();
   ctx.drawImage(questFrame, 0, 0, fw, bar, 0, 0, W, bar * 2);
   ctx.drawImage(questFrame, 0, bar, fw, fh - bar * 2,
     0, bar * 2, W, H - bar * 4);
   ctx.drawImage(questFrame, 0, fh - bar, fw, bar, 0, H - bar * 2, W, bar * 2);
+  ctx.restore();
   ctx.fillStyle = 'rgba(8,0,26,0.55)';
   ctx.beginPath(); ctx.roundRect(176, 152, W - 352, H - 224, 26); ctx.fill();
   ctx.strokeStyle = 'rgba(192,132,252,0.35)'; ctx.lineWidth = 2; ctx.stroke();
@@ -483,12 +562,25 @@ function frameStage(W, H) {
   const DISPLAY = 'QuestDisplay, DesireBold, DesireDevanagariBold, Noto Color Emoji', BODY = 'QuestBody, DesireSans, DesireDevanagari, Noto Color Emoji';
   const center = (str, y, size, { font = BODY, color = '#ffffff',
     glow = false, spacing = 0 } = {}) => {
+    // Safe area: shrink until the line fits x260..1340.
+    while (size > 20) {
+      ctx.font = `${size}px ${font}`;
+      if (ctx.measureText(str).width + spacing * String(str).length <= 1080) break;
+      size -= 2;
+    }
     ctx.font = `${size}px ${font}`;
     try { ctx.letterSpacing = `${spacing}px`; } catch {}
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     if (glow) { ctx.shadowColor = purple; ctx.shadowBlur = 16; }
     ctx.fillStyle = color;
     ctx.fillText(str, cx + spacing / 2, y);
+    if (safeCapture) {
+      const w = ctx.measureText(str).width + spacing * String(str).length;
+      safeCapture.boxes.push({ text: String(str).slice(0, 48),
+        left: Math.round(cx - w / 2), right: Math.round(cx + w / 2),
+        top: Math.round(y - size / 2),
+        bottom: Math.round(y + size * 0.6) });
+    }
     ctx.shadowBlur = 0;
     try { ctx.letterSpacing = '0px'; } catch {}
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
@@ -588,18 +680,25 @@ export function questOptionsCardPng({ username, goal = null,
       ctx.strokeStyle = 'rgba(192,132,252,0.35)'; ctx.lineWidth = 2;
       ctx.stroke();
     }
-    ctx.font = `30px ${selected ? DISPLAY : BODY}`;
+    const pillText = selected ? `✓ ${label}` : label;
+    let pillSize = 30;
+    ctx.font = `${pillSize}px ${selected ? DISPLAY : BODY}`;
+    while (ctx.measureText(pillText).width > pillW - 28 && pillSize > 18) {
+      pillSize -= 2;
+      ctx.font = `${pillSize}px ${selected ? DISPLAY : BODY}`;
+    }
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = selected ? '#ffffff' : '#c4b5fd';
-    ctx.fillText(selected ? `✓ ${label}` : label, cx - gridW / 2 +
-      (i % cols) * (pillW + gapX) + pillW / 2, y + pillH / 2 + 1);
+    const pillX = cx - gridW / 2 + (i % cols) * (pillW + gapX) + pillW / 2;
+    ctx.fillText(pillText, pillX, y + pillH / 2 + 1);
+    recordTextBox(ctx, pillText, pillX, y + pillH / 2 + 1, pillSize, 'center');
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   });
   center(firstTime
       ? 'Tap goals to pick as many as you like, then Start quest.'
       : 'Tap goals to add or remove them. This card stays open.',
     852, 28, { color: '#e9d5ff' });
-  center(firstTime
+center(firstTime
       ? 'Your first quest is made from the goals you pick.'
       : "Changes start from the next quest that has not started yet.",
     894, 24, { color: '#a78bfa' });
@@ -613,32 +712,32 @@ export function questOptionsCardPng({ username, goal = null,
 export function progressStickyCardPng() {
   const W = 1600, H = 900;
   const { cv, ctx, cx, DISPLAY, center, divider } = frameStage(W, H);
-  center('DESIRE  ·  DAILY PROOF', 238, 26,
+  center('DESIRE  ·  DAILY PROOF', 222, 26,
     { font: DISPLAY, color: '#c4b5fd', spacing: 6 });
-  center('REAL PROOF ONLY', 318, 66,
+  center('REAL PROOF ONLY', 296, 66,
     { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 5 });
-  divider(372);
-  center("Post your own real photo of today's work.", 448, 38,
+  divider(346);
+  center("Post your own real photo of today's work.", 414, 38,
     { color: '#ffffff' });
   center("Old, copied, edited or someone else's proof does not count.",
-    522, 34, { color: '#d8b4fe' });
+    480, 34, { color: '#d8b4fe' });
   center('Fake proof: XP and rank go down, quest rewards are removed,',
-    596, 34, { color: '#fda4af' });
+    546, 34, { color: '#fda4af' });
   center('and staff can warn, timeout or ban repeat cheaters.',
-    648, 34, { color: '#fda4af' });
+    596, 34, { color: '#fda4af' });
   const pill = 'No proof, no XP';
   ctx.font = `34px ${DISPLAY}`;
   const pillW = Math.ceil(ctx.measureText(pill).width) + 88, pillH = 60;
   ctx.fillStyle = 'rgba(88,28,175,0.55)';
   ctx.beginPath();
-  ctx.roundRect(cx - pillW / 2, 742 - pillH / 2, pillW, pillH, pillH / 2);
+  ctx.roundRect(cx - pillW / 2, 672 - pillH / 2, pillW, pillH, pillH / 2);
   ctx.fill();
   ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
-  center(pill, 743, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
+  center(pill, 673, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
   center('Only post what you are comfortable sharing with the server.',
-    788, 25, { color: '#a78bfa' });
+    730, 25, { color: '#a78bfa' });
   center('One photo for each quest task  ·  /streak  ·  /leaderboard',
-    824, 25, { color: '#a78bfa' });
+    766, 25, { color: '#a78bfa' });
   return png(cv);
 }
 
@@ -720,13 +819,13 @@ export function infoCardPng({ title = 'Desire', lines = [],
       } else row = row ? `${row} ${w}` : w;
     }
     if (row) rows.push(row);
-    if (rows.length >= 7) break;
+    if (rows.length >= 6) break;
   }
-  const shown = rows.slice(0, 7);
+  const shown = rows.slice(0, 6);
   const y0 = 452 + Math.max(0, (6 - shown.length)) * 26;
-  shown.forEach((row, i) => center(row, y0 + i * 54, 34,
+  shown.forEach((row, i) => center(row, y0 + i * 52, 34,
     { color: i === 0 ? '#ffffff' : '#e9d5ff' }));
-  if (footer) center(clean(footer, 72), 806, 25, { color: '#a78bfa' });
+  if (footer) center(clean(footer, 72), 786, 25, { color: '#a78bfa' });
   return png(cv);
 }
 
@@ -755,7 +854,7 @@ export function streakFrameCardPng({ username, count = 0, best = 0,
     656, 32, { color: '#c4b5fd' });
   const milestones = [7, 14, 30, 60, 100, 180, 365];
   const next = milestones.find(m => m > day) || day + 100;
-  const barW = 760, barX = cx - barW / 2, barY = 716;
+  const barW = 760, barX = cx - barW / 2, barY = 702;
   ctx.fillStyle = 'rgba(88,28,175,0.45)';
   ctx.beginPath(); ctx.roundRect(barX, barY, barW, 18, 9); ctx.fill();
   if (day > 0) {
@@ -766,7 +865,7 @@ export function streakFrameCardPng({ username, count = 0, best = 0,
       18, 9);
     ctx.fill(); ctx.shadowBlur = 0;
   }
-  center(`${day} / ${next} days to the next milestone`, 778, 26,
+  center(`${day} / ${next} days to the next milestone`, 756, 26,
     { color: '#a78bfa' });
   return png(cv);
 }
@@ -793,7 +892,7 @@ export function profileEditCardPng({ username, avatar = null,
       { color: '#ffffff' });
     center('Buy a card perk in /coins shop, then edit it here for free.', 568, 30,
       { color: '#c4b5fd' });
-    center(`Your coins: ${coins}`, 646, 32,
+    center(`Your coins: ${Number(coins).toLocaleString('en-US')}`, 646, 32,
       { font: DISPLAY, color: '#f5d0fe', glow: true });
   } else {
     center('Tap a button below to edit it. Editing is free.', 472, 30,
@@ -812,13 +911,19 @@ export function profileEditCardPng({ username, avatar = null,
       ctx.shadowColor = purple; ctx.shadowBlur = 20;
       ctx.fill(); ctx.shadowBlur = 0;
       ctx.strokeStyle = '#e9d5ff'; ctx.lineWidth = 3; ctx.stroke();
-      ctx.font = `30px ${DISPLAY}`;
+      const pillLabel = `✓ ${perk.name || perk}`;
+      let pillFont = 30;
+      ctx.font = `${pillFont}px ${DISPLAY}`;
+      while (ctx.measureText(pillLabel).width > pillW - 32 && pillFont > 18) {
+        pillFont -= 2; ctx.font = `${pillFont}px ${DISPLAY}`;
+      }
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(`✓ ${perk.name || perk}`, x + pillW / 2, y + pillH / 2 + 1);
+      ctx.fillText(pillLabel, x + pillW / 2, y + pillH / 2 + 1);
+      recordTextBox(ctx, pillLabel, x + pillW / 2, y + pillH / 2 + 1, pillFont, 'center');
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     });
-    center(`Your coins: ${coins}`, 716, 30,
+    center(`Your coins: ${Number(coins).toLocaleString('en-US')}`, 716, 30,
       { font: DISPLAY, color: '#f5d0fe', glow: true });
   }
   return png(cv);
@@ -833,7 +938,7 @@ export function coinsCardPng({ username, coins = 0, avatar = null } = {}) {
     { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
   center(clean(username, 20), 402, 30, { color: '#d8b4fe' });
   divider(430);
-  center(`🪙 ${coins} coins`, 512, 64,
+  center(`🪙 ${Number(coins).toLocaleString('en-US')} coins`, 512, 64,
     { font: DISPLAY, color: '#f5d0fe', glow: true });
   center('Earn: quest tasks + completion bonus · bump +10 · vote +15', 592, 30,
     { color: '#ffffff' });
@@ -850,7 +955,7 @@ export function shopFrameCardPng({ coins = 0, items = [], owned = [] } = {}) {
     frameStage(W, H);
   center('COIN SHOP', 268, 60,
     { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
-  center(`Your coins: ${coins}`, 322, 32,
+  center(`Your coins: ${Number(coins).toLocaleString('en-US')}`, 322, 32,
     { font: DISPLAY, color: '#f5d0fe', glow: true });
   divider(356);
   items.slice(0, 3).forEach((item, i) => {
@@ -870,15 +975,36 @@ export function shopFrameCardPng({ coins = 0, items = [], owned = [] } = {}) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffffff';
     ctx.fillText(item.icon || '★', x + 78, y + h / 2 + 2);
+    recordTextBox(ctx, item.icon || '★', x + 78, y + h / 2 + 2, 40, 'center');
     ctx.textAlign = 'left';
-    ctx.font = `38px ${DISPLAY}`; ctx.fillStyle = '#ffffff';
+    const priceText = isOwned ? 'OWNED ✓'
+      : `${Number(item.price).toLocaleString('en-US')} coins`;
+    ctx.font = `34px ${DISPLAY}`;
+    const priceW = ctx.measureText(priceText).width;
+    const textRoom = w - 152 - priceW - 72;
+    let nameSize = 38;
+    ctx.font = `${nameSize}px ${DISPLAY}`;
+    while (ctx.measureText(clean(item.name, 30)).width > textRoom &&
+        nameSize > 22) {
+      nameSize -= 2; ctx.font = `${nameSize}px ${DISPLAY}`;
+    }
+    ctx.fillStyle = '#ffffff';
     ctx.fillText(clean(item.name, 30), x + 152, y + 50);
-    ctx.font = `28px ${BODY}`; ctx.fillStyle = '#c4b5fd';
+    recordTextBox(ctx, clean(item.name, 30), x + 152, y + 50, nameSize);
+    let useSize = 28;
+    ctx.font = `${useSize}px ${BODY}`;
+    while (ctx.measureText(clean(item.use, 62)).width > textRoom &&
+        useSize > 18) {
+      useSize -= 2; ctx.font = `${useSize}px ${BODY}`;
+    }
+    ctx.fillStyle = '#c4b5fd';
     ctx.fillText(clean(item.use, 62), x + 152, y + 98);
+    recordTextBox(ctx, clean(item.use, 62), x + 152, y + 98, useSize);
     ctx.textAlign = 'right';
     ctx.font = `34px ${DISPLAY}`;
     ctx.fillStyle = isOwned ? '#f5d0fe' : '#e9d5ff';
-    ctx.fillText(isOwned ? 'OWNED ✓' : `${item.price} coins`, x + w - 40, y + h / 2 + 1);
+    ctx.fillText(priceText, x + w - 40, y + h / 2 + 1);
+    recordTextBox(ctx, priceText, x + w - 40, y + h / 2 + 1, 34, 'right');
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   });
   center('Bought once, editing is free in /profile edit.', 920, 27,
@@ -933,8 +1059,10 @@ function systemCard({ kicker, title, lines = [], footer = '' }) {
   text(ctx, kicker, 345, 112, 24, { color: '#96c8f0' });
   text(ctx, clean(title, 30), 345, 172, fit(ctx, clean(title, 30), 730, 52));
   lines.slice(0, 6).forEach((l, i) =>
-    text(ctx, clean(l, 64), 345, 235 + i * 42, 30, { bold: false, glow: false }));
-  if (footer) text(ctx, clean(footer, 64), 345, 478, 28, { color: '#8fd0ff' });
+    text(ctx, clean(l, 64), 345, 235 + i * 42,
+      fit(ctx, clean(l, 64), 720, 30), { bold: false, glow: false }));
+  if (footer) text(ctx, clean(footer, 64), 345, 478,
+    fit(ctx, clean(footer, 64), 720, 28), { color: '#8fd0ff' });
   return png(cv);
 }
 export const shopCardPng = ({ coins = 0, items = [] } = {}) => systemCard({
@@ -968,7 +1096,8 @@ export function headerCardPng(title, sub = '') {
   text(ctx, 'NOTIFICATION', 110, 108, 24, { color: '#96c8f0' });
   const t = clean(title, 30).toUpperCase();
   text(ctx, t, 110, 185, fit(ctx, t, 940, 64));
-  if (sub) text(ctx, clean(sub, 70), 110, 232, 28, { bold: false, color: '#cfe6ff', glow: false });
+  if (sub) text(ctx, clean(sub, 70), 110, 232,
+    fit(ctx, clean(sub, 70), 940, 28), { bold: false, color: '#cfe6ff', glow: false });
   return png(cv);
 }
 export function pageCardPng({ rows = [], footer = '' } = {}) {
@@ -999,12 +1128,18 @@ export function pageCardPng({ rows = [], footer = '' } = {}) {
     text(ctx, icon, 175, y + 70, icon.length > 1 ? 30 : 40,
       medal[icon] ? { color: medal[icon] } : {});
     ctx.textAlign = 'left';
-    text(ctx, clean(r.title, 30), 255, y + 50, fit(ctx, clean(r.title, 30), 520, 40));
-    if (r.sub) text(ctx, clean(r.sub, 58), 255, y + 92, 27,
+    // Title room = row width minus the value on the right.
+    const valueText = r.value ? clean(r.value, 22) : '';
+    const valueW = valueText ? widthAt(ctx, valueText, 36) : 0;
+    const titleRoom = Math.max(300, 1035 - valueW - 255 - 28);
+    text(ctx, clean(r.title, 36), 255, y + 50,
+      fit(ctx, clean(r.title, 36), titleRoom, 40));
+    if (r.sub) text(ctx, clean(r.sub, 58), 255, y + 92,
+      fit(ctx, clean(r.sub, 58), titleRoom, 27),
       { bold: false, color: '#a9c8ee', glow: false });
-    if (r.value) {
+    if (valueText) {
       ctx.textAlign = 'right';
-      text(ctx, clean(r.value, 22), 1035, y + 66, 36, { color: '#8fd0ff' });
+      text(ctx, valueText, 1035, y + 66, 36, { color: '#8fd0ff' });
       ctx.textAlign = 'left';
     }
   });
@@ -1013,7 +1148,8 @@ export function pageCardPng({ rows = [], footer = '' } = {}) {
     // Footer on its own line below a divider, never over a row.
     ctx.strokeStyle = 'rgba(96,180,255,0.35)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(92, 462); ctx.lineTo(1068, 462); ctx.stroke();
-    text(ctx, clean(footer, 72), 110, 494, 27, { color: '#8fd0ff' });
+    text(ctx, clean(footer, 72), 110, 494,
+      fit(ctx, clean(footer, 72), 940, 27), { color: '#8fd0ff' });
   }
   return png(cv);
 }

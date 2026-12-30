@@ -369,9 +369,8 @@ test('plain welcome, DM guide, leave DM only, join button',()=>{
   assert.equal((welcome.match(/member\.send\(/g)||[]).length,1);
   assert.match(welcome,/content: `\$\{member\}`/);
   assert.match(welcome,/welcomeCardPng/);
-  assert.match(welcome,/attachment:\/\/welcome\.png/);
-  assert.match(welcome,/footer: 'Run \/quest in #cmds to pick your goal\.'/);
-  assert.match(welcome,/mention\(g, 'cmds'\)/);
+  assert.match(welcome,/attachment:\/\/welcome\.png/); // photo embed only
+  assert.doesNotMatch(welcome,/footer:/); // no text repeating the card
   assert.doesNotMatch(welcome,/setTimeout|\.delete\(/);
   assert.doesNotMatch(welcome,/memberCount|you are member/);
   assert.equal(cleanWelcomeText('Welcome, you are member **#18**.\n\n👋 Give us your intro in <#123>.'),'');
@@ -740,7 +739,7 @@ test('profile, warnings, announce commands',async()=>{
     user:{id:'u1',username:'da',displayAvatarURL:()=>'ava'},
     guild:{members:{cache:new Map([['u1',member]]),fetch:async()=>member}},
     options:{getSubcommand:()=>'show',getUser:()=>null},reply:async p=>{payload=p;}},pctx);
-  assert.match(payload.embeds[0].description,/Rank E/); // clickable text beside card
+  assert.deepEqual(payload.embeds,[]); // photo only (da format audit)
   assert.equal(payload.files[0].name,'hunter-card.png');
   await profileModule.onCommand({
     user:{id:'u1',username:'da'},
@@ -1126,7 +1125,7 @@ test('ui buttons have handlers: streak/leaderboard/profile ephemeral',async()=>{
     assert.equal(handled,true,customId);
     assert.equal(payload.flags,64,customId);
     assert.deepEqual(payload.allowedMentions,{parse:[]});
-    assert.ok((payload.embeds?.[0]?.description?.includes('---') || payload.embeds?.[0]?.description?.includes('━')) || payload.files?.[0]?.name==='hunter-card.png' || payload.files?.[0]?.name==='header.png',customId);
+    assert.ok((payload.embeds?.[0]?.description?.includes('---') || payload.embeds?.[0]?.description?.includes('━')) || payload.files?.[0]?.name==='hunter-card.png' || payload.files?.[0]?.name==='header.png' || payload.files?.[0]?.name==='streak-card.png',customId);
   }
   assert.equal(await profileModule.onButton({customId:'ticket_close'},ctx),false);
 });
@@ -1648,7 +1647,7 @@ test('streak card: valid PNG, milestones, name sanitising',()=>{
   assert.ok(sanitizeCardName('x'.repeat(40)).length<=18);
   const mod=readFileSync(new URL('../src/modules/streak.js',import.meta.url),'utf8');
   assert.match(mod,/streakFrameCardPng/); // purple-frame card now
-  assert.match(mod,/attachment:\/\/streak-card\.png/);
+  assert.match(mod,/name: 'streak-card\.png'/);
 });
 
 import {rankUpCardPng} from '../src/lib/playerCard.js';

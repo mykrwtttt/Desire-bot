@@ -12,7 +12,6 @@ import { transcriptHeader, transcriptPlan, transcriptFileName } from '../lib/log
 import { linkButton } from '../lib/ui.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
-import { infoCardPng } from '../lib/playerCard.js';
 
 // Tickets: /report [reason] -> private channel under the last category
 // 《 tickets 》 (owner + staff + bot only), polished embed with rules,
@@ -64,12 +63,8 @@ async function saveTranscript(interaction, ctx, t) {
   const plan = transcriptPlan(messages);
   if (plan.mode === 'file') {
     return ch.send({ allowedMentions: { parse: [] },
-      embeds: [ctx.embed('ticket transcript', header,
-        { image: 'attachment://ticket.png' })],
-      files: [{ attachment: infoCardPng({ title: 'ticket transcript',
-          lines: [interaction.channel.name, 'Transcript saved for staff.'] }),
-          name: 'ticket.png' },
-        { attachment: Buffer.from(plan.text, 'utf8'),
+      embeds: [ctx.embed('ticket transcript', header)],
+      files: [{ attachment: Buffer.from(plan.text, 'utf8'),
         name: transcriptFileName(interaction.channel.name) }],
     }).catch(() => null);
   }
@@ -77,13 +72,8 @@ async function saveTranscript(interaction, ctx, t) {
   const chunks = plan.chunks.length ? plan.chunks : ['(no messages in this ticket)'];
   for (let i = 0; i < chunks.length; i++) {
     const sent = await ch.send({ allowedMentions: { parse: [] },
-      ...(i === 0 ? { files: [{ attachment: infoCardPng(
-        { title: 'ticket transcript',
-          lines: [interaction.channel.name, 'Transcript saved for staff.'] }),
-        name: 'ticket.png' }] } : {}),
       embeds: [ctx.embed(i === 0 ? 'ticket transcript' : 'ticket transcript (continued)',
-        i === 0 ? `${header}\n\n\`\`\`\n${chunks[i]}\n\`\`\`` : `\`\`\`\n${chunks[i]}\n\`\`\``,
-        i === 0 ? { image: 'attachment://ticket.png' } : {})],
+        i === 0 ? `${header}\n\n\`\`\`\n${chunks[i]}\n\`\`\`` : `\`\`\`\n${chunks[i]}\n\`\`\``)],
     }).catch(() => null);
     if (!sent) return null;
     first ??= sent;
@@ -178,12 +168,8 @@ export default {
     // Single outside mention for the owner ping; none inside the embed.
     const first = await ch.send({ allowedMentions: { parse: [], users: [interaction.user.id] },
       content: `${interaction.user}`,
-      files: [{ attachment: infoCardPng({ title: 'support ticket',
-        lines: [interaction.user.username, reason || 'Support ticket',
-          'Staff will reply here soon.'] }), name: 'ticket.png' }],
       embeds: [embed('Support ticket', ticketEmbedText({
-        SEP, reason, ownerName: interaction.user.username, status: 'Open' }),
-        { image: 'attachment://ticket.png' })],
+        SEP, reason, ownerName: interaction.user.username, status: 'Open' }))],
       components: ticketButtons(false),
     }).catch(() => null);
     if (first) { db.tickets[ch.id].messageId = first.id; save(); }
@@ -243,15 +229,10 @@ export default {
       // Update the first embed in place: status Claimed, no duplicate mention.
       await interaction.update({ allowedMentions: { parse: [] },
         attachments: [],
-        files: [{ attachment: infoCardPng({ title: 'support ticket',
-          lines: [owner?.user.username || 'member',
-            `Claimed by ${interaction.user.username}`,
-            'Support will reach out here.'] }), name: 'ticket.png' }],
         embeds: [ctx.embed('Support ticket', ticketEmbedText({
           SEP: ctx.SEP, reason: t.reason, status: 'Claimed',
           ownerName: owner?.user.username || 'member',
-          claimedByName: interaction.user.username }),
-          { image: 'attachment://ticket.png' })],
+          claimedByName: interaction.user.username }))],
         components: ticketButtons(true) }).catch(async () => {
         await interaction.reply(cardPayload(ctx, { flags: 64, title: 'ticket', desc: 'Ticket claimed. Support will reach out here.' })).catch(() => {});
       });

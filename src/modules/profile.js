@@ -73,22 +73,11 @@ async function renderProfileInner(interaction, ctx, target) {
     colour: card.colour ?? null, ring: card.ring ?? null,
     prestige, notStarted,
     guild: game.guild ? ctx.getDb().guilds?.[game.guild]?.name || '' : 'No guild yet' });
-  // Clickable text beside the card (audit 134/54): the image
-  // cannot carry links or mentions, and the server owner's
-  // nickname cannot show their rank — this embed does both.
-  const mention = (key) => {
-    const ch = ctx.channelOf?.(guild, key);
-    return ch ? `<#${ch.id}>` : `#${key}`;
-  };
-  const guildName = game.guild
-    ? ctx.getDb().guilds?.[game.guild]?.name || '' : '';
-  const desc = notStarted
-    ? emptyState(`${target.username} has not started yet.`,
-        `run \`/quest\` in ${mention('cmds')} to pick goals and start Day 1.`)
-    : `${ctx.SEP}\n\n» **Rank ${rankLabel(rank, prestige)}**${prestigeSuffix(rank, prestige)} · Level ${d.level} · ${d.xp} XP\n\n» Streak: **Day ${d.streak}** · Coins: **${game.coins || 0}**${guildName ? ` · Guild: **${guildName}**` : ''}\n\n» Next step: today's quest in ${mention('cmds')} (\`/quest\`), proof photo in ${mention('progress')}.\n\n${ctx.SEP}`;
+  // Photo card only (da, 2026-12-30): the hunter card already
+  // carries name/rank/level/streak/XP/coins/guild and the
+  // not-started next step — no embed repeating the same stats.
   return { files: [{ attachment: png, name: 'hunter-card.png' }],
-    embeds: [ctx.embed(`${target.username} · Rank ${rankLabel(rank, prestige)}`,
-      desc, { image: 'attachment://hunter-card.png' })] };
+    embeds: [] };
 }
 
 // /profile edit payload. Bought: ONLY the hunter card (top) +
@@ -120,10 +109,9 @@ async function editPayload(interaction, ctx, { edit = false } = {}) {
   const avatar = await fetchAvatar(user);
   return {
     allowedMentions: { parse: [] },
-    embeds: [ctx.embed('profile edit',
-      emptyState('You have bought nothing you can edit yet.',
-        'buy a card perk in `/coins shop` — bio, title, colour, ring or photo — then edit it here any time for free.'),
-      { image: 'attachment://profile-edit.png' })],
+    embeds: [ctx.embed('', '', { author: false,
+      image: 'attachment://profile-edit.png' })],
+    ...(edit ? { attachments: [] } : {}),
     files: [{ attachment: profileEditCardPng({ username: user.username,
       avatar, owned, coins }), name: 'profile-edit.png' }],
     components: ctx.buttons
@@ -221,8 +209,7 @@ export default {
       files: [{ attachment: streakFrameCardPng({
         username: target.username, count, best,
         doneToday: raw.lastDate === today }), name: 'streak-card.png' }],
-      embeds: [ctx.embed(title, desc,
-        { image: 'attachment://streak-card.png' })], ...extra });
+      embeds: [], ...extra });
     if (id === UI_BUTTONS.leaderboard) {
       await interaction.deferReply?.({ flags: 64 }).catch(() => {});
       const payload = await leaderboardPayload(ctx, db, interaction.user.id, 0);

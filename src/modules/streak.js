@@ -1,8 +1,8 @@
-import { nextProgressStreak, streakFlame, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, streakNoticeText, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
+import { nextProgressStreak, streakFlame, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
 import { istDateString, graceDateFor, prevDayStr } from '../lib/social.js';
 import { emptyState } from '../lib/ui.js';
 import { UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
-import { streakFrameCardPng, infoCardPng } from '../lib/playerCard.js';
+import { streakFrameCardPng } from '../lib/playerCard.js';
 import { cardPayload } from '../lib/cardReply.js';
 
 // Progress streak: ONLY #progress PHOTOS count (da order) — text-only
@@ -53,14 +53,11 @@ export default {
     // the streak started, one repeat shows already-counted, then silence.
     const kind = streakNoticeKind(rec, countDate, inProgress);
     if (!kind) return true;
+    // Photo card only, nothing above it (da simple rule).
     const sent = await msg.reply({ allowedMentions: { parse: [], users: [msg.author.id], repliedUser: false },
       files: [{ attachment: streakFrameCardPng({ username: msg.author.username,
         count: r.count, best: r.best, doneToday: countDate === today }),
-        name: 'streak-card.png' }],
-      embeds: [ctx.embed(`Day ${r.count}`,
-        streakNoticeText(kind, r, msg.author),
-        { thumbnail: msg.author.displayAvatarURL(),
-          image: 'attachment://streak-card.png' })] }).then(() => true).catch(() => false);
+        name: 'streak-card.png' }] }).then(() => true).catch(() => false);
     if (sent) { markStreakNotice(rec, countDate, kind); ctx.save(); }
     return true;
   },
@@ -85,16 +82,10 @@ export default {
         return `${u ? u.username : 'member'} — ${streakFlame(x.eff)} Day ${x.eff} · best ${effectiveBest(x.s, istDateString())}`;
       }));
       return respond({ allowedMentions: { parse: [] },
-        files: [{ attachment: infoCardPng({ title: 'streak leaderboard',
-          lines: rows.length ? rows.map((r, i) => `${i + 1}. ${r}`)
-            : ['No streaks yet.', 'Post a photo in progress to start Day 1.'],
-          footer: 'Post a progress photo every day' }),
-          name: 'streak-leaderboard.png' }],
         embeds: [ctx.embed('streak leaderboard',
           rows.length ? `${ctx.SEP}\n\n${rankLines(rows)}\n\n${ctx.SEP}`
             : emptyState('No streaks yet.',
-                'post a photo in #progress to start Day 1.'),
-          { image: 'attachment://streak-leaderboard.png' })],
+                'post a photo in #progress to start Day 1.'))],
         components: ctx.buttons ? ctx.buttons([
           actionButton(UI_BUTTONS.streak(interaction.user.id), 'My streak'),
           ...(ctx.channelButtons ? ctx.channelButtons(interaction.guild, [['Post progress', 'progress']]) : [])]) : [] });
@@ -103,21 +94,20 @@ export default {
     const raw = db.users[target.id]?.progressStreak || { count: 0, best: 0, lastDate: null }; // read-only: no record for lookups
     const today = istDateString();
     const s = { ...raw, count: effectiveStreak(raw, today), best: effectiveBest(raw, today) };
-    // Shareable card image (pure-JS PNG, no extra dependency). If
-    // rendering ever fails, the embed alone still goes out.
+    // Photo card only (da format audit); render failure falls
+    // back to the same words as a plain embed, never both.
     let card = null;
     try { card = streakFrameCardPng({ username: target.username,
       count: s.count, best: s.best, doneToday: s.lastDate === today }); }
     catch { card = null; }
     return respond({ allowedMentions: { parse: [] },
-      files: card ? [{ attachment: card, name: 'streak-card.png' }] : [],
-      embeds: [ctx.embed(`${target.username} · streak`,
-        s.count
-          ? `${ctx.SEP}\n\n**Day ${s.count}** ${s.lastDate === today ? '(done for today)' : '(post a photo in #progress today)'}\n\n» Best streak: **${s.best} days**\n\nPost a photo in #progress every day and the streak keeps growing — there is no limit.\n\n${ctx.SEP}`
-          : emptyState('Your streak has not started yet.',
-              "post today's progress photo in #progress — that makes **Day 1**."),
-        { thumbnail: target.displayAvatarURL(),
-          ...(card ? { image: 'attachment://streak-card.png' } : {}) })],
+      ...(card
+        ? { files: [{ attachment: card, name: 'streak-card.png' }] }
+        : { embeds: [ctx.embed(`${target.username} · streak`,
+            s.count
+              ? `**Day ${s.count}** ${s.lastDate === today ? '(done for today)' : '(post a photo in #progress today)'}\n\n» Best streak: **${s.best} days**`
+              : emptyState('Your streak has not started yet.',
+                  "post today's progress photo in #progress — that makes **Day 1**."))] }),
       components: ctx.buttons ? ctx.buttons([
         actionButton(UI_BUTTONS.profile(target.id), 'Profile'),
         ...(ctx.channelButtons ? ctx.channelButtons(interaction.guild, [['Post progress', 'progress']]) : [])]) : [] });

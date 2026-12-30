@@ -168,7 +168,7 @@ test('progress-photo XP + ranks card + header-reuse pagination', async () => {
   const shopPage2 = await shopPayload(pageCtx, 120, 1, { ownerId: 'u1' });
   assert.deepEqual(shopPage2.attachments, []);
   assert.deepEqual(shopPage2.files.map(f => f.name), ['shop.png']);
-  assert.equal(shopPage2.embeds[0].image, 'attachment://shop.png');
+  assert.deepEqual(shopPage2.embeds, [], 'shop photo only, no embed');
   const db = { users: { u1: { xp: 5607 }, u2: { xp: 10 }, u3: { xp: 5 }, u4: { xp: 1 } } };
   const lbPage2 = await leaderboardPayload(pageCtx, db, 'u1', 1, { reuseHeader: reuse });
   assert.deepEqual(lbPage2.attachments, [{ id: 'h1' }]);
@@ -610,9 +610,8 @@ test('info card + card payload + purple streak card render', () => {
   assert.equal(p.flags, 64);
   assert.equal(p.embeds[0].description, '» Latency: **42ms**',
     'embed text kept');
-  assert.equal(p.embeds[0].image, 'attachment://card.png');
-  assert.equal(p.files[0].name, 'card.png');
-  assert.ok(p.files[0].attachment.length > 1000);
+  assert.equal(p.embeds[0].image, undefined, 'no photo under embed');
+  assert.equal(p.files, undefined, 'embed only (da format audit)');
 });
 
 // da full flow (2026-12-30): welcome/profile-edit/shop purple
@@ -666,8 +665,9 @@ test('shop perks owned once, edit free, profile edit states, purple cards', asyn
     reply: async (p) => { editIx.out = p; } });
   await profileModule.onCommand(editIx(), ctx);
   assert.equal(editIx.out.flags, 64);
-  assert.match(editIx.out.embeds[0].description,
-    /bought nothing you can edit yet/);
+  assert.equal(editIx.out.embeds[0].image,
+    'attachment://profile-edit.png', 'edit card photo embed only');
+  assert.equal(editIx.out.embeds[0].description, '');
   // Nothing bought (da, 2026-12-30): edit card + shop button
   // ONLY — no hunter/profile preview image.
   assert.deepEqual(editIx.out.files.map(f => f.name),
