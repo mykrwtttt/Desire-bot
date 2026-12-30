@@ -114,8 +114,10 @@ async function ensureForumBanner(ctx, guild, key) {
     if (!existing.pinned) await existing.pin().catch(() => {});
     return;
   }
+  const tag = ch.availableTags?.[0]?.id;
   const thread = await ch.threads.create({
     name: BANNERS[key].thread,
+    ...(tag ? { appliedTags: [tag] } : {}),
     message: bannerPayload(ctx, key),
     reason: 'Desire forum banner (da, 2026-12-30)',
   }).catch((e) => { logger.error('forum-banner', key, e.message); return null; });

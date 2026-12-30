@@ -226,7 +226,8 @@ for (const sig of ['SIGTERM', 'SIGINT'])
 try {
   const { readFileSync, writeFileSync, mkdirSync } = await import('node:fs');
   mkdirSync('data', { recursive: true });
-  const lockPid = Number(readFileSync('data/bot.lock', 'utf8').trim());
+  let lockPid = 0;
+  try { lockPid = Number(readFileSync('data/bot.lock', 'utf8').trim()); } catch {}
   let alive = false;
   if (lockPid && lockPid !== process.pid) {
     try { process.kill(lockPid, 0); alive = true; } catch {}
