@@ -33,7 +33,7 @@ export const STRUCTURE = [
       tags: ['study', 'fitness', 'habits', 'life', 'second opinion'], perms: forum },
     { name: 'quest', type: 'text', topic: 'Your daily quest list comes here with your name. Finish the list with proof, get XP and coins. /quest in #cmds to start.', slowmode: 5, perms: post },
     { name: 'guilds', type: 'text', topic: 'Guilds: make a group with friends and level up together. /guild create, /guild join.', slowmode: 5, perms: post },
-    { name: 'progress', type: 'text', topic: 'Post a progress photo here — only photos count for the streak. No links.', slowmode: 5, perms: post },
+    { name: 'progress', type: 'text', topic: 'Post a progress photo here — only photos count for the streak. No links.', slowmode: 0, perms: post },
     { name: 'help', type: 'forum', topic: 'Dedicated channel for help, advice, and second opinions. Others will help you and guide you.',
       guidelines: 'Ask for help with study, fitness, habits or life problems. Explain what you tried. No links here — links are allowed only in #promotion. Attach a photo or file if it helps explain the problem.',
       tags: ['advice', 'second opinion', 'study', 'fitness', 'habits'], perms: forum },

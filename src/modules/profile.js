@@ -1,5 +1,5 @@
 import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } from 'discord.js';
-import { profileData, HELPER_ROLE_KEYS, fetchCardPhoto } from '../lib/profile.js';
+import { profileData, HELPER_ROLE_KEYS, fetchCardPhoto, photoHash, isGif } from '../lib/profile.js';
 import { progressBar, pct, UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 import { levelFromXp, levelProgress } from '../lib/xp.js';
 import { effectiveStreak, effectiveBest } from '../lib/streak.js';
@@ -24,7 +24,7 @@ async function fetchAvatar(user) {
   try {
     const url = user?.displayAvatarURL?.({ extension: 'png', size: 256 });
     if (url) {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
       if (res.ok) return Buffer.from(await res.arrayBuffer());
     }
   } catch { /* silhouette stays */ }
@@ -52,7 +52,9 @@ async function renderProfile(interaction, ctx, target) {
   const avatar = await fetchAvatar(target);
   // Bought photo replaces the avatar; a dead link falls back to
   // the avatar instead of breaking the card.
-  const photo = card.photo ? await fetchCardPhoto(card.photo) : null;
+  let photo = card.photo ? await fetchCardPhoto(card.photo) : null;
+  if (photo && card.photoHash && photoHash(photo) !== card.photoHash)
+    photo = null; // source changed since approval: pause it
   const prog = levelProgress(d.xp);
   const png = hunterCardPng({ username: target.username, level: d.level,
     rank: rankForLevel(d.level), streak: d.streak, xp: prog.intoLevel,
@@ -60,7 +62,8 @@ async function renderProfile(interaction, ctx, target) {
     coins: game.coins || 0, avatar, photo,
     bio: card.bio || '', title: card.title || '',
     colour: card.colour ?? null, ring: card.ring ?? null,
-    guild: game.guild ? ctx.getDb().guilds?.[game.guild]?.name || '' : '' });
+    prestige: Number(card.prestige) || 0,
+    guild: game.guild ? ctx.getDb().guilds?.[game.guild]?.name || '' : 'No guild yet' });
   return { files: [{ attachment: png, name: 'hunter-card.png' }] };
 }
 
@@ -75,7 +78,7 @@ async function renderProfile(interaction, ctx, target) {
 async function editPayload(interaction, ctx, { edit = false } = {}) {
   const user = interaction.user;
   const rec = ctx.getDb().users[user.id] || {};
-  const owned = ownedPerks(rec);
+  const owned = ownedPerks(rec).filter(perk => !perk.repeatable);
   if (owned.length) {
     const profile = await renderProfile(interaction, ctx, user);
     return {
@@ -109,7 +112,7 @@ const PERK_LABEL = {
   title: 'Your card title, like Night Owl',
   colour: 'Card colour hex, like #7c5cff',
   ring: 'Ring colour hex, like #7c5cff',
-  photo: 'Photo link (direct https image)',
+  photo: 'Photo link (https image, square works best)',
 };
 
 export default {
@@ -124,8 +127,13 @@ export default {
     if (target.bot)
       return interaction.reply(cardPayload(ctx, { flags: 64, title: 'profile',
         desc: 'Bots do not have a Desire profile. Try a member instead.' }));
+    // Defer first: a slow card-photo host must not eat the
+    // 3-second reply window and look like a failed command.
+    await interaction.deferReply?.();
     const payload = await renderProfile(interaction, ctx, target);
-    return interaction.reply({ allowedMentions: { parse: [] }, ...payload });
+    return interaction.deferred || interaction.editReply
+      ? interaction.editReply({ allowedMentions: { parse: [] }, ...payload })
+      : interaction.reply({ allowedMentions: { parse: [] }, ...payload });
   },
   async onButton(interaction, ctx) {
     const id = interaction.customId || '';
@@ -157,15 +165,19 @@ export default {
           desc: `You have not bought **${perk.name}** yet. Buy it in \`/coins shop\`, then edit it here for free.` }));
         return true;
       }
+      const nonce = Date.now().toString(36);
+      const g = (ctx.user(interaction.user.id).game ??= {});
+      g.modalNonce = { ...(g.modalNonce || {}), [perkId]: nonce };
+      ctx.save?.();
       const modal = new ModalBuilder()
-        .setCustomId(`profile:edit:${perkId}:${ownerId}`)
+        .setCustomId(`profile:edit:${perkId}:${ownerId}:${nonce}`)
         .setTitle(`Edit ${perk.name}`)
         .addComponents(new ActionRowBuilder().addComponents(
           new TextInputBuilder().setCustomId('value')
             .setLabel(PERK_LABEL[perkId])
             .setStyle(perkId === 'bio'
               ? TextInputStyle.Paragraph : TextInputStyle.Short)
-            .setRequired(true)
+            .setRequired(false) // empty = remove from card
             .setMaxLength(PERK_LIMITS[perkId])
             .setValue(perkValueText(rec, perkId).slice(0, PERK_LIMITS[perkId]))));
       await interaction.showModal(modal);
@@ -211,10 +223,18 @@ export default {
     return true;
   },
   async onModal(interaction, ctx) {
-    const m = /^profile:edit:([a-z]+):([^:]+)$/
+    const m = /^profile:edit:([a-z]+):([^:]+)(?::([^:]+))?$/
       .exec(interaction.customId || '');
     if (!m) return false;
-    const [, perkId, ownerId] = m;
+    const [, perkId, ownerId, nonce] = m;
+    const rec0 = ctx.getDb().users[interaction.user.id];
+    if (nonce && rec0?.game?.modalNonce?.[perkId] &&
+        rec0.game.modalNonce[perkId] !== nonce) {
+      await interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'profile edit',
+        desc: 'A newer edit window replaced this one, so nothing was changed. Use the newest window.' }));
+      return true;
+    }
     if (ownerId !== interaction.user.id) {
       await interaction.reply(cardPayload(ctx, { flags: 64,
         title: 'profile edit',
@@ -222,14 +242,24 @@ export default {
       return true;
     }
     const value = interaction.fields.getTextInputValue('value');
-    if (perkId === 'photo' && !(await fetchCardPhoto(value))) {
-      await interaction.reply(cardPayload(ctx, { flags: 64,
-        title: 'profile edit',
-        desc: 'That photo link did not load as an image, so your card was not changed. Use a direct https image link.' }));
-      return true;
+    let photoBuf = null;
+    if (perkId === 'photo' && value.trim()) {
+      photoBuf = await fetchCardPhoto(value);
+      if (!photoBuf || isGif(photoBuf)) {
+        await interaction.reply(cardPayload(ctx, { flags: 64,
+          title: 'profile edit',
+          desc: photoBuf
+            ? 'GIF photos are not supported on the card — use a PNG or JPG image link. Your card was not changed.'
+            : 'That photo link did not load as an image, so your card was not changed. Use a direct https image link.' }));
+        return true;
+      }
     }
     const rec = ctx.user(interaction.user.id);
     const r = setPerkValue(rec, perkId, value);
+    if (r.ok && perkId === 'photo') {
+      rec.game.card.photoHash = photoBuf ? photoHash(photoBuf) : null;
+      if (!photoBuf) delete rec.game.card.photoHash;
+    }
     if (!r.ok) {
       await interaction.reply(cardPayload(ctx, { flags: 64,
         title: 'profile edit',

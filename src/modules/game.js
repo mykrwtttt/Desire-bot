@@ -1,17 +1,22 @@
 import { Events, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } from 'discord.js';
+import { createHash } from 'node:crypto';
 import { istDateString } from '../lib/social.js';
 import { levelFromXp, levelProgress } from '../lib/xp.js';
 import { hasProgressPhoto } from '../lib/streak.js';
 import { progressBar, pct } from '../lib/ui.js';
 import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, questFor,
-  questsFor, ensureGame, ensureQuests, completeQuest, applyPenalty, QUEST_DAILY_CAP, awardCoins, SHOP, buyPerk,
-  createGuild, joinGuild, leaveGuild, guildXp, helpProofOk, replyProofOk,
-  focusProofOk, GOAL_BUTTONS, ownedPerks, activeGoals,
+  questsFor, ensureGame, ensureQuests, completeQuest, revokeQuestItem, applyPenalty, QUEST_DAILY_CAP, awardCoins, coinReadyInMs, SHOP, buyPerk,
+  createGuild, joinGuild, leaveGuild, switchGuild, renameGuild,
+  deleteGuild, kickGuildMember, transferGuild, guildLeaderboard,
+  guildXp, helpProofOk, replyProofOk,
+  focusProofOk, GOAL_BUTTONS, ownedPerks, activeGoals, questTaskCount,
   selectedGoals, toggleGoal, startGoals, promoteNextGoals } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
 import { questCardPng, questOptionsCardPng, coinsCardPng } from '../lib/playerCard.js';
-import { fetchCardPhoto } from '../lib/profile.js';
+import { fetchCardPhoto, photoHash, isGif } from '../lib/profile.js';
 import { announceRankUp } from './ranks.js';
+import { DISBOARD_BOT_ID } from '../lib/moderation.js';
+const TOPGG_BOT_ID = '264445053596991498';
 import { shopPayload, guildPayload, reuseHeader } from '../lib/systemPages.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
@@ -45,9 +50,15 @@ export async function syncRankRole(member, ctx) {
 }
 
 // Today's one quest list (penalty for a fully missed day first).
-function todaysQuests(rec, userId, today, opts) {
+function todaysQuests(rec, userId, today, opts = {}) {
   applyPenalty(rec, today);
-  return ensureQuests(rec, userId, today, opts);
+  // A quest first opened at 8 PM IST or later is a grace day:
+  // joining late must not risk the -20 XP penalty that night.
+  const hour = Number(new Intl.DateTimeFormat('en-GB',
+    { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false })
+    .format(new Date()));
+  const grace = today === istDateString() && hour >= 20;
+  return ensureQuests(rec, userId, today, { ...opts, grace });
 }
 const nextQuest = (quests) => quests[0];
 
@@ -59,7 +70,7 @@ async function fetchAvatar(user) {
   try {
     const url = user?.displayAvatarURL?.({ extension: 'png', size: 256 });
     if (url) {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
       if (res.ok) return Buffer.from(await res.arrayBuffer());
     }
   } catch { /* placeholder initial on the card */ }
@@ -78,6 +89,7 @@ async function questPayload(user, q, { done = false, note = '',
     files: [{ attachment: questCardPng({ username: user.username,
       quest: q.text, lines: q.lines, proofNote: q.proofNote,
       xp: q.xp, coins: q.coins, rank: q.rank,
+      doneFlags: (q.items || []).map(i => !!i.done),
       done, note, avatar }),
       name: 'quest-card.png' }],
     // No options button here: changing the goal is /quest-list
@@ -109,21 +121,26 @@ async function optionsPayload(ctx, user, rec, today, { edit = false } = {}) {
         'Primary', !selected.length)]
     : [actionButton(`quest:today:${user.id}`,
         "Today's quest", 'Primary')]];
-  for (let k = 0; k < GOAL_BUTTONS.length; k += 4)
-    rows.push(GOAL_BUTTONS.slice(k, k + 4).map(b =>
+  const perRow = GOAL_BUTTONS.length > 16 ? 5 : 4;
+  for (let k = 0; k < GOAL_BUTTONS.length; k += perRow)
+    rows.push(GOAL_BUTTONS.slice(k, k + perRow).map(b =>
       selected.includes(b.id)
         ? actionButton(`quest:goal:${b.id}:${user.id}`,
             `✓ ${b.label}`, 'Primary')
         : actionButton(`quest:goal:${b.id}:${user.id}`, b.label)));
   const names = selected.map(id =>
     GOAL_BUTTONS.find(b => b.id === id)?.label).filter(Boolean);
+  const pendingFrom = pending ? g.nextGoalsFrom : null;
+  const taskNote = selected.length
+    ? `\n\n${selected.length} goal${selected.length === 1 ? '' : 's'} picked = **${questTaskCount(selected.length)} tasks** a day. More goals, more tasks (up to 8) — each task gets shorter, so the day stays doable.`
+    : '';
   return {
     content: `<@${user.id}>`,
     allowedMentions: { parse: [] },
     ...(edit ? { attachments: [] } : {}),
     embeds: [ctx.embed('quest options', firstTime
-      ? 'Tap the goals you want — pick as many as you like, tap again to remove one. This card stays open while you choose.\n\nThen tap **Start quest** and your quest arrives right away.'
-      : `Tap goals to add or remove them — pick as many as you like, tap again to remove one. This card stays open while you choose.\n\nChanges start from **tomorrow's quest**. Today's quest does not change.${pending ? `\n\nSelected for tomorrow: **${names.join(', ')}**` : ''}`,
+      ? `Tap the goals you want — pick as many as you like, tap again to remove one. This card stays open while you choose.\n\nThen tap **Start quest** and your quest arrives right away.${taskNote}`
+      : `Tap goals to add or remove them — pick as many as you like, tap again to remove one. This card stays open while you choose.\n\n${pending ? `Changes start from **${pendingFrom === today ? "today's next quest" : `the quest on ${pendingFrom}`}**. A quest list already started never changes.\n\nSelected: **${names.join(', ')}**` : "Today's quest is already made from these goals. Changes apply to the next quest that has not started yet."}${taskNote}`,
       { image: 'attachment://quest-options.png' })],
     files: [{ attachment: questOptionsCardPng({ username: user.username,
       selected, firstTime, goals: GOAL_BUTTONS,
@@ -133,16 +150,22 @@ async function optionsPayload(ctx, user, rec, today, { edit = false } = {}) {
   };
 }
 
-async function finishQuest(msg, ctx, proof) {
+async function finishQuest(msg, ctx, proof, proofKey = null, kind = null) {
   const today = istDateString(msg.createdAt || new Date());
   const rec = ctx.user(msg.author.id);
+  // No goals picked yet = no quest exists. A photo/help/guild
+  // action before setup must not create and complete a default
+  // quest the member never chose.
+  if (!activeGoals(rec).length) return false;
   const quests = todaysQuests(rec, msg.author.id, today);
-  if (!quests[0]?.items?.some(i => !i.done && i.proof === proof))
+  if (!quests[0]?.items?.some(i => !i.done && i.proof === proof &&
+      (!kind || i.kind === kind)))
     return false;
   const before = levelFromXp(rec.xp || 0);
   const rankBefore = rankForLevel(before);
-  const r = completeQuest(rec, today, proof);
+  const r = completeQuest(rec, today, proof, proofKey, kind);
   if (!r.ok) return false;
+  if (msg.id) r.item.proofMsgId = msg.id;
   const q = r.quest;
   ctx.save();
   const newRank = await syncRankRole(msg.member, ctx);
@@ -151,16 +174,19 @@ async function finishQuest(msg, ctx, proof) {
     await announceRankUp(msg.guild, ctx, msg.author,
       { oldRank: rankBefore, rank: r.rank, level: r.level, xp: rec.xp })
       .catch(() => null);
-  // Items tick off silently; only the finished list posts a card
-  // (one quest message a day, plus this completion card).
+  // Each finished task gets a tick reaction on its proof (the
+  // share XP/coins already paid); only the finished list posts
+  // a card (one quest message a day, plus this completion card).
+  if (msg.react) await msg.react('✅').catch(() => {});
   if (!r.complete) return true;
   const ch = ctx.channelOf(msg.guild, 'quest');
-  const note = [`+${r.xp} XP · +${r.coins} coins`,
+  const note = [`+${r.totalXp ?? r.xp} XP · +${r.totalCoins ?? r.coins} coins in total`,
     r.level > before ? `Level up: level ${r.level}` : '',
     newRank ? `New rank: Rank ${newRank}` : ''].filter(Boolean).join('  ·  ');
   if (ch?.isTextBased())
     await ch.send(await questPayload(msg.author,
-      { ...q, xp: r.xp, coins: r.coins }, { done: true, note, ping: true }))
+      { ...q, xp: r.totalXp ?? r.xp, coins: r.totalCoins ?? r.coins },
+      { done: true, note, ping: true }))
       .catch(() => {});
   return true;
 }
@@ -215,25 +241,78 @@ export default {
         if (hour < 8 || db.questPostedDate === today) return;
         const ch = ctx.channelOf(guild, 'quest');
         if (!ch?.isTextBased()) return;
-        db.questPostedDate = today; ctx.save();
+        // Track who already got today's card; the day is marked
+        // done only after the loop, so a crash/send failure
+        // mid-loop retries the rest next tick instead of nobody
+        // getting a card that day.
+        if (db.questPostedFor?.date !== today)
+          db.questPostedFor = { date: today, ids: [] };
         // No guide embed here (da, 2026-12-30): the quest system
         // is explained in the entrance Guide. Morning = quest
         // cards only.
         for (const [id, rec] of Object.entries(db.users)) {
           if (!activeGoals(rec).length) continue; // only set-up players get a quest ping
-          const quests = todaysQuests(rec, id, today);
-          const q = nextQuest(quests);
-          if (q.done) continue;
-          const user = guild.members.cache.get(id)?.user
-            || ctx.client.users.cache.get(id)
-            || await ctx.client.users.fetch(id).catch(() => null)
-            || { id, username: 'member' };
-          await ch.send(await questPayload(user, q,
-            { ping: true })).catch(() => {});
+          if (db.questPostedFor.ids.includes(id)) continue;
+          try {
+            const quests = todaysQuests(rec, id, today);
+            const q = nextQuest(quests);
+            if (q.done) { db.questPostedFor.ids.push(id); continue; }
+            const user = guild.members.cache.get(id)?.user
+              || ctx.client.users.cache.get(id)
+              || await ctx.client.users.fetch(id).catch(() => null)
+              || { id, username: 'member' };
+            await ch.send(await questPayload(user, q, { ping: true }));
+            db.questPostedFor.ids.push(id);
+            ctx.save(); // crash after this cannot re-ping them
+            // Penalty may have dropped their rank: sync role/nick.
+            const m = guild.members.cache.get(id);
+            if (m) await syncRankRole(m, ctx).catch(() => {});
+          } catch (e) {
+            // One member's card failing never stops the rest.
+            logger.error('quest-daily-user', id, e.message);
+          }
         }
+        db.questPostedDate = today;
         ctx.save();
       } catch (e) { logger.error('quest-daily', e.message); }
     };
+    // Proof message deleted -> that task un-ticks; if the quest
+    // reward was already paid, it is taken back (floor 0).
+    ctx.client.on(Events.MessageDelete, async (msg) => {
+      try {
+        if (!msg?.id || msg.guild?.id !== ctx.config.guildId) return;
+        const db = ctx.getDb();
+        for (const rec of Object.values(db.users || {})) {
+          const q = rec.game?.quests?.find(x => Array.isArray(x.items) &&
+            x.items.some(i => i.done && i.proofMsgId === msg.id));
+          if (!q) continue;
+          const item = q.items.find(i => i.done && i.proofMsgId === msg.id);
+          revokeQuestItem(rec, q, item);
+          ctx.save();
+          break;
+        }
+      } catch (e) { logger.error('proof-delete', e.message); }
+    });
+    // Member leaves the server: leave their guild too, leader
+    // passes on, empty guild is removed — no stuck guilds.
+    ctx.client.on(Events.GuildMemberRemove, async (member) => {
+      try {
+        if (member.guild.id !== ctx.config.guildId || member.user.bot) return;
+        const db = ctx.getDb(), rec = db.users?.[member.id];
+        if (rec?.game?.guild) { leaveGuild(db, member.id, rec); ctx.save(); }
+      } catch (e) { logger.error('guild-leave-cleanup', e.message); }
+    });
+    // Manual nickname change: put the rank back right away.
+    ctx.client.on(Events.GuildMemberUpdate, async (oldM, newM) => {
+      try {
+        if (newM.guild.id !== ctx.config.guildId || newM.user.bot) return;
+        if (oldM.nickname === newM.nickname) return;
+        const level = levelFromXp(ctx.getDb().users[newM.id]?.xp || 0);
+        if (newM.nickname !== nicknameWithRank(newM.displayName,
+            rankForLevel(level)))
+          await syncRankRole(newM, ctx);
+      } catch {}
+    });
     ctx.client.once(Events.ClientReady, () => {
       // Delete the old guide embed(s) left in #quest, then the
       // normal morning quest cards.
@@ -243,12 +322,15 @@ export default {
           await cleanupOldQuestGuides(guild, ctx)
             .catch(e => logger.error('quest-guide-cleanup', e.message));
       }, 10_000);
-      setTimeout(tick, 15_000); setInterval(tick, 3600e3).unref?.();
+      setTimeout(tick, 15_000); setInterval(tick, 600e3).unref?.();
     });
     // Bump/vote coins: listing bot success message mentions the member.
     ctx.client.on(Events.MessageCreate, async (msg) => {
       try {
-        if (!msg.author.bot || !msg.guild || msg.guild.id !== ctx.config.guildId) return;
+        // Only the real DISBOARD / Top.gg bots pay coins — any
+        // other bot/webhook saying "bump done" pays nothing.
+        if (![DISBOARD_BOT_ID, TOPGG_BOT_ID].includes(msg.author.id) ||
+            !msg.guild || msg.guild.id !== ctx.config.guildId) return;
         const text = (msg.content + ' ' + (msg.embeds?.[0]?.description || '')).toLowerCase();
         const kind = /bump/.test(text) && /done|success|bumped/.test(text) ? 'bump'
           : /vote|voted/.test(text) ? 'vote' : null;
@@ -285,19 +367,68 @@ export default {
     if (msg.author.bot) return true;
     const inChan = (key) => { const id = ctx.channelId(msg.guild, key);
       return msg.channel.id === id || msg.channel.parentId === id; };
-    if (inChan('progress') && hasProgressPhoto(msg))
-      await finishQuest(msg, ctx, 'progress-photo');
+    if (inChan('progress') && hasProgressPhoto(msg)) {
+      // One distinct photo completes one task. The content hash
+      // stops the same photo (re-uploaded, renamed) counting
+      // again today or on a later day.
+      const atts = [...(msg.attachments?.values?.() || [])]
+        .filter(a => hasProgressPhoto([a])).slice(0, 4);
+      for (const att of atts) {
+        let key = null;
+        try {
+          const res = await fetch(att.url,
+            { signal: AbortSignal.timeout(8000) });
+          if (res.ok) {
+            const buf = Buffer.from(await res.arrayBuffer());
+            if (buf.length) key = 'photo:' +
+              createHash('sha256').update(buf).digest('hex');
+          }
+        } catch { /* no key: still counts once via item state */ }
+        // A caption naming the task ("study", "body"...) ticks
+        // that exact task, so the claim is checkable; no caption
+        // ticks the first unfinished photo task as before.
+        const caption = String(msg.content || '').toLowerCase();
+        const kinds = ['body', 'fitness', 'study', 'chess', 'habits',
+          'coding', 'reading', 'discipline', 'music', 'language',
+          'business', 'art', 'exam', 'writing', 'money', 'mindfulness'];
+        const named = kinds.find(k =>
+          new RegExp(`\\b${k}\\b`).test(caption));
+        await finishQuest(msg, ctx, 'progress-photo', key, named || null);
+      }
+    }
     else if (inChan('help') && msg.channel.isThread?.()) {
       const starter = await msg.channel.fetchStarterMessage().catch(() => null);
-      if (helpProofOk({ words: msg.content.trim().split(/\s+/).filter(Boolean).length,
-        isOwnPost: starter?.author?.id === msg.author.id }))
-        await finishQuest(msg, ctx, 'help-reply');
-    } else if (inChan('progress') && msg.reference?.messageId) {
+      // Starter must be fetched and be someone else (not own
+      // post, not a bot) — unknown never counts as proof.
+      if (starter && !starter.author.bot &&
+          helpProofOk({ text: msg.content,
+            isOwnPost: starter.author.id === msg.author.id })) {
+        // Same helper -> same person counts once a week, and the
+        // account asking must not be brand new: alt-pair farming
+        // gets much slower (identity itself cannot be proven).
+        const rec = ctx.user(msg.author.id);
+        const g = ensureGame(rec);
+        g.helpProofPairs ??= {};
+        const lastPair = g.helpProofPairs[starter.author.id] || 0;
+        const starterAge = Date.now() -
+          (starter.author.createdTimestamp || 0);
+        if (Date.now() - lastPair >= 7 * 86_400_000 &&
+            starterAge >= 7 * 86_400_000) {
+          const done = await finishQuest(msg, ctx, 'help-reply',
+            `msg:${msg.id}`);
+          if (done) { g.helpProofPairs[starter.author.id] = Date.now(); ctx.save(); }
+        }
+      }
+    }
+    // Separate check: a progress photo that is also a reply can
+    // complete both its photo task and the reply task.
+    if (inChan('progress') && msg.reference?.messageId) {
       const replied = await msg.channel.messages.fetch(msg.reference.messageId).catch(() => null);
-      if (replyProofOk({ repliedAuthorId: replied?.author?.id, userId: msg.author.id }))
-        await finishQuest(msg, ctx, 'progress-reply');
-    } else if (inChan('quest') && msg.content.trim().split(/\s+/).filter(Boolean).length >= 4)
-      await finishQuest(msg, ctx, 'plan-message');
+      if (replied && !replied.author.bot &&
+          replyProofOk({ repliedAuthorId: replied.author.id, userId: msg.author.id,
+            text: msg.content }))
+        await finishQuest(msg, ctx, 'progress-reply', `msg:${msg.id}`);
+    }
     return true;
   },
   async onButton(interaction, ctx) {
@@ -328,36 +459,64 @@ export default {
           desc: 'This shop belongs to someone else. Run `/coins shop` for your own.' }));
         return true;
       }
-      const owned = ownedPerks(ctx.user(interaction.user.id))
-        .some(x => x.id === perk.id);
-      const modal = new ModalBuilder().setCustomId(`shop:buy:${perk.id}`)
+      const rec = ctx.user(interaction.user.id);
+      const owned = ownedPerks(rec).some(x => x.id === perk.id);
+      if (perk.repeatable) {
+        const r = buyPerk(rec, perk.id, 'star');
+        if (!r.ok) {
+          await interaction.reply(cardPayload(ctx, { flags: 64,
+            title: 'coin shop',
+            desc: `Not enough coins. A prestige star costs **${r.price}**, you have **${r.balance}**.` }));
+          return true;
+        }
+        ctx.save();
+        await interaction.reply(cardPayload(ctx, { flags: 64,
+          title: 'prestige star',
+          desc: `★ You now have **${r.prestige} prestige star${r.prestige === 1 ? '' : 's'}** on your hunter card.\nCoins left: **${r.balance}**` }));
+        return true;
+      }
+      const nonce = Date.now().toString(36);
+      const g = ensureGame(rec);
+      g.modalNonce = { ...(g.modalNonce || {}), [perk.id]: nonce };
+      ctx.save();
+      const modal = new ModalBuilder()
+        .setCustomId(`shop:buy:${perk.id}:${nonce}`)
         .setTitle(owned ? `Edit ${perk.name} (free)` : `Purchase ${perk.name}`)
         .addComponents(new ActionRowBuilder().addComponents(
           new TextInputBuilder().setCustomId('value').setLabel(
             perk.id === 'colour' ? 'Colour hex, like #7c5cff'
             : perk.id === 'ring' ? 'Ring colour hex, like #7c5cff'
-            : perk.id === 'photo' ? 'Photo link (https image)'
+            : perk.id === 'photo' ? 'Photo link (https image, square best)'
             : perk.id === 'bio' ? 'Your card bio' : 'Your card title')
             .setStyle(perk.id === 'bio' ? TextInputStyle.Paragraph : TextInputStyle.Short)
             .setRequired(true)
-            .setMaxLength(perk.id === 'photo' ? 500 : perk.id === 'bio' ? 120 : 80)));
+            .setMaxLength(perk.id === 'photo' ? 500 : perk.id === 'bio' ? 50 : 40)));
       await interaction.showModal(modal);
       return true;
     }
     // Quest options buttons: quest:today:<owner>,
     // quest:start:<owner>, quest:options:<owner>,
-    // quest:goal:<goal>[:<owner>] (the owner-less form is the
-    // pre-options picker, still honoured for the tapper).
+    // quest:goal:<goal>:<owner>. Owner-less buttons from old
+    // cards are dead: they open nothing and change nothing.
     const questBtn = /^quest:(today|options|goal|start)(?::([a-z]+))?(?::([^:]+))?$/
       .exec(id);
     if (!questBtn || (questBtn[1] === 'goal') !== !!questBtn[2])
       return false;
     const [, action, goal, ownerId] = questBtn;
     if (action === 'goal' && !GOALS.includes(goal)) return false;
+    if (!ownerId) {
+      await interaction.reply(cardPayload(ctx, { flags: 64,
+        title: 'quest options',
+        desc: 'This is an old quest card. Run `/quest-list` for your current options.' }));
+      return true;
+    }
     if (ownerId && ownerId !== interaction.user.id) {
       await interaction.reply(cardPayload(ctx, { flags: 64,
         title: 'quest options',
-        desc: `This quest card belongs to <@${ownerId}>. Run \`/quest-list\` for your own options.` }));
+        desc: `This quest card belongs to <@${ownerId}>. Tap below for your own options.`,
+        components: ctx.buttons([actionButton(
+          `quest:options:${interaction.user.id}`,
+          'Open my quest options', 'Primary')]) }));
       return true;
     }
     // Acknowledge first: rank sync + card render can pass Discord's
@@ -412,18 +571,36 @@ export default {
     if (!id.startsWith('shop:buy:')) return false;
     const rec = ctx.user(interaction.user.id);
     const perkId = id.split(':')[2];
-    const value = interaction.fields.getTextInputValue('value');
-    if (perkId === 'photo' && !(await fetchCardPhoto(value))) {
+    const nonce = id.split(':')[3];
+    if (nonce && rec.game?.modalNonce?.[perkId] &&
+        rec.game.modalNonce[perkId] !== nonce) {
       await interaction.reply(cardPayload(ctx, { flags: 64,
         title: 'coin shop',
-        desc: 'That photo link did not load as an image, so nothing was charged. Use a direct https image link.' }));
+        desc: 'A newer edit window replaced this one, so nothing was changed or charged.' }));
       return true;
     }
+    const value = interaction.fields.getTextInputValue('value');
+    let photoBuf = null;
+    if (perkId === 'photo') {
+      photoBuf = await fetchCardPhoto(value);
+      if (!photoBuf || isGif(photoBuf)) {
+        await interaction.reply(cardPayload(ctx, { flags: 64,
+          title: 'coin shop',
+          desc: photoBuf
+            ? 'GIF photos are not supported on the card — use a PNG or JPG image link. Nothing was charged.'
+            : 'That photo link did not load as an image, so nothing was charged. Use a direct https image link.' }));
+        return true;
+      }
+    }
     const r = buyPerk(rec, perkId, value);
+    if (r.ok && perkId === 'photo' && photoBuf)
+      rec.game.card.photoHash = photoHash(photoBuf);
     if (!r.ok) {
       await interaction.reply(cardPayload(ctx, { flags: 64,
         title: 'coin shop', desc: r.reason === 'not-enough'
           ? `Not enough coins. This costs **${r.price}**, you have **${r.balance}**.\nEarn coins: quest +20, bump +10, vote +15.`
+          : r.reason === 'too-long' ? `That is too long — keep it under **${r.limit}** characters. Nothing was charged.`
+          : r.reason === 'photo-link-expires' ? 'Discord photo links expire in about a day, so your card photo would break. Use a permanent https image link. Nothing was charged.'
           : 'That value does not work. Bio/title: short text. Colour/ring: hex like #7c5cff. Photo: https image link.' }));
       return true;
     }
@@ -495,21 +672,35 @@ export default {
           { ownerId: interaction.user.id, owned: ownedPerks(rec).map(x => x.id) }));
       if (sub === 'buy') {
         const perkId = interaction.options.getString('perk', true);
-        const value = interaction.options.getString('value', true);
-        if (perkId === 'photo' && !(await fetchCardPhoto(value)))
-          return reply('coin shop',
-            'That photo link did not load as an image, so nothing was charged. Use a direct https image link.');
+        const value = interaction.options.getString('value', false) || 'star';
+        let photoBuf = null;
+        if (perkId === 'photo') {
+          photoBuf = await fetchCardPhoto(value);
+          if (!photoBuf || isGif(photoBuf))
+            return reply('coin shop', photoBuf
+              ? 'GIF photos are not supported on the card — use a PNG or JPG image link. Nothing was charged.'
+              : 'That photo link did not load as an image, so nothing was charged. Use a direct https image link.');
+        }
         const r = buyPerk(rec, perkId, value);
+        if (r.ok && perkId === 'photo' && photoBuf)
+          rec.game.card.photoHash = photoHash(photoBuf);
         if (!r.ok) return reply('coin shop',
           r.reason === 'not-enough' ? `Not enough coins. This costs **${r.price}**, you have **${r.balance}**.\nEarn coins: quest +20, bump +10, vote +15.`
+            : r.reason === 'too-long' ? `That is too long — keep it under **${r.limit}** characters. Nothing was charged.`
+            : r.reason === 'photo-link-expires' ? 'Discord photo links expire in about a day, so your card photo would break. Use a permanent https image link. Nothing was charged.'
             : 'That value does not work. Bio/title: short text. Colour/ring: hex like #7c5cff. Photo: https image link.');
         ctx.save();
         return reply(r.alreadyOwned ? 'perk updated' : 'perk added',
           `**${r.perk.name}** is on your hunter card now.${r.alreadyOwned ? ' Editing is free — no coins charged.' : ''}\nCoins left: **${r.balance}**\nSee it: \`/profile show\` · Change it any time: \`/profile edit\``);
       }
+      const ownedIds = ownedPerks(rec).map(x => x.id);
+      const nextPerk = SHOP.find(x => !x.repeatable &&
+        !ownedIds.includes(x.id));
+      const fmtWait = (ms) => ms <= 0 ? 'ready now'
+        : `in ${Math.floor(ms / 3600e3)}h ${Math.ceil(ms % 3600e3 / 60e3)}m`;
       return interaction.reply({ allowedMentions: { parse: [] },
         embeds: [ctx.embed('your coins',
-          `🪙 **${g.coins} coins**\n\nEarn: quest complete +20 · bump +10 · vote +15\nSpend: \`/coins shop\``,
+          `🪙 **${g.coins} coins**\n\nEarn: quest tasks pay coins as you finish them, plus a completion bonus · bump +10 · vote +15\n${nextPerk ? `Next perk: **${nextPerk.name}** — ${Math.min(g.coins, nextPerk.price)} of ${nextPerk.price} coins.\n` : 'You own every card perk. Prestige stars in the shop keep coins useful.\n'}Bump coins ${fmtWait(coinReadyInMs(rec, 'bump'))} · Vote coins ${fmtWait(coinReadyInMs(rec, 'vote'))}\nSpend: \`/coins shop\``,
           { image: 'attachment://coins.png' })],
         files: [{ attachment: coinsCardPng({ username: interaction.user.username,
           coins: g.coins, avatar: await fetchAvatar(interaction.user) }),
@@ -519,37 +710,113 @@ export default {
     // guild
     if (sub === 'create' || sub === 'join') {
       const name = interaction.options.getString('name', true);
-      const r = sub === 'create' ? createGuild(db, interaction.user.id, name, rec)
+      // Joining while in another guild switches in one step.
+      const r = sub === 'create'
+        ? createGuild(db, interaction.user.id, name, rec)
+        : g.guild ? switchGuild(db, interaction.user.id, name, rec)
         : joinGuild(db, interaction.user.id, name, rec);
-      if (!r.ok) return reply('guild',
-        { 'already-in-guild': 'You are already in a guild. `/guild leave` first.',
-          'name-taken': 'That guild name is taken. Pick another name.',
-          'bad-name': 'Guild name: 2-24 letters, numbers, space or dash.',
-          'not-found': 'No guild with that name. Check the name, or `/guild create` your own.',
-          full: 'That guild is full (30 members).' }[r.reason] || 'Something went wrong.');
+      if (!r.ok) {
+        ctx.save();
+        return reply('guild',
+          r.reason === 'full'
+            ? `That guild is full (30 members). You are **#${r.position} on the waitlist** — you join automatically when a seat opens.`
+            : { 'already-in-guild': 'You are already in that guild.',
+              'name-taken': 'That guild name is taken, or too similar to an existing guild. Pick another name.',
+              'bad-name': 'Guild name: 2-24 letters, numbers, space or dash.',
+              'not-found': 'No guild with that name. Check the name, or `/guild create` your own.',
+              }[r.reason] || 'Something went wrong.');
+      }
       ctx.save();
-      // Guild server-activity quest item proof.
-      await finishQuest({ author: interaction.user,
-        member: interaction.member, guild: interaction.guild,
-        createdAt: new Date() }, ctx, 'guild').catch(() => {});
+      // Guild quest proof: joining a guild with people, or
+      // inviting someone, counts. Creating a solo guild alone
+      // does not — the task says build it with someone, and
+      // create+leave farming must not tick it.
+      if (sub === 'join' && r.guild.members.length >= 2)
+        await finishQuest({ author: interaction.user,
+          member: interaction.member, guild: interaction.guild,
+          createdAt: new Date() }, ctx, 'guild',
+          `guild-join:${today}`).catch(() => {});
       await interaction.deferReply();
-      return interaction.editReply(await guildPayload(ctx, db, r.guild, 0));
+      const payload = await guildPayload(ctx, db, r.guild, 0);
+      if (sub === 'create')
+        payload.content = 'Guild created. Invite a friend with `/guild invite` — a guild quest task counts when someone joins or you invite them.';
+      else if (r.from)
+        payload.content = `You left **${r.from}** and joined **${r.guild.name}**.`;
+      return interaction.editReply(payload);
     }
     if (sub === 'leave') {
       const r = leaveGuild(db, interaction.user.id, rec); ctx.save();
       return reply('guild', r.ok ? `You left **${r.name}**.` : 'You are not in a guild.');
     }
+    if (sub === 'rename') {
+      const name = interaction.options.getString('name', true);
+      const r = renameGuild(db, interaction.user.id, name, rec);
+      ctx.save();
+      return reply('guild', r.ok ? `Guild renamed to **${r.guild.name}**.`
+        : { 'leader-only': 'Only the guild leader can rename the guild.',
+            'not-in-guild': 'You are not in a guild.',
+            'name-taken': 'That name is taken, or too similar to an existing guild.',
+            'bad-name': 'Guild name: 2-24 letters, numbers, space or dash.',
+            }[r.reason] || 'Something went wrong.');
+    }
+    if (sub === 'delete') {
+      const r = deleteGuild(db, interaction.user.id, rec);
+      ctx.save();
+      return reply('guild', r.ok
+        ? `Guild **${r.name}** deleted. Members are free to join or create another guild.`
+        : r.reason === 'leader-only'
+          ? 'Only the guild leader can delete the guild. `/guild leave` to leave it yourself.'
+          : 'You are not in a guild.');
+    }
+    if (sub === 'kick' || sub === 'transfer') {
+      const target = interaction.options.getUser('user', true);
+      const r = sub === 'kick'
+        ? kickGuildMember(db, interaction.user.id, target.id, rec)
+        : transferGuild(db, interaction.user.id, target.id, rec);
+      ctx.save();
+      return reply('guild', r.ok
+        ? sub === 'kick'
+          ? `**${target.username}** was removed from **${r.guild.name}**.`
+          : `**${target.username}** is now the leader of **${r.guild.name}**.`
+        : { 'leader-only': 'Only the guild leader can do that.',
+            'not-in-guild': 'You are not in a guild.',
+            'not-member': `**${target.username}** is not in your guild.`,
+            'cannot-kick-self': 'You cannot kick yourself. `/guild leave` or `/guild delete` instead.',
+            }[r.reason] || 'Something went wrong.');
+    }
+    if (sub === 'top') {
+      const rows = guildLeaderboard(db).slice(0, 10);
+      return reply('guild leaderboard', rows.length
+        ? rows.map((r, i) =>
+            `**#${i + 1} ${r.guild.name}** — ${r.xp.toLocaleString('en-US')} guild XP · ${r.members} member${r.members === 1 ? '' : 's'}`)
+            .join('\n') +
+          '\n\nGuild XP counts what members earn while in the guild.'
+        : 'No guilds yet. `/guild create` starts the first one.');
+    }
     if (sub === 'invite') {
       const target = interaction.options.getUser('user', true);
       const guild = g.guild && db.guilds?.[g.guild];
       if (!guild) return reply('guild', 'Join or create a guild first: `/guild create`.');
+      if (target.bot || target.id === interaction.user.id)
+        return reply('guild invite', 'Invite a real member — not yourself or a bot.');
+      if (guild.members.includes(target.id))
+        return reply('guild invite', `**${target.username}** is already in **${guild.name}**.`);
+      // One invite ping per person per day: no invite spam.
+      g.inviteAt ??= {};
+      if (Date.now() - (g.inviteAt[target.id] || 0) < 86_400_000)
+        return reply('guild invite', `You already invited **${target.username}** today. Give them time to reply.`);
       const ch = ctx.channelOf(interaction.guild, 'guilds') || ctx.channelOf(interaction.guild, 'quest');
+      let sent = false;
       if (ch?.isTextBased())
-        await ch.send({ allowedMentions: { parse: [], users: [target.id] },
-          content: `🛡️ <@${target.id}> — <@${interaction.user.id}> invites you to guild **${guild.name}**. Join: \`/guild join name:${guild.name}\`` }).catch(() => {});
+        sent = await ch.send({ allowedMentions: { parse: [], users: [target.id] },
+          content: `🛡️ <@${target.id}> — <@${interaction.user.id}> invites you to guild **${guild.name}**. Join: \`/guild join name:${guild.name}\`` })
+          .then(() => true).catch(() => false);
+      if (!sent) return reply('guild invite', 'The invite could not be sent. Try again in a bit.');
+      g.inviteAt[target.id] = Date.now(); ctx.save();
       await finishQuest({ author: interaction.user,
         member: interaction.member, guild: interaction.guild,
-        createdAt: new Date() }, ctx, 'guild').catch(() => {});
+        createdAt: new Date() }, ctx, 'guild',
+        `guild-invite:${today}:${target.id}`).catch(() => {});
       return reply('guild invite sent', `Invite sent to **${target.username}** for guild **${guild.name}**.`);
     }
     // info

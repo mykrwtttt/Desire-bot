@@ -61,7 +61,13 @@ async function seedFromRoles(guild, ctx) {
     }
     const rec = ctx.user(member.id);
     const floor = xpForLevel(roleLevel);
-    if (roleLevel && rec.xp < floor) { rec.xp = floor; rec.seededFromRole = roleLevel; seeded++; }
+    // Seed ONCE (Lurkr migration): a later penalty/admin drop
+    // below the floor must never be undone on restart.
+    if (roleLevel && rec.xp < floor && !rec.seededFromRole &&
+        !rec.levelSeeded) {
+      rec.xp = floor; rec.seededFromRole = roleLevel;
+      rec.levelSeeded = true; seeded++;
+    }
     // Sync reward roles to their (seeded/existing) level on boot.
     await syncRewardRoles(member, levelFromXp(rec.xp), ctx);
   }
@@ -83,7 +89,7 @@ function rankOf(db, id) {
 // (lvl 5/10), rank role, nickname rank, rank-up announcement, log.
 export async function applyXpChange(interaction, ctx, target, newXp) {
   const rec = ctx.user(target.id); const before = rec.xp || 0;
-  rec.xp = Math.max(0, Math.floor(newXp));
+  rec.xp = Math.min(xpForLevel(200), Math.max(0, Math.floor(newXp)));
   if (rec.seededFromRole && rec.xp < xpForLevel(rec.seededFromRole))
     delete rec.seededFromRole; // boot seeding must not undo the admin
   ctx.save();
@@ -113,12 +119,14 @@ export async function resetAllLevels(guild, ctx, byTag = '') {
   const db = ctx.getDb();
   for (const rec of Object.values(db.users || {})) {
     rec.xp = 0; delete rec.seededFromRole; rec.lastXpHash = null;
+    delete rec.progressLevelUpDay; delete rec.xpDay; rec.lastXpAt = 0;
   }
   const members = await guild.members.fetch().catch(() => guild.members.cache);
   const list = [...members.values()].filter(m => !m.user.bot);
   for (const m of list) {
     const rec = ctx.user(m.id);
     rec.xp = 0; delete rec.seededFromRole; rec.lastXpHash = null;
+    delete rec.progressLevelUpDay; delete rec.xpDay; rec.lastXpAt = 0;
   }
   ctx.save();
   let rolesRemoved = 0, failed = 0;
@@ -160,7 +168,10 @@ export default {
   },
   async onMessage(msg, ctx) {
     const { config, user, save, embed, SEP, roleOf, channelOf, channelId } = ctx;
-    const rec = user(msg.author.id), now = Date.now();
+    const now = Date.now();
+    // Read-only until a real progress photo: chat must not
+    // create empty records that fill the leaderboard.
+    let rec = ctx.getDb?.().users?.[msg.author.id] || {};
     if (msg.webhookId || msg.system || msg.content.startsWith('!')) return true;
     const inChan = (key) => { const id = channelId(msg.guild, key);
       return !!id && (msg.channel.id === id || msg.channel.parentId === id); };
@@ -171,12 +182,43 @@ export default {
     // Already levelled up from a progress photo today (IST): no more
     // progress XP today. Checked first so it burns no cooldown/cap;
     // the streak module still counts the photo.
-    if (progressXpCapped(rec, istDateString())) return true;
-    if (!canGainXp(rec.lastXpAt, now, config.xpCooldownSec * 1000)) return true;
-    const hash = contentHash(msg.content) ||
-      attachments.map(a => `${a.name || ''}:${a.size || ''}`).join(',');
-    if (hash && hash === rec.lastXpHash) return true; // same photo reposted
-    if (!dailyCap(rec, 'xpDay', istDateString(), XP_DAILY_GAIN_CAP)) return true;
+    if (progressXpCapped(rec, istDateString())) {
+      // Tell them once a day instead of silent no-XP.
+      if (rec.xpCapNoticeDay !== istDateString() && rec.xp !== undefined) {
+        rec.xpCapNoticeDay = istDateString(); save();
+        await msg.reply({ allowedMentions: { parse: [] },
+          content: 'You already levelled up from a progress photo today, so progress photos give no more XP today. Your streak still counts, and quest XP still pays.' })
+          .catch(() => {});
+      }
+      return true;
+    }
+    const noticeOnce = async (key, text) => {
+      if (rec[key] === istDateString() || rec.xp === undefined) return;
+      rec[key] = istDateString(); save();
+      await msg.reply({ allowedMentions: { parse: [] }, content: text })
+        .catch(() => {});
+    };
+    if (!canGainXp(rec.lastXpAt, now, config.xpCooldownSec * 1000)) {
+      const wait = Math.max(1, Math.ceil(
+        (config.xpCooldownSec * 1000 - (now - (rec.lastXpAt || 0))) / 1000));
+      await noticeOnce('xpCooldownNoticeDay',
+        `Progress XP has a ${config.xpCooldownSec}-second cooldown — about ${wait}s left. Your streak and quest proof still count.`);
+      return true;
+    }
+    // Dedup on the photo itself, never the caption: same photo
+    // + new caption is still a repost.
+    const hash = attachments.map(a => `${a.name || ''}:${a.size || ''}`).join(',');
+    if (hash && hash === rec.lastXpHash) {
+      await noticeOnce('xpDupNoticeDay',
+        'That photo was already counted for progress XP. A new photo of new work earns XP again.');
+      return true;
+    }
+    rec = user(msg.author.id);
+    if (!dailyCap(rec, 'xpDay', istDateString(), XP_DAILY_GAIN_CAP)) {
+      await noticeOnce('xpDailyCapNoticeDay',
+        "You have reached today's progress XP limit. Your streak and quest XP still count.");
+      return true;
+    }
     rec.lastXpHash = hash;
     const gain = applyProgressXp(rec, istDateString(),
       xpGain(Math.random, config.xpMin, config.xpMax));
@@ -313,7 +355,7 @@ export default {
     const span = p.intoLevel + p.neededForNext;
     return interaction.reply({ allowedMentions: { parse: [] },
       files: [{ attachment: infoCardPng({ title: `level ${p.level}`,
-        lines: [target.username, `Rank #${position} of ${total}`,
+        lines: [target.username, `Position #${position} of ${total}`,
           `${p.xp} XP total`,
           `${p.neededForNext} XP to level ${p.level + 1}`] }),
         name: 'level.png' }],

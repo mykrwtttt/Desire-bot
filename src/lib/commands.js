@@ -88,7 +88,7 @@ export const COMMANDS = [
       choices: [{ name: 'welcome', value: 'welcome' }, { name: 'leave', value: 'leave' },
         { name: 'greet', value: 'greet' }] }] },
   { name: 'quest', description: 'Today\'s quest list (first time: pick your goals)' },
-  { name: 'quest-list', description: 'Quest options: pick your goals for tomorrow' },
+  { name: 'quest-list', description: 'Quest options: pick your goals (more goals, more tasks)' },
   // Separate command, not /quest test: a subcommand would remove plain
   // /quest for members, and this stays hidden from non-admins.
   { name: 'quest-test', description: 'Admin only: preview the quest card (no XP/coins, no quest change)' },
@@ -97,14 +97,19 @@ export const COMMANDS = [
     sub('shop', 'Card perks you can buy'),
     sub('buy', 'Buy a card perk', [
       { name: 'perk', description: 'Perk', type: 3, required: true,
-        choices: ['bio','title','colour','ring','photo'].map(g => ({ name: g, value: g })) },
-      { name: 'value', description: 'Your text / hex colour / https photo link', type: 3, required: true, max_length: 500 }])] },
+        choices: ['bio','title','colour','ring','photo','prestige'].map(g => ({ name: g, value: g })) },
+      { name: 'value', description: 'Your text / hex colour / https photo link (not needed for prestige)', type: 3, required: false, max_length: 500 }])] },
   { name: 'guild', description: 'Guilds: group with friends, level up together', options: [
     sub('create', 'Make your guild', [{ name: 'name', description: 'Guild name', type: 3, required: true, max_length: 24 }]),
     sub('join', 'Join a guild', [{ name: 'name', description: 'Guild name', type: 3, required: true, max_length: 24 }]),
     sub('leave', 'Leave your guild'),
     sub('info', 'Your guild members and XP'),
-    sub('invite', 'Invite a friend to your guild', [userOpt()])] },
+    sub('invite', 'Invite a friend to your guild', [userOpt()]),
+    sub('top', 'Guild leaderboard'),
+    sub('rename', 'Leader: rename your guild', [{ name: 'name', description: 'New guild name', type: 3, required: true, max_length: 24 }]),
+    sub('kick', 'Leader: remove a member', [userOpt()]),
+    sub('transfer', 'Leader: hand leadership to a member', [userOpt()]),
+    sub('delete', 'Leader: delete your guild')] },
   { name: 'announce', description: 'Staff only: post an announcement', options: [
     { name: 'message', description: 'Announcement text (markdown links work)', type: 3, required: true, max_length: 2000 },
     { name: 'channel', description: 'Channel to post in (default: #news)', type: 7, required: false, channel_types: [0, 5] },

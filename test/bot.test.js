@@ -401,7 +401,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     assert.match(guide,new RegExp(`<#${ch}>`));
   // Quest system explained in full in the guide (da, 2026-12-30) —
   // the morning guide embed in #quest is gone, this is its home.
-  for(const c of ['daily quest — how Desire works','tap as many goals as you like','Start quest',"today's list",'/quest-list',"tomorrow's quest",'Every morning','4 tasks','match your rank','about 1 hour of study','SS** up to 6 hours','no proof, no XP','+50 XP and +20 coins','-20 XP','15–25 XP','level you up only **once a day**','Chat gives no XP','quest +20, bump +10, vote +15','/coins shop','Bought once, editing is free','/guild create'])
+  for(const c of ['daily quest — how Desire works','tap as many goals as you like','Start quest',"today's list",'/quest-list','next quest that has not started','Every morning','More goals picked = more tasks','Total load matches your rank','SS** about 6 hours in total','no proof, no XP','+50 XP and +20 coins','-20 XP','15–25 XP','level you up only **once a day**','Chat gives no XP','quest tasks and completion bonus, bump +10, vote +15','/coins shop','Bought once, editing is free','/guild create'])
     assert.ok(guide.includes(c),c);
   // Trimmed guide: every split chunk still fits Discord's 4096
   // embed limit with real channel mentions.
@@ -1457,11 +1457,11 @@ test('strict links: every channel except promotion, photo-only streak',()=>{
       assert.match(src,/only in (?:#promotion|\$\{mention)|except #promotion|Links belong here only/,f);
   }
   // Photo-only streak matrix.
-  const att=(name,contentType,size=100)=>({name,contentType,size});
+  const att=(name,contentType,size=50000)=>({name,contentType,size});
   assert.equal(isProgressPhoto(att('a.png','image/png')),true);
   assert.equal(isProgressPhoto(att('a.jpg','image/jpeg')),true);
   assert.equal(isProgressPhoto(att('a.webp','image/webp')),true);
-  assert.equal(isProgressPhoto(att('a.gif','image/gif')),true);
+  assert.equal(isProgressPhoto(att('a.gif','image/gif')),false); // gif is not proof
   assert.equal(isProgressPhoto(att('a.mp4','video/mp4')),false);
   assert.equal(isProgressPhoto(att('a.pdf','application/pdf')),false);
   assert.equal(isProgressPhoto(att('a.png','')),true); // extension fallback

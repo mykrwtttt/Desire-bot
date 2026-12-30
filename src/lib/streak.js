@@ -58,16 +58,25 @@ export function nextProgressStreak(rec = {}, today) {
   return { count, lastDate: today, best: Math.max(prevBest, count),
     alreadyToday: false, reset: diff !== null && diff > 1 && prevCount > 0 };
 }
-// Photo-only streak: an image attachment (png/jpg/jpeg/webp/gif/avif).
+// Photo-only streak: a real image attachment (png/jpg/jpeg/webp/avif).
 // Video, audio, files, stickers, embeds and image links do not count.
 const PHOTO_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg',
-  'image/webp', 'image/gif', 'image/avif']);
-const PHOTO_EXT = /\.(?:png|jpe?g|webp|gif|avif)$/i;
+  'image/webp', 'image/avif', 'image/heic', 'image/heif']);
+const PHOTO_EXT = /\.(?:png|jpe?g|webp|avif|heic|heif)$/i;
 export function isProgressPhoto(att) {
   if (!att) return false;
+  // A GIF meme / 1x1 / tiny sticker-sized image is not proof of
+  // work. Real photos and screenshots are far bigger than this.
+  if (att.width && att.height && (att.width < 200 || att.height < 200))
+    return false;
+  if (att.size && att.size < 8 * 1024) return false;
   const type = String(att.contentType || '').toLowerCase().split(';')[0].trim();
-  if (type) return PHOTO_TYPES.has(type);
-  return PHOTO_EXT.test(String(att.name || att.url || '').split(/[?#]/)[0]);
+  if (PHOTO_TYPES.has(type)) return true;
+  // Wrong/generic contentType (octet-stream) with a real photo
+  // name still counts; a video type never does.
+  if (type.startsWith('video/') || type.startsWith('audio/')) return false;
+  return PHOTO_EXT.test(String(att.name || '').split(/[?#]/)[0]) ||
+    PHOTO_EXT.test(String(att.url || '').split(/[?#]/)[0]);
 }
 export function hasProgressPhoto(msgOrAttachments) {
   const atts = msgOrAttachments?.attachments ?? msgOrAttachments;
@@ -102,7 +111,7 @@ export function streakNoticeText(kind, r, author) {
     return `Your streak has started again\n\nStarting again from **Day 1** — post a photo tomorrow to reach Day 2.\n\n» Best streak: **${r.best} days**`;
   if (r.count === 1)
     return `Your streak has started — **Day 1**\n\nPost a progress photo again tomorrow — that makes **Day 2**.\n\n» Best streak: **${r.best} days**`;
-  return `Your streak has started for today — **Day ${r.count}** ${streakFlame(r.count)}\n\nCome back tomorrow — Day ${r.count + 1} is waiting for you.\n\n» Best streak: **${r.best} days**`;
+  return `Your streak has started for today — **Day ${r.count}** ${streakFlame(r.count)}\n\nCome back tomorrow — Day ${r.count + 1} is waiting for you. The streak day resets at midnight IST (India time).\n\n» Best streak: **${r.best} days**`;
 }
 export function effectiveStreak(s = {}, today) {
   if (!s.lastDate || s.lastDate < STREAK_EPOCH || s.lastDate > today) return 0;

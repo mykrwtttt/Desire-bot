@@ -71,6 +71,10 @@ async function sweep(ctx) {
   const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
   if (!guild) return;
   const db = ctx.getDb(); db.forums ??= {};
+  // After offline time many prompts can be due at once: cap
+  // actions per sweep so members are not burst-pinged; the
+  // rest go out on the next sweep.
+  let actions = 0;
   for (const f of FORUMS) {
     const forum = ctx.channelOf(guild, f);
     const active = await forum?.threads?.fetchActive().catch(() => null);
@@ -104,9 +108,21 @@ async function sweep(ctx) {
       }
       const st = { forum: f, ...db.forums[thread.id] };
       const act = dueAction(st, Date.now());
+      if (act && actions >= 10) continue;
+      // Post owner left the server: close instead of prompting
+      // a ghost forever.
+      if (act && thread.ownerId &&
+          !(await guild.members.fetch(thread.ownerId).catch(() => null))) {
+        actions++;
+        await closeThread(thread, ctx, 'The post owner has left the server, closing this post.');
+        continue;
+      }
       // Auto-close keeps the looking-for-partner role (silence != found).
-      if (act === 'close') await closeThread(thread, ctx, 'No reply for 7 days, closing this post.');
-      else if (act === 'ask-resolved' || act === 'ask-partner') await ask(thread, ctx, f);
+      if (act === 'close') { actions++; await closeThread(thread, ctx, 'No reply for 7 days, closing this post.'); }
+      else if (act === 'ask-resolved' || act === 'ask-partner') {
+        actions++; await ask(thread, ctx, f);
+        await new Promise(r => setTimeout(r, 1500));
+      }
     }
   }
 }

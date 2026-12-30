@@ -1,0 +1,36 @@
+// Boot health check: missing/duplicate channels, missing rank
+// roles, bot role too low, missing permissions — reported once
+// to #bot-logs instead of features failing silently.
+export function healthProblems(guild, config, ctx) {
+  const problems = [];
+  if (!guild) return ['Configured guild not found — check GUILD_ID. ' +
+    'The bot will not work in any other server.'];
+  const norm = (s) => String(s || '').normalize('NFKD')
+    .toLowerCase().replace(/[^a-z0-9]/g, '');
+  for (const [key, c] of Object.entries(config.channels || {})) {
+    if (!c?.name && !c?.id) continue;
+    const found = ctx.channelOf(guild, key);
+    if (!found) { problems.push(`Channel missing: ${key} (${c.name || c.id})`); continue; }
+    const dupes = [...guild.channels.cache.values()]
+      .filter(x => norm(x.name) === norm(c.name || ''));
+    if (c.name && dupes.length > 1)
+      problems.push(`Duplicate channel name for ${key}: ${dupes.length} channels match "${c.name}" — the bot uses the first. Rename the extra one.`);
+    const perms = found.permissionsFor?.(guild.members.me);
+    if (found.isTextBased?.() && perms &&
+        (!perms.has('ViewChannel') || !perms.has('SendMessages')))
+      problems.push(`Bot cannot view/send in #${found.name} (${key}).`);
+  }
+  const me = guild.members.me;
+  for (const rank of ['E', 'D', 'C', 'B', 'A', 'S', 'SS']) {
+    const role = [...guild.roles.cache.values()]
+      .find(r => r.name === `rank ${rank}`);
+    if (!role) problems.push(`Rank role missing: rank ${rank}`);
+    else if (me && role.position >= me.roles.highest.position)
+      problems.push(`Bot role is below "rank ${rank}" — rank sync will fail. Move the bot role up.`);
+  }
+  for (const [key, r] of Object.entries(config.roles || {})) {
+    if ((r?.name || r?.id) && !ctx.roleOf(guild, key))
+      problems.push(`Role missing: ${key} (${r.name || r.id})`);
+  }
+  return problems;
+}

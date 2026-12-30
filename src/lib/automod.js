@@ -24,9 +24,12 @@ export function hasLink(content = '') {
     .replace(/\bdiscord\s*(?:dot|\.)\s*gg\b/gi, 'discord.gg')
     .replace(/d\s*i\s*s\s*c\s*o\s*r\s*d\s*\.\s*g\s*g/gi, 'discord.gg')
     .replace(/discord\s*\.\s*gg/gi, 'discord.gg')
-    // example dot com / example . com obfuscation -> example.com
-    .replace(/\b([a-z0-9-]+)\s+(?:dot|\.)\s+([a-z]{2,})\b/gi, '$1.$2')
-    .replace(/\b([a-z0-9-]+)\s*\.\s+([a-z]{2,})\b/gi, '$1.$2');
+    // example dot com / example .com obfuscation -> example.com.
+    // A normal sentence ("done. In the morning") must never
+    // become a fake domain, so a space after the dot only counts
+    // with the word "dot", never with a bare full stop.
+    .replace(/\b([a-z0-9-]+)\s+dot\s+([a-z]{2,})\b/gi, '$1.$2')
+    .replace(/\b([a-z0-9-]+)\s+\.([a-z]{2,})\b/gi, '$1.$2');
   return URL_RE.test(flat) || INVITE_RE.test(flat) || BARE_DOMAIN_RE.test(flat);
 }
 
@@ -43,7 +46,8 @@ export function checkContent(content, ownInviteCode = '', { channelKey = '' } = 
     reasons.push('nsfw link');
   if(content.includes('@')) {
     const mentions=content.match(/<@[!&]?\d+>|@everyone|@here/g)||[];
-    if(mentions.length>3) reasons.push(`mention spam (${mentions.length} mentions)`);
+    if(new Set(mentions).size>3)
+      reasons.push(`mention spam (${new Set(mentions).size} mentions)`);
   }
   if(content.length>=20 && /(.)\1{19,}/s.test(content))
     reasons.push('repeated characters');

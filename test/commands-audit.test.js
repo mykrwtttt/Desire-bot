@@ -100,12 +100,12 @@ test('da flow: first /quest multi-pick + Start, today list, /quest-list for tomo
   assert.equal(flat[0].customId, 'quest:today:u1');
   assert.deepEqual(lit(reply), ['✓ Study', '✓ Chess']);
   assert.equal(flat.length, 17, 'today button + 16 goals');
-  assert.match(reply.embeds[0].description, /tomorrow's quest/);
+  assert.match(reply.embeds[0].description, /next quest that has not started/);
   card = await tap('quest:goal:coding:u1');
   assert.equal(card.files[0].name, 'quest-options.png', 'stays open');
   assert.deepEqual(lit(card), ['✓ Study', '✓ Chess', '✓ Coding']);
   assert.match(card.embeds[0].description,
-    /Selected for tomorrow: \*\*Study, Chess, Coding\*\*/);
+    /Selected: \*\*Study, Chess, Coding\*\*/);
   assert.deepEqual(db.users.u1.game.goals, ['study', 'chess'],
     'active set unchanged today');
   assert.deepEqual(db.users.u1.game.nextGoals,

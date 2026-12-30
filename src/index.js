@@ -18,6 +18,7 @@ import { ButtonGuard } from './lib/buttonGuard.js';
 import { logger } from './lib/logger.js';
 import { startOwnerApi } from './lib/ownerApi.js';
 import { cardPayload } from './lib/cardReply.js';
+import { healthProblems } from './lib/health.js';
 const buttonGuard = new ButtonGuard();
 
 const client = new Client({ intents: [
@@ -51,6 +52,14 @@ client.once(Events.ClientReady, async (c) => {
   applyAppDescription(c); // bot bio
   const guilds = [c.guilds.cache.get(config.guildId)].filter(Boolean);
   for (const g of guilds) await registerCommands(g);
+  // One health report per boot: missing channels/roles or a low
+  // bot role must never fail silently.
+  const problems = healthProblems(guilds[0] || null, config, ctx);
+  if (problems.length) {
+    logger.error('health', problems.join(' | '));
+    if (guilds[0]) await ctx.log(guilds[0], 'bot health check',
+      problems.map(x => `» ${x}`).join('\n\n'), 'bot').catch(() => {});
+  } else logger.success('health', 'channels, roles and permissions ok');
   startOwnerApi(client, config, ctx); // Brew-only owner DM/send route (BREW_API_KEY)
 });
 client.on(Events.GuildCreate, (g) => { if (g.id === config.guildId) registerCommands(g); });
@@ -185,4 +194,21 @@ client.on(Events.InteractionCreate, async (interaction) => {
 process.on('unhandledRejection', (e) => logger.error('bot', 'unhandled rejection', e?.message || e));
 for (const sig of ['SIGTERM', 'SIGINT'])
   process.on(sig, async () => { await store.flushStore().catch(() => {}); process.exit(0); });
+// Single-instance lock: two copies running at once would double
+// every card, reward and penalty. A stale lock (dead pid) is
+// taken over; a live one stops this copy.
+try {
+  const { readFileSync, writeFileSync, mkdirSync } = await import('node:fs');
+  mkdirSync('data', { recursive: true });
+  const lockPid = Number(readFileSync('data/bot.lock', 'utf8').trim());
+  let alive = false;
+  if (lockPid && lockPid !== process.pid) {
+    try { process.kill(lockPid, 0); alive = true; } catch {}
+  }
+  if (alive) {
+    logger.error('bot', `another Desire bot instance is already running (pid ${lockPid}) — this copy will not start`);
+    process.exit(1);
+  }
+  writeFileSync('data/bot.lock', String(process.pid));
+} catch (e) { logger.error('bot', 'instance lock check failed', e.message); }
 client.login(config.token);

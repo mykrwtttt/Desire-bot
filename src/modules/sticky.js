@@ -159,8 +159,9 @@ export default {
     // (boot/content refresh); only repost when it must move to bottom.
     if (oldId && channel.lastMessageId === oldId) {
       const old = await channel.messages.fetch(oldId).catch(() => null);
-      if (old && await old.edit(payload.files
-          ? { ...payload, attachments: [] } : payload)
+      if (old && await old.edit({ content: '', components: [],
+          ...payload, components: payload.components || [],
+          ...(payload.files ? { attachments: [] } : {}) })
           .then(() => true).catch(() => false)) {
         this.lastRefreshAt[channel.id] = Date.now();
         db.sticky[channel.id] = old.id; save();

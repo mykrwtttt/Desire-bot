@@ -8,7 +8,10 @@ export { SEP };
 // NO footer unless explicitly asked (da: no bot name in the footer).
 export const embed = (title, description, opts = {}) => {
   const e = new EmbedBuilder().setColor(opts.color ?? EMBED_COLOR); // no timestamp (da)
-  const desc = opts.sections ? polishedBody(opts.sections) : description;
+  let desc = opts.sections ? polishedBody(opts.sections) : description;
+  // Discord embed description cap: truncate instead of the
+  // whole message failing to send.
+  if (desc && desc.length > 4096) desc = desc.slice(0, 4093) + '…';
   if (desc) e.setDescription(desc);
   if (opts.author !== false)
     e.setAuthor({ name: opts.author || AUTHOR, iconURL: opts.authorIcon || undefined });
@@ -21,7 +24,7 @@ export const embed = (title, description, opts = {}) => {
   if (title) e.setTitle(cleanTitle(title));
   if (opts.thumbnail) e.setThumbnail(opts.thumbnail);
   if (opts.image) e.setImage(opts.image);
-  if (opts.fields?.length) e.addFields(opts.fields.map(f => ({ ...f, name: cleanTitle(f.name) })));
+  if (opts.fields?.length) e.addFields(opts.fields.slice(0, 25).map(f => ({ ...f, name: cleanTitle(f.name), value: String(f.value || '—').slice(0, 1024) })));
   return e;
 };
 // ctx = { client, config, db helpers, embed, SEP, roleOf, channelOf,

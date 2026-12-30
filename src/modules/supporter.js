@@ -125,12 +125,12 @@ export default {
     const p = supporterProgress(ctx.user(interaction.user.id), targetOf(ctx));
     return interaction.reply(cardPayload(ctx, { flags: 64,
       title: 'supporter progress',
-      lines: [`Help ${p.help} / ${p.helpTarget}`,
-        `Resources ${p.learn} / ${p.learnTarget}`,
+      lines: [`Help ${Math.min(p.help, p.helpTarget)} / ${p.helpTarget}`,
+        `Resources ${Math.min(p.learn, p.learnTarget)} / ${p.learnTarget}`,
         p.done ? 'Target complete — the supporter role is yours'
                : 'Complete both targets = supporter role, automatic'],
-      desc: `${ctx.SEP}\n\n**Help** ${progressBar(p.help, p.helpTarget)} ${p.help}/${p.helpTarget}\n\n` +
-        `**Resources** ${progressBar(p.learn, p.learnTarget)} ${p.learn}/${p.learnTarget}\n\n${ctx.SEP}\n\n` +
+      desc: `${ctx.SEP}\n\n**Help** ${progressBar(p.help, p.helpTarget)} ${Math.min(p.help, p.helpTarget)}/${p.helpTarget}\n\n` +
+        `**Resources** ${progressBar(p.learn, p.learnTarget)} ${Math.min(p.learn, p.learnTarget)}/${p.learnTarget}\n\n${ctx.SEP}\n\n` +
         (p.done ? '» target complete — the supporter role is yours'
                 : '» complete both targets = supporter role, automatic') +
         `\n\n${ctx.SEP}`, 

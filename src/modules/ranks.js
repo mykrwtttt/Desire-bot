@@ -29,7 +29,7 @@ export async function rankUpCardFor(user,
   let avatar = null;
   try {
     const url = user.displayAvatarURL({ extension: 'png', size: 256 });
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
     if (res.ok) avatar = Buffer.from(await res.arrayBuffer());
   } catch { /* empty circle stays */ }
   return rankUpCardPng({ username: user.username, level, oldRank,

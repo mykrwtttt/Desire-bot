@@ -8,7 +8,9 @@ export const contentHash = (c='') => { const t=normText(c); let h=5381;
 // minWords real words; attachment counts only in progress (pics are the point)
 export function isMeaningful(content='', {minWords=2, hasAttachment=false, allowAttachment=false}={}) {
   const words = normText(content).split(' ').filter(w=>w.length>=2);
-  if (words.length >= minWords) return true;
+  // Repeated filler is not a contribution.
+  if (new Set(words).size >= minWords &&
+      new Set(words).size / Math.max(1, words.length) >= 0.6) return true;
   return allowAttachment && hasAttachment;
 }
 // Daily counter with cap, stored on user record: {date,count}

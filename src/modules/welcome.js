@@ -5,6 +5,8 @@ import { welcomeCardPng } from '../lib/playerCard.js';
 import { savedTemplate } from '../lib/embedBuilder.js';
 import { templatePayload } from './embedBuilder.js';
 import { cardPayload } from '../lib/cardReply.js';
+import { rankForLevel } from '../lib/game.js';
+import { levelFromXp } from '../lib/xp.js';
 
 // Welcome (da, 2026-12-29 gamified): ONE channel message — mention +
 // banner embed + quest buttons together, no repeated welcome text
@@ -25,6 +27,7 @@ export default {
   register(ctx) {
     const { client, config, embed, SEP, roleOf, channelOf, log, isEnabled, isOwner, getDb, save } = ctx;
     const welcomed = new Map(); // memberId -> ts, duplicate-event guard
+    const joinTimes = []; // mass-join/raid flood guard
     const mention = (guild, key) => {
       const ch = channelOf(guild, key);
       return ch ? `<#${ch.id}>` : `#${key}`;
@@ -43,12 +46,16 @@ export default {
       try {
         const url = member.user.displayAvatarURL?.({ extension: 'png', size: 256 });
         if (url) {
-          const res = await fetch(url);
+          const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
           if (res.ok) avatar = Buffer.from(await res.arrayBuffer());
         }
       } catch { /* placeholder initial on the card */ }
+      const rec = getDb().users?.[member.id];
+      const returning = !!(rec?.game?.goals?.length || rec?.xp > 0);
       const card = { attachment: welcomeCardPng(
-        { username: member.user.username, avatar }), name: 'welcome.png' };
+        { username: member.user.username, avatar, returning,
+          rank: rankForLevel(levelFromXp(rec?.xp || 0)) }),
+        name: 'welcome.png' };
       const note = `Run /quest in ${mention(g, 'cmds')} to pick your goal.`;
       const payload = { content: `${member}`,
         embeds: [ctx.embed('', '', { author: false,
@@ -90,9 +97,14 @@ export default {
       const now = Date.now();
       if (now - (welcomed.get(member.id) || 0) < 60_000) return; // never twice
       welcomed.set(member.id, now);
-      // Persist welcomed ids so offline catch-up never welcomes twice.
+      joinTimes.push(now);
+      while (joinTimes.length && now - joinTimes[0] > 60_000) joinTimes.shift();
+      const flood = joinTimes.length > 5;
+      // Persist welcomed ids so offline catch-up never welcomes
+      // twice — but a flood-paused welcome is NOT marked, so
+      // catch-up still welcomes them later instead of never.
       const db = getDb(); db.catchup ??= {}; db.catchup.welcomed ??= [];
-      if (!db.catchup.welcomed.includes(member.id))
+      if (!flood && !db.catchup.welcomed.includes(member.id))
         db.catchup.welcomed = [...db.catchup.welcomed.slice(-499), member.id];
       save();
       for (const [id, ts] of welcomed) if (now - ts > 3_600_000) welcomed.delete(id);
@@ -100,13 +112,22 @@ export default {
       if (auto.errors.length)
         await log(member.guild, 'auto member role failed',
           `» **Member:** ${member.user.tag} (${member.id})\n\n» ${auto.errors.join('\n\n» ')}`, 'join');
-      await sendWelcome(member);
+      // Raid/mass join: roles + log still happen, welcome cards
+      // pause so the channel is not flooded.
+      if (!flood) await sendWelcome(member);
       await log(member.guild, 'member joined',
         `» **Member:** ${member.user.tag} (${member.id})\n\n» **Members now:** ${member.guild.memberCount}`, 'join');
     });
     // Membership screening: role lands when they pass, not before.
     client.on(Events.GuildMemberUpdate, async (oldM, newM) => {
-      if (newM.user.bot || !oldM.pending || newM.pending) return;
+      if (!isEnabled('welcome') || newM.user.bot || !oldM.pending || newM.pending) return;
+      const now = Date.now();
+      if (now - (welcomed.get(newM.id) || 0) < 60_000) return;
+      welcomed.set(newM.id, now);
+      const db = getDb(); db.catchup ??= {}; db.catchup.welcomed ??= [];
+      if (!db.catchup.welcomed.includes(newM.id))
+        db.catchup.welcomed = [...db.catchup.welcomed.slice(-499), newM.id];
+      save();
       const auto = await grantAutoRoles(newM, roleOf);
       await sendWelcome(newM);
       if (auto.errors.length)

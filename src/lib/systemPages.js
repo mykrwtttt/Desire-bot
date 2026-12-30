@@ -151,7 +151,9 @@ const arrows = (kind, page, pages) => [
 
 export async function leaderboardPayload(ctx, db, userId, page = 0, { reuseHeader: reuse = null } = {}) {
   const sorted = Object.entries(db.users || {})
-    .map(([uid, r]) => ({ uid, xp: r.xp || 0 })).sort((a, b) => b.xp - a.xp);
+    .map(([uid, r]) => ({ uid, xp: Math.max(0, r?.xp || 0) }))
+    .filter(x => x.xp > 0)
+    .sort((a, b) => b.xp - a.xp || (a.uid < b.uid ? -1 : 1));
   const p = clampPage(page, sorted.length);
   const slice = sorted.slice(p * PAGE_SIZE, p * PAGE_SIZE + PAGE_SIZE);
   const rows = await Promise.all(slice.map(async (x, i) => {
@@ -164,9 +166,26 @@ export async function leaderboardPayload(ctx, db, userId, page = 0, { reuseHeade
       value: `${x.xp.toLocaleString('en-US')} XP` };
   }));
   const pos = sorted.findIndex(x => x.uid === userId) + 1;
+  const pages = pageCount(sorted.length);
+  if (!sorted.length)
+    return payload(ctx, { title: 'Leaderboard', sub: 'Top players by XP',
+      rows: [{ icon: '★', title: 'No XP yet',
+        sub: 'Post a progress photo or finish a quest to earn XP.',
+        value: '' }],
+      footer: '', reuse, buttons: [arrows('lb', 0, 1)] });
+  const jump = [];
+  if (pages > 3) {
+    jump.push(actionButton('lb:page:0', 'First', 'Secondary', p === 0));
+    if (pos) jump.push(actionButton(
+      `lb:page:${Math.floor((pos - 1) / PAGE_SIZE)}`,
+      'My position', 'Primary'));
+    jump.push(actionButton(`lb:page:${pages - 1}`, 'Last',
+      'Secondary', p === pages - 1));
+  }
   return payload(ctx, { title: 'Leaderboard', sub: 'Top players by XP',
-    rows, footer: pos ? `Your position: #${pos}` : 'Post a progress photo or do quests to earn XP.', reuse,
-    buttons: [arrows('lb', p, pageCount(sorted.length))] });
+    rows, footer: pos ? `Your position: #${pos} of ${sorted.length}` : 'Post a progress photo or do quests to earn XP.', reuse,
+    buttons: jump.length ? [arrows('lb', p, pages), jump]
+      : [arrows('lb', p, pages)] });
 }
 
 // Shop (da flow, 2026-12-30): one purple-frame card like the
@@ -181,13 +200,14 @@ export async function shopPayload(ctx, coins, page = 0,
     allowedMentions: { parse: [] },
     attachments: [],
     embeds: [ctx.embed('coin shop',
-      `🪙 **${coins} coins**\n\nPress a button below, then write your value. Bought once, editing is free in \`/profile edit\`.`,
+      `🪙 **${coins} coins**\n\nPress a button below, then write your value. Bought once, editing is free in \`/profile edit\`.${SHOP.every(x => x.repeatable || owned.includes(x.id)) ? '\n\nYou own every card perk. Prestige stars keep coins useful.' : ''}`,
       { image: 'attachment://shop.png' })],
     files: [{ attachment: shopFrameCardPng({ coins, items, owned }),
       name: 'shop.png' }],
     components: ctx.buttons(
       items.map(item => actionButton(`shop:buy:${item.id}${suffix}`,
-        owned.includes(item.id) ? `Edit ${item.name} (free)`
+        item.repeatable ? `Buy ${item.name} (${item.price})`
+          : owned.includes(item.id) ? `Edit ${item.name} (free)`
           : `Purchase ${item.name}`, 'Primary')),
       arrows('shop', p, pageCount(SHOP.length))),
   };
@@ -208,6 +228,6 @@ export async function guildPayload(ctx, db, guild, page = 0, { reuseHeader: reus
   }));
   // Static sub (hosted once per guild name); live numbers in footer.
   return payload(ctx, { title: guild?.name || 'Guild', sub: 'Level up together.',
-    rows, footer: `${members.length} member${members.length === 1 ? '' : 's'} · Guild XP ${guildXp(db, guild)}`, reuse,
+    rows, footer: `${members.length} member${members.length === 1 ? '' : 's'} · Guild XP ${guildXp(db, guild).toLocaleString('en-US')}${guild?.waitlist?.length ? ` · ${guild.waitlist.length} waiting` : ''}`, reuse,
     buttons: [arrows('guild', p, pageCount(members.length))] });
 }

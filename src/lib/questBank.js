@@ -19,8 +19,11 @@ const MINUTES = {
   light: [30, 40, 60, 80, 90, 120, 150],
 };
 
-export const fmtMinutes = (m) => m < 60 || m % 30 ? `${m} minutes`
-  : m === 60 ? '1 hour' : `${m / 60} hours`;
+export const fmtMinutes = (m) => {
+  const v = Math.round(m);
+  return v < 60 || v % 30 ? `${v} minutes`
+    : v === 60 ? '1 hour' : `${v / 60} hours`;
+};
 
 // Session shapes per kind x rank: {T} = total, {H} = half. The
 // wording hardens with rank, so an SS task reads SS even before
@@ -379,6 +382,7 @@ export function buildQuestBank(goals) {
       const minutes = MINUTES[def.kind][ri];
       bank[goal][rank] = def.actions.map((action, i) => ({
         id: `${goal}:${rank}:${i}`, goal, rank, index: i, minutes,
+        kind: def.kind,
         text: `${action} — ${SHAPES[def.kind][rank][i]
           .replaceAll('{T}', fmtMinutes(minutes))
           .replaceAll('{H}', fmtMinutes(minutes / 2))}`,
@@ -407,3 +411,15 @@ export function pickBankTask(pool, recentIds = [], seed = 0) {
   return [...pool].sort((a, b) =>
     (blockedAt.get(a.index) ?? -1) - (blockedAt.get(b.index) ?? -1))[0];
 }
+
+// Same bank task at a scaled load: when a day carries many tasks
+// (many picked goals) or the rank total must stay human, each
+// task's minutes shrink but its action + session shape stay.
+export function bankTaskText(task, minutes) {
+  const def = GOAL_TASKS[task.goal] || GOAL_TASKS.habits;
+  const m = Math.max(10, Math.round(minutes));
+  return `${def.actions[task.index]} — ${SHAPES[def.kind][task.rank][task.index]
+    .replaceAll('{T}', fmtMinutes(m))
+    .replaceAll('{H}', fmtMinutes(m / 2))}`;
+}
+export const goalKind = (goal) => (GOAL_TASKS[goal] || GOAL_TASKS.habits).kind;

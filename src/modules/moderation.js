@@ -86,7 +86,8 @@ async function doPurge(ctx, channel, amount, filter) {
   for (const batchSize of purgeBatches(amount)) {
     const fetched = await channel.messages.fetch({ limit: 100 }).catch(() => null);
     if (!fetched?.size) break;
-    let msgs = [...fetched.values()];
+    // Never purge pinned messages (sticky/entrance/rules).
+    let msgs = [...fetched.values()].filter(m => !m.pinned);
     scanned += msgs.length;
     if (filter?.userId) msgs = msgs.filter(m => m.author.id === filter.userId);
     if (filter?.bots) msgs = msgs.filter(m => m.author.bot);
@@ -95,7 +96,9 @@ async function doPurge(ctx, channel, amount, filter) {
     const fresh = msgs.filter(m => m.createdTimestamp > cutoff);
     const old = msgs.filter(m => m.createdTimestamp <= cutoff);
     for (const m of msgs) ctx.purgeDeletes?.mark(m.id);
-    if (fresh.length === 1) { await fresh[0].delete().catch(() => {}); deleted += 1; }
+    if (fresh.length === 1) {
+      if (await fresh[0].delete().then(() => true).catch(() => false)) deleted += 1;
+    }
     else if (fresh.length > 1) {
       const res = await channel.bulkDelete(fresh, true).catch(() => null);
       deleted += res?.size ?? 0;
@@ -238,7 +241,9 @@ export default {
       const everyone = guild.roles.everyone;
       await channel.permissionOverwrites.edit(everyone, cmd === 'lock'
         ? { SendMessages: false, CreatePublicThreads: false, SendMessagesInThreads: false }
-        : { SendMessages: true, CreatePublicThreads: true, SendMessagesInThreads: true },
+        // Unlock restores neutral (inherit), never force-grants
+        // send in a channel that was read-only by design.
+        : { SendMessages: null, CreatePublicThreads: null, SendMessagesInThreads: null },
         { reason: `${cmd} by ${member.user.tag}` });
       await log(cmd, `» **By:** ${member.user.tag}\n\n» **Channel:** <#${channel.id}>`);
       return ok(cmd === 'lock' ? 'channel locked' : 'channel unlocked', `<#${channel.id}> is now ${cmd === 'lock' ? 'locked' : 'unlocked'}.`);
@@ -247,19 +252,22 @@ export default {
     const target = a.targetMember;
     const problem = targetProblem(ctx, member, target, cmd);
     if (problem) return err(problem);
-    const reason = a.reason || 'no reason given';
+    const reason = String(a.reason || 'no reason given').slice(0, 450);
     if (cmd === 'ban') {
       if (!target.bannable && !ctx.isOwner(member)) return err('I cannot ban them (role/permission).');
       await target.ban({ reason: `${reason} — by ${member.user.tag}`,
         deleteMessageSeconds: Math.min(7, a.deleteDays || 0) * 86400 });
       await log('ban', `» **Member:** ${target.user.tag} (${target.id})\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
-      return ok('banned', `**${target.user.tag}** has been banned.\n\n» Reason: ${reason}`);
+      return ok('banned', `**${target.user.tag}** has been banned.\n\n» Reason: ${reason}${dmOk ? '' : '\n\n» Their DMs were closed, so they were not notified.'}`);
     }
     if (cmd === 'kick') {
       if (!target.kickable && !ctx.isOwner(member)) return err('I cannot kick them (role/permission).');
+      const dmOk = await target.send(cardPayload(ctx, { title: 'removed from Desire',
+        desc: `» Reason: ${reason}\n\nYou can join again from the invite link if you have it.` }))
+        .then(() => true).catch(() => false);
       await target.kick(`${reason} — by ${member.user.tag}`);
       await log('kick', `» **Member:** ${target.user.tag} (${target.id})\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
-      return ok('kicked', `**${target.user.tag}** has been kicked.\n\n» Reason: ${reason}`);
+      return ok('kicked', `**${target.user.tag}** has been kicked.\n\n» Reason: ${reason}${dmOk ? '' : '\n\n» Their DMs were closed, so they were not notified.'}`);
     }
     if (cmd === 'timeout') {
       const ms = parseDuration(a.duration);
@@ -278,10 +286,11 @@ export default {
       const count = addWarning(ctx.getDb(), target.id,
         { by: member.id, reason, at: Date.now() });
       ctx.save();
-      await target.send(cardPayload(ctx, { title: 'warning',
-        desc: `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nPlease follow the rules. We are all here to get better.` })).catch(() => {});
+      const dmOk = await target.send(cardPayload(ctx, { title: 'warning',
+        desc: `» Reason: ${reason}\n\n» Total warnings: ${count}\n\nPlease follow the rules. We are all here to get better.` }))
+        .then(() => true).catch(() => false);
       await log('warn', `» **Member:** ${target.user.tag}\n\n» **Warning:** #${count}\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
-      return ok('warning', `**${target.user.tag}** warned · total **${count}**\n\n» Reason: ${reason}`);
+      return ok('warning', `**${target.user.tag}** warned · total **${count}**\n\n» Reason: ${reason}${dmOk ? '' : '\n\n» Their DMs are closed, so they did not see this warning. It is saved on their record.'}`);
     }
   },
 

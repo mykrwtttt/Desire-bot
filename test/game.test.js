@@ -81,16 +81,16 @@ test('quest button acknowledges before slow work, shop/guild cards render', asyn
     buttons: (...rows) => rows,
     embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
     getDb: () => ({ users: {} }) };
+  let legacyReply = null;
   const ix = { customId: 'quest:goal:exam', user: { id: 'u9', username: 'mykrwt' },
     member: null,
+    reply: async (p) => { legacyReply = p; },
     deferUpdate: async () => order.push('defer'),
-    editReply: async (p) => { order.push('edit'); assert.ok(p.files[0].attachment.length > 1000); } };
+    editReply: async (p) => { order.push('edit'); } };
   assert.equal(await game.onButton(ix, ctx), true);
-  assert.deepEqual(order.slice(0, 2), ['defer', 'save']);
-  // Owner-less legacy button now toggles the first-time draft;
-  // the options card stays open until Start quest.
-  assert.deepEqual(rec.game.draftGoals, ['exam']);
-  assert.equal(rec.game.goal, null);
+  // Owner-less legacy buttons are dead: nothing toggles.
+  assert.match(JSON.stringify(legacyReply), /old quest card/);
+  assert.deepEqual(rec.game?.draftGoals || [], []);
   assert.equal(shopCardPng({ coins: 50, items: [{ name: 'Card bio', price: 100 }] }).subarray(1,4).toString(), 'PNG');
   assert.equal(guildCardPng({ name: 'Night Owls', members: 3, xp: 900 }).subarray(1,4).toString(), 'PNG');
 });
@@ -124,7 +124,7 @@ import { reuseHeader } from '../src/lib/systemPages.js';
 import levelsModule from '../src/modules/levels.js';
 import { findRanksChannel } from '../src/modules/ranks.js';
 test('progress-photo XP + ranks card + header-reuse pagination', async () => {
-  const photo = { name: 'win.png', size: 10, contentType: 'image/png' };
+  const photo = { name: 'win.png', size: 50000, contentType: 'image/png' };
   assert.equal(XP_DAILY_GAIN_CAP, 40);
   assert.equal(isProgressXpPost({ inProgress: true, attachments: [photo] }), true);
   assert.equal(isProgressXpPost({ inProgress: false, attachments: [photo] }), false);
@@ -246,10 +246,10 @@ test('one daily list, reward once when all done; progress level-up once a day', 
   assert.deepEqual(questsFor('u1', '2026-12-30',
     { xp: 0, game: { goal: 'study' } })[0].items.map(i => i.proof),
     q.items.map(i => i.proof)); // stable all day
-  // Items tick off with no pay until the list is complete.
+  // Each finished task pays its share; the last pays the bonus.
   const r1 = completeQuest(rec, '2026-12-30', 'progress-photo');
   assert.equal(r1.ok, true); assert.equal(r1.complete, false);
-  assert.equal(r1.xp, 0); assert.equal(rec.xp, 0);
+  assert.equal(r1.xp, 8); assert.equal(rec.xp, 8);
   assert.equal(completeQuest(rec, '2026-12-30', 'progress-photo').doneCount, 2);
   assert.equal(completeQuest(rec, '2026-12-30', 'progress-photo').doneCount, 3);
   // Fourth photo has no item left to complete.
@@ -257,7 +257,8 @@ test('one daily list, reward once when all done; progress level-up once a day', 
   const serverProof = q.items[2].proof;
   const r3 = completeQuest(rec, '2026-12-30', serverProof);
   assert.equal(r3.complete, true);
-  assert.equal(r3.xp, 50); assert.equal(r3.coins, 20);
+  assert.equal(r3.xp, 26); assert.equal(r3.coins, 11);
+  assert.equal(r3.totalXp, 50); assert.equal(r3.totalCoins, 20);
   assert.equal(rec.xp, 50); assert.equal(rec.game.coins, 20);
   assert.equal(completeQuest(rec, '2026-12-30').reason, 'all-done');
   assert.equal(rec.xp, 50); // reward paid once only
@@ -266,7 +267,8 @@ test('one daily list, reward once when all done; progress level-up once a day', 
   assert.equal(ensureQuests(rec, 'u1', '2026-12-30',
     { regenerate: true })[0].done, true);
   // Penalty: only when no item of the day was done.
-  const lazy = { xp: 100, game: { goal: 'habits', coins: 0 } };
+  const lazy = { xp: 100, game: { goal: 'habits', coins: 0,
+    quests: [{ date: '2026-12-28', items: [{ text: 'x', proof: 'guild', done: true }] }] } };
   ensureQuests(lazy, 'u2', '2026-12-29');
   assert.equal(applyPenalty(lazy, '2026-12-30').ok, true);
   assert.equal(lazy.xp, 80);
@@ -311,15 +313,14 @@ test('daily list: 4 real tasks, proof as small note only', () => {
       assert.doesNotMatch(t, /#help|#progress|#quest|help|mentor|teach/i, t);
   const q = questFor('u1', '2026-12-30', { xp: 0, game: { goal: 'study' } });
   assert.equal(q.items[0].kind, 'body');
-  assert.ok(QUEST_DB.body.E.includes(q.items[0].text));
+  assert.ok(q.items[0].minutes >= 20);
   assert.equal(q.items[1].kind, 'study');
-  assert.ok(QUEST_DB.study.E.includes(q.items[1].text));
+  assert.ok(q.totalMinutes <= 100, 'E load budget');
   assert.equal(q.items[2].kind, 'server');
   assert.ok(SERVER_ITEMS.some(s => s.text === q.items[2].text));
   // 4th point is a real bank task from another area, scaled by
   // rank, proof-photo tracked like the other bank tasks.
   assert.ok(EXTRA_GOALS.includes(q.items[3].kind), q.items[3].kind);
-  assert.ok(QUEST_DB[q.items[3].kind].E.includes(q.items[3].text));
   assert.equal(q.items[3].proof, 'progress-photo');
   assert.equal(new Set(q.items.map(i => i.kind)).size, 4);
   assert.equal(new Set(q.items.map(i => i.text)).size, 4);
@@ -331,19 +332,26 @@ test('daily list: 4 real tasks, proof as small note only', () => {
   assert.equal(q.proofNote,
     'Note: post a proof photo in ﹒progress for each task — no proof, no XP');
   assert.equal(QUEST_PROOF_NOTE, q.proofNote);
-  // Body goal swaps in a study item; other goals keep body + goal.
-  // The 4th area never repeats another item's area (habits goal
-  // included).
-  for (const [goal, first] of [['body', ['body', 'study', 'server']],
-      ['chess', ['body', 'chess', 'server']],
-      ['habits', ['body', 'habits', 'server']],
-      ['discipline', ['body', 'discipline', 'server']],
-      ['mindfulness', ['body', 'mindfulness', 'server']],
-      ['fitness', ['fitness', 'study', 'server']]]) {
+  // Only body/fitness/habits/discipline picked: a second task
+  // from the picked area, never a forced study/discipline task.
+  for (const [goal, kinds] of [
+      ['body', ['body', 'habits', 'server', 'body']],
+      ['chess', ['body', 'chess', 'server', 'habits']],
+      ['habits', ['body', 'habits', 'server', 'habits']],
+      ['discipline', ['body', 'discipline', 'server', 'discipline']],
+      ['mindfulness', ['body', 'mindfulness', 'server', 'habits']],
+      ['fitness', ['fitness', 'habits', 'server', 'fitness']]]) {
     const qq = questFor('u1', '2026-12-30', { xp: 0, game: { goal } });
-    assert.deepEqual(qq.items.slice(0, 3).map(i => i.kind), first, goal);
-    assert.ok(EXTRA_GOALS.includes(qq.items[3].kind), goal);
-    assert.equal(new Set(qq.items.map(i => i.kind)).size, 4, goal);
+    // Filler area rotates habits/discipline for mixed lists.
+    assert.equal(qq.items[0].kind, kinds[0], goal);
+    assert.equal(qq.items[2].kind, 'server', goal);
+    if (['body', 'fitness'].includes(goal))
+      assert.ok(EXTRA_GOALS.includes(qq.items[1].kind), goal);
+    else assert.equal(qq.items[1].kind, kinds[1], goal);
+    if (['body', 'habits', 'discipline', 'fitness'].includes(goal))
+      assert.equal(qq.items[3].kind, kinds[3], goal);
+    else assert.ok(EXTRA_GOALS.includes(qq.items[3].kind), goal);
+    assert.equal(new Set(qq.items.map(i => i.text)).size, 4, goal);
   }
   // Server item rotates: help, guild and reply all appear, and
   // every day has exactly one.
@@ -367,8 +375,8 @@ test('daily list: 4 real tasks, proof as small note only', () => {
   for (let d = 0; d < 14; d++) {
     const date = new Date(Date.UTC(2027, 0, 1 + d)).toISOString().slice(0, 10);
     const day = questFor('u1', date, multi);
-    assert.equal(day.items.length, 4);
-    assert.equal(new Set(day.items.map(i => i.kind)).size, 4);
+    assert.equal(day.items.length, 5); // 3 goals = 5 tasks
+    assert.equal(new Set(day.items.map(i => i.kind)).size, 5);
     day.items.forEach(i => kindsSeen.add(i.kind));
   }
   for (const g of ['study', 'chess', 'coding'])
@@ -532,8 +540,9 @@ test('quest options buttons: multi-toggle stays open, tomorrow-only, owner lock,
     tomorrow.toISOString().slice(0, 10))[0];
   assert.deepEqual(rec.game.goals, ['body', 'study', 'chess']);
   assert.equal(rec.game.nextGoals, null);
-  assert.deepEqual(new Set(tmr.items.map(i => i.kind)),
-    new Set(['body', 'study', 'server', 'chess']),
+  assert.equal(tmr.items.length, 5); // 3 goals = 5 tasks
+  assert.ok(['study', 'chess'].every(k =>
+    tmr.items.some(i => i.kind === k)),
     'tomorrow uses the selected set');
   // Back to today for the reward check below.
   rec.game.quests = [{ date: today, slot: 0, done: false, xp: 50,

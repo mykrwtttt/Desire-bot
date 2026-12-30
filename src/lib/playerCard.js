@@ -32,10 +32,13 @@ const png = (cv) => {
   cv.width = 0; cv.height = 0;
   return buf;
 };
-const clean = (v, max = 24) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max) || 'member';
+const clean = (v, max = 24) => {
+  const t = String(v ?? '').replace(/\s+/g, ' ').trim();
+  return (t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t) || 'member';
+};
 function text(ctx, str, x, y, size, { bold = true, color = '#f5faff', glow = true,
   glowColor = 'rgba(60,160,255,0.9)' } = {}) {
-  ctx.font = `${size}px ${bold ? 'DesireBold' : 'DesireSans'}`;
+  ctx.font = `${size}px ${bold ? 'DesireBold, QuestBody, DesireSans' : 'DesireSans, QuestBody'}`;
   if (glow) { ctx.shadowColor = glowColor; ctx.shadowBlur = 12; }
   ctx.fillStyle = color;
   ctx.fillText(str, x, y);
@@ -43,8 +46,8 @@ function text(ctx, str, x, y, size, { bold = true, color = '#f5faff', glow = tru
 }
 function fit(ctx, str, maxW, size) {
   let s = size;
-  ctx.font = `${s}px DesireBold`;
-  while (ctx.measureText(str).width > maxW && s > 18) { s -= 2; ctx.font = `${s}px DesireBold`; }
+  ctx.font = `${s}px DesireBold, QuestBody, DesireSans`;
+  while (ctx.measureText(str).width > maxW && s > 18) { s -= 2; ctx.font = `${s}px DesireBold, QuestBody, DesireSans`; }
   return s;
 }
 
@@ -58,7 +61,8 @@ const hexOf = (v) => v === undefined || v === null ? null
 // ring around the circle in the chosen colour.
 export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
   xp = 0, xpNext = 500, coins = 0, guild = '', avatar = null,
-  bio = '', title = '', colour = null, photo = null, ring = null } = {}) {
+  bio = '', title = '', colour = null, photo = null, ring = null,
+  prestige = 0 } = {}) {
   setup();
   const W = 1160, H = 544, S = W / 2320;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
@@ -98,28 +102,43 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
       { color: accent || '#aae1ff', glowColor: accent || 'rgba(60,160,255,0.9)' });
     ctx.textAlign = 'left';
   }
-  text(ctx, String(level), 1012 * S, 532 * S, 58 * S);
+  const num = (v) => Number(v || 0).toLocaleString('en-US');
+  text(ctx, num(level), 1012 * S, 532 * S,
+    fit(ctx, num(level), 260 * S, 58 * S));
   text(ctx, clean(rank, 4), 1318 * S, 522 * S, 52 * S, { color: '#aae1ff' });
   text(ctx, clean(rank, 4), 1438 * S, 532 * S, 58 * S);
-  text(ctx, String(streak), 1792 * S, 532 * S, 58 * S);
-  text(ctx, 'days', 1860 * S, 532 * S, 42 * S, { bold: false, color: '#e6f0ff' });
+  const streakText = num(streak);
+  const streakSize = fit(ctx, streakText, 150 * S, 58 * S);
+  text(ctx, streakText, 1792 * S, 532 * S, streakSize);
+  ctx.font = `${streakSize}px DesireBold, QuestBody, DesireSans`;
+  text(ctx, 'days', (1792 + ctx.measureText(streakText).width / S + 14) * S,
+    532 * S, 42 * S, { bold: false, color: '#e6f0ff' });
   const pct = xpNext > 0 ? Math.max(0, Math.min(100, Math.round(xp / xpNext * 100))) : 0;
-  text(ctx, String(xp), 952 * S, 668 * S, 52 * S);
-  text(ctx, `/ ${xpNext}`, 1085 * S, 668 * S, 46 * S, { bold: false, color: '#96b4dc' });
+  const xpText = num(xp), xpNextText = `/ ${num(xpNext)}`;
+  const xpSize = fit(ctx, `${xpText} ${xpNextText}`, 820 * S, 52 * S);
+  text(ctx, xpText, 952 * S, 668 * S, xpSize);
+  ctx.font = `${xpSize}px DesireBold`;
+  text(ctx, xpNextText, (952 + ctx.measureText(xpText).width / S + 18) * S,
+    668 * S, Math.max(18, xpSize - 6 * S),
+    { bold: false, color: '#96b4dc' });
   text(ctx, `${pct}%`, 1935 * S, 662 * S, 34 * S, { bold: false, color: '#96b4dc', glow: false });
   if (pct > 0) {
     const bw = 1080 * S * pct / 100;
     ctx.fillStyle = accent || 'rgba(30,130,255,0.95)';
     ctx.beginPath(); ctx.roundRect(868 * S, 700 * S, bw, 48 * S, 10 * S); ctx.fill();
   }
-  text(ctx, clean(guild || 'Desire', 18), 1115 * S, 912 * S, 48 * S);
+  text(ctx, clean(guild || 'No guild yet', 24), 1115 * S, 912 * S,
+    fit(ctx, clean(guild || 'No guild yet', 24), 700 * S, 48 * S));
   // Bio + coins under the photo circle (empty template space):
   // bio wrapped to two centered lines, coins below it.
   const bioText = String(bio || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   ctx.textAlign = 'center';
   if (bioText) {
     ctx.font = `${40 * S}px DesireSans`;
-    const words = bioText.split(' '), lines = [];
+    // Break a single huge word: it would otherwise run off
+    // both sides of the card at fixed font size.
+    const words = bioText.split(' ').flatMap(w =>
+      w.length > 22 ? w.match(/.{1,22}/g) : [w]), lines = [];
     let line = '';
     for (const w of words) {
       if (line && ctx.measureText(`${line} ${w}`).width > 560 * S) {
@@ -132,7 +151,10 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
         400 * S, (838 + i * 52) * S, 40 * S,
         { bold: false, color: accent || '#cfe6ff', glow: false }));
   }
-  text(ctx, `🪙 ${coins} coins`, 400 * S, 972 * S, 44 * S,
+  const coinText = `🪙 ${num(coins)} coins` +
+    (prestige > 0 ? `  ·  ★${prestige}` : '');
+  text(ctx, coinText, 400 * S, 972 * S,
+    fit(ctx, coinText, 560 * S, 44 * S),
     { color: '#f5d0fe', glowColor: 'rgba(168,85,247,0.9)' });
   ctx.textAlign = 'left';
   return png(cv);
@@ -206,13 +228,82 @@ export function rankUpCardPng({ username, level = 0, oldRank = '', rank = 'E',
 // note: optional extra line (level up / new rank on completion).
 export function questCardPng({ username, quest = '', lines = [], xp = 50,
   coins = 20, rank = 'E', done = false, avatar = null,
-  note = '', proofNote = '' } = {}) {
+  note = '', proofNote = '', doneFlags = [] } = {}) {
   setup();
-  // Taller/wider horizontal version of the same purple frame
-  // (da, 2026-12-30): the 4-item DO THIS list needs the height.
-  // Frame art is slice-stretched — top/bottom neon bars keep
-  // their thickness, only the dark middle band grows.
-  const W = 1600, H = 1040, cx = W / 2;
+  // Purple frame, slice-stretched: top/bottom neon bars keep
+  // their thickness, only the dark middle band grows. Height is
+  // computed from the task list: 4 tasks = the classic 1040
+  // card; 7-8 tasks (many picked goals) grow taller with a
+  // compact font, so every task, the proof note and the reward
+  // pill stay inside the frame with margin — never cut, and
+  // never two tiny columns that turn unreadable on a phone.
+  const W = 1600, cx = W / 2;
+  const purple = 'rgba(168,85,247,0.95)';
+  const DISPLAY = 'QuestDisplay, DesireBold', BODY = 'QuestBody, DesireSans';
+  const raw = clean(quest, 400);
+  const splitAt = raw.indexOf(' Proof: ');
+  // ﹒ (channel prefix) renders as a wide spaced dot in the card
+  // font; · sits tight against the channel name instead.
+  const allLines = (Array.isArray(lines) && lines.length
+    ? lines.filter(l => String(l || '').trim())
+        .map(l => clean(l, 170).replaceAll('﹒', '·'))
+    : splitAt > 0 ? [raw.slice(0, splitAt)] : [raw]);
+  const proofLine = allLines.find(l => /^post a proof photo/i.test(l));
+  const list = allLines.filter(l => l !== proofLine).slice(0, 8);
+  const proofText = clean(proofNote, 120).replaceAll('﹒', '·') ||
+    (proofLine ? `Note: ${proofLine[0].toLowerCase()}${proofLine.slice(1)}`
+      .replace(/ for each task above$/, ' for each task') : '');
+  // Balanced wrap measured on a scratch context, so the real
+  // canvas can be sized before anything is drawn.
+  const mctx = createCanvas(10, 10).getContext('2d');
+  const wrap = (str, size, maxW, maxLines) => {
+    mctx.font = `${size}px ${BODY}`;
+    const at = (w) => {
+      const out = []; let line = '';
+      for (const word of str.split(' ')) {
+        if (line && mctx.measureText(`${line} ${word}`).width > w) {
+          out.push(line); line = word;
+        } else line = line ? `${line} ${word}` : word;
+      }
+      if (line) out.push(line);
+      return out;
+    };
+    let wrapped = at(maxW);
+    if (wrapped.length > 1 && wrapped.length <= maxLines) {
+      let lo = maxW / 2, hi = maxW;
+      for (let i = 0; i < 12; i++) {
+        const mid = (lo + hi) / 2;
+        if (at(mid).length === wrapped.length) hi = mid; else lo = mid;
+      }
+      wrapped = at(hi);
+    }
+    if (wrapped.length > maxLines) {
+      wrapped = wrapped.slice(0, maxLines);
+      wrapped[maxLines - 1] =
+        wrapped[maxLines - 1].replace(/\s+\S+$/, '') + '…';
+    }
+    return wrapped;
+  };
+  let listSize = list.length <= 4 ? 40 : list.length === 5 ? 36
+    : list.length === 6 ? 34 : list.length === 7 ? 32 : 31;
+  let visual = [];
+  for (;;) {
+    visual = list.flatMap((l, ti) => wrap(l, listSize, 1120, 3)
+      .map((w, i) => ({ text: w, task: ti, first: i === 0 })));
+    const fitsClassic = list.length <= 4 &&
+      visual.length * (listSize + 13) <= 372;
+    if (fitsClassic || (list.length > 4 &&
+        visual.length <= list.length * 2 + 2) || listSize <= 26) break;
+    listSize -= 2;
+  }
+  const lh = listSize + 12;
+  const listTop = 472, listH = visual.length * lh;
+  const H = Math.max(1040, listTop + listH + 330);
+  const proofY = H === 1040 ? 862 : H - 284;
+  const pillCenterY = H === 1040 ? 925 : H - 210;
+  const listCenterY = list.length <= 4 && H === 1040 ? 650
+    : listTop + listH / 2;
+
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
   const fw = questFrame.width, fh = questFrame.height, bar = 100;
   ctx.drawImage(questFrame, 0, 0, fw, bar, 0, 0, W, bar * 2);
@@ -225,8 +316,6 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
   ctx.beginPath(); ctx.roundRect(176, 152, W - 352, H - 224, 26); ctx.fill();
   ctx.strokeStyle = 'rgba(192,132,252,0.35)'; ctx.lineWidth = 2; ctx.stroke();
 
-  const purple = 'rgba(168,85,247,0.95)';
-  const DISPLAY = 'QuestDisplay, DesireBold', BODY = 'QuestBody, DesireSans';
   // Centered text with middle baseline: y is the optical center.
   const center = (str, y, size, { font = BODY, color = '#ffffff',
     glow = false, spacing = 0 } = {}) => {
@@ -241,35 +330,6 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
     ctx.shadowBlur = 0;
     try { ctx.letterSpacing = '0px'; } catch {}
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  };
-  // Balanced wrap: wrap at maxW, then narrow the width as far as
-  // possible without adding a line, so lines end up even lengths.
-  const wrap = (str, size, font, maxW, maxLines) => {
-    ctx.font = `${size}px ${font}`;
-    const at = (w) => {
-      const out = []; let line = '';
-      for (const word of str.split(' ')) {
-        if (line && ctx.measureText(`${line} ${word}`).width > w) {
-          out.push(line); line = word;
-        } else line = line ? `${line} ${word}` : word;
-      }
-      if (line) out.push(line);
-      return out;
-    };
-    let lines = at(maxW);
-    if (lines.length > 1 && lines.length <= maxLines) {
-      let lo = maxW / 2, hi = maxW;
-      for (let i = 0; i < 12; i++) {
-        const mid = (lo + hi) / 2;
-        if (at(mid).length === lines.length) hi = mid; else lo = mid;
-      }
-      lines = at(hi);
-    }
-    if (lines.length > maxLines) {
-      lines = lines.slice(0, maxLines);
-      lines[maxLines - 1] = lines[maxLines - 1].replace(/\s+\S+$/, '') + '…';
-    }
-    return lines;
   };
 
   // Round pfp, exactly top-center, overlapping the top neon bar.
@@ -298,7 +358,7 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
     grad.addColorStop(0, '#7c3aed'); grad.addColorStop(1, '#2e1065');
     ctx.beginPath(); ctx.arc(cx, pfpY, pfpR, 0, Math.PI * 2);
     ctx.fillStyle = grad; ctx.fill();
-    center(clean(username, 1).toUpperCase(), pfpY + 2, 80,
+    center(String(username || 'm').trim()[0]?.toUpperCase() || 'M', pfpY + 2, 80,
       { font: DISPLAY, color: '#f5f3ff' });
   }
   // Rounded border: bright neon ring + thin light inner ring.
@@ -309,13 +369,9 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
   ctx.beginPath(); ctx.arc(cx, pfpY, pfpR - 2, 0, Math.PI * 2);
   ctx.strokeStyle = 'rgba(245,243,255,0.85)'; ctx.lineWidth = 3; ctx.stroke();
 
-  // Title block: title, sub line, small centered divider. The sub
-  // line carries the one small status line (quest count, or the
-  // completion note) so the list below stays clean.
+  // Title block: title, sub line (name + rank only), divider.
   center(done ? 'QUEST COMPLETE' : 'DAILY QUEST', 334, 54,
     { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
-  // Sub line is name + rank only (da, 2026-12-30): the list mixes
-  // areas, so no goal label and no quest-count text.
   const sub = done && note ? clean(note, 90)
     : [clean(username, 20), rank ? `Rank ${clean(rank, 4)}` : '']
         .filter(Boolean).join('  ·  ');
@@ -331,74 +387,46 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
   div.addColorStop(1, 'rgba(192,132,252,0)');
   ctx.fillStyle = div; ctx.fillRect(cx - 110, 406, 220, 2);
 
-  // DO THIS list (da, 2026-12-30): 4 real tasks only, no
-  // paragraph clutter. Bullets left-aligned in a block centered
-  // as a whole; long lines wrap with hanging indent. Proof is a
-  // small note under the list, never a bulleted task — a proof
-  // line stored by an older list is pulled out into that note.
+  // DO THIS list: numbered tasks, finished ones ticked, block
+  // left-aligned as a whole and centered in the frame, hanging
+  // indent on wrapped lines. Proof is a small note under the
+  // list, never a numbered task.
   center('DO THIS', 436, 25,
     { font: DISPLAY, color: '#c4b5fd', spacing: 5 });
-  const raw = clean(quest, 400);
-  const splitAt = raw.indexOf(' Proof: ');
-  // ﹒ (channel prefix) renders as a wide spaced dot in the card
-  // font; · sits tight against the channel name instead.
-  const allLines = (Array.isArray(lines) && lines.length
-    ? lines.filter(l => String(l || '').trim())
-        .map(l => clean(l, 170).replaceAll('﹒', '·'))
-    : splitAt > 0
-      ? [raw.slice(0, splitAt)]
-      : [raw]);
-  const proofLine = allLines.find(l => /^post a proof photo/i.test(l));
-  const list = allLines.filter(l => l !== proofLine).slice(0, 4);
-  const proofText = clean(proofNote, 120).replaceAll('﹒', '·') ||
-    (proofLine ? `Note: ${proofLine[0].toLowerCase()}${proofLine.slice(1)}`
-      .replace(/ for each task above$/, ' for each task') : '');
-  // Shrink until the whole list fits between DO THIS and the
-  // proof note — bank tasks are long, and a cut-off task cannot
-  // be done.
-  let listSize = 40, visual = [];
-  for (;;) {
-    visual = list.flatMap(l => wrap(l, listSize, BODY, 1160, 3)
-      .map((w, i) => ({ text: w, bullet: i === 0 })));
-    if (visual.length * (listSize + 13) <= 372 || listSize <= 24) break;
-    listSize -= 2;
-  }
-  const lh = listSize + 13;
   ctx.font = `${listSize}px ${BODY}`;
   const blockW = Math.max(...visual.map(v =>
-    ctx.measureText(v.text).width)) + 40;
+    ctx.measureText(v.text).width)) + 56;
   const blockX = cx - blockW / 2;
   visual.forEach((v, i) => {
-    const y = 650 + (i - (visual.length - 1) / 2) * lh;
+    const y = listCenterY + (i - (visual.length - 1) / 2) * lh;
     ctx.font = `${listSize}px ${BODY}`;
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    if (v.bullet) {
-      ctx.fillStyle = '#c084fc';
+    if (v.first) {
+      const isDone = done || doneFlags[v.task];
+      ctx.fillStyle = isDone ? '#4ade80' : '#c084fc';
       ctx.shadowColor = purple; ctx.shadowBlur = 10;
-      ctx.fillText('•', blockX, y);
+      ctx.fillText(isDone ? '✓' : `${v.task + 1}.`, blockX, y);
       ctx.shadowBlur = 0;
     }
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(v.text, blockX + 40, y);
+    ctx.fillText(v.text, blockX + 56, y);
     ctx.textBaseline = 'alphabetic';
   });
 
-  // Proof note: small, muted, centered under the list — not a
-  // task, no bullet.
   if (proofText)
-    center(proofText, 862, 25, { color: '#c4b5fd' });
+    center(proofText, proofY, 25, { color: '#c4b5fd' });
 
-  // Reward pill: width from measured text + even padding, text
-  // optically centered inside the pill, pill centered on the frame.
+  // Reward pill inside the frame, centered, margin below.
   const reward = `+${xp} XP  ·  +${coins} coins`;
   ctx.font = `34px ${DISPLAY}`;
   const pillW = Math.ceil(ctx.measureText(reward).width) + 88;
-  const pillH = 60, pillY = 925 - pillH / 2;
+  const pillH = 60, pillY = pillCenterY - pillH / 2;
   ctx.fillStyle = 'rgba(88,28,175,0.55)';
   ctx.beginPath(); ctx.roundRect(cx - pillW / 2, pillY, pillW, pillH, pillH / 2);
   ctx.fill();
   ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
-  center(reward, 926, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
+  center(reward, pillCenterY + 1, 34,
+    { font: DISPLAY, color: '#f5d0fe', glow: true });
   return png(cv);
 }
 
@@ -465,7 +493,7 @@ function frameStage(W, H) {
       grad.addColorStop(0, '#7c3aed'); grad.addColorStop(1, '#2e1065');
       ctx.beginPath(); ctx.arc(cx, pfpY, pfpR, 0, Math.PI * 2);
       ctx.fillStyle = grad; ctx.fill();
-      center(clean(username, 1).toUpperCase(), pfpY + 2, 80,
+      center(String(username || 'm').trim()[0]?.toUpperCase() || 'M', pfpY + 2, 80,
         { font: DISPLAY, color: '#f5f3ff' });
     }
     ctx.beginPath(); ctx.arc(cx, pfpY, pfpR + 4, 0, Math.PI * 2);
@@ -501,10 +529,14 @@ export function questOptionsCardPng({ username, goal = null,
   // Goal grid: 4 x 4 pills, selected filled bright, rest muted.
   // Panel spans x 176..1424, y 152..968 — the grid keeps a wide
   // margin inside it (x 236..1364, y 452..796).
-  const cols = 4, pillW = 276, pillH = 62, gapX = 24, gapY = 18;
+  const cols = goals.length > 16 ? 5 : 4;
+  const rows = Math.ceil(goals.length / cols);
+  const pillW = cols === 5 ? 218 : 276;
+  const pillH = rows <= 4 ? 62 : 48, gapX = 24;
+  const gapY = rows <= 4 ? 18 : 12;
   const gridW = cols * pillW + (cols - 1) * gapX;
   const x0 = cx - gridW / 2, y0 = 452;
-  goals.slice(0, 16).forEach((b, i) => {
+  goals.slice(0, 25).forEach((b, i) => {
     const id = typeof b === 'string' ? b : b.id;
     const label = typeof b === 'string' ? labelOf(b) : b.label;
     const x = x0 + (i % cols) * (pillW + gapX);
@@ -534,7 +566,7 @@ export function questOptionsCardPng({ username, goal = null,
     852, 28, { color: '#e9d5ff' });
   center(firstTime
       ? 'Your first quest is made from the goals you pick.'
-      : "Changes start from tomorrow's quest. Today's quest stays the same.",
+      : "Changes start from the next quest that has not started yet.",
     894, 24, { color: '#a78bfa' });
   return png(cv);
 }
@@ -568,8 +600,10 @@ export function progressStickyCardPng() {
   ctx.fill();
   ctx.strokeStyle = 'rgba(216,180,254,0.8)'; ctx.lineWidth = 2; ctx.stroke();
   center(pill, 743, 34, { font: DISPLAY, color: '#f5d0fe', glow: true });
+  center('Only post what you are comfortable sharing with the server.',
+    788, 23, { color: '#a78bfa' });
   center('One photo for each quest task  ·  /streak  ·  /leaderboard',
-    806, 23, { color: '#a78bfa' });
+    824, 23, { color: '#a78bfa' });
   return png(cv);
 }
 
@@ -766,9 +800,9 @@ export function coinsCardPng({ username, coins = 0, avatar = null } = {}) {
   divider(430);
   center(`🪙 ${coins} coins`, 512, 64,
     { font: DISPLAY, color: '#f5d0fe', glow: true });
-  center('Earn: quest complete +20 · bump +10 · vote +15', 592, 32,
+  center('Earn: quest tasks + completion bonus · bump +10 · vote +15', 592, 30,
     { color: '#ffffff' });
-  center('Spend in /coins shop on card bio, title, colour, ring and photo.', 646, 30,
+  center('Spend in /coins shop on card perks and prestige stars.', 646, 30,
     { color: '#c4b5fd' });
   return png(cv);
 }
@@ -818,24 +852,29 @@ export function shopFrameCardPng({ coins = 0, items = [], owned = [] } = {}) {
 }
 
 export function welcomeCardPng(input) {
-  const { username, avatar = null } = typeof input === 'string'
-    ? { username: input } : (input || {});
+  const { username, avatar = null, rank = 'E', returning = false } =
+    typeof input === 'string' ? { username: input } : (input || {});
   const W = 1600, H = 900;
   const { cv, ctx, cx, DISPLAY, center, divider, pfp } = frameStage(W, H);
   pfp(username, avatar);
-  center('JOIN THE GAME', 356, 64,
+  center(returning ? 'WELCOME BACK' : 'JOIN THE GAME', 356, 64,
     { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
   divider(404);
-  const hey = `Hey ${clean(username, 20)}, you have spawned into the game`;
+  const hey = returning
+    ? `Hey ${clean(username, 20)}, your progress is still here`
+    : `Hey ${clean(username, 20)}, you have spawned into the game`;
   let size = 40;
   ctx.font = `${size}px QuestBody, DesireSans`;
   while (ctx.measureText(hey).width > 1080 && size > 26) {
     size -= 2; ctx.font = `${size}px QuestBody, DesireSans`;
   }
   center(hey, 468, size, { color: '#ffffff' });
-  center('You are now a Player. Rank E. One quest every day.', 528, 32,
+  center(returning
+    ? `You are a Player. Rank ${clean(rank, 4)}. One quest every day.`
+    : 'You are now a Player. Rank E. One quest every day.', 528, 32,
     { color: '#d8b4fe' });
-  const pill = 'Run /quest in #cmds to pick your goal';
+  const pill = returning ? 'Run /quest in #cmds for today\'s quest'
+    : 'Run /quest in #cmds to pick your goal';
   ctx.font = `34px ${DISPLAY}`;
   const pillW = Math.ceil(ctx.measureText(pill).width) + 88, pillH = 62;
   ctx.fillStyle = 'rgba(88,28,175,0.55)';

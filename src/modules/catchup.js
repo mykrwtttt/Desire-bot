@@ -96,10 +96,23 @@ async function reconcile(ctx) {
     const addDate = (id, ts) => { const d = istDateString(new Date(ts)); if (d >= STREAK_EPOCH) (streakDates[id] ??= new Set()).add(d); };
     await step('history scan', async () => {
       const progress = ctx.channelOf(guild, 'progress');
-      const pmsgs = await progress?.messages?.fetch({ limit: 100 }).catch(() => null);
-      for (const m of pmsgs?.values() ?? []) {
-        if (m.author.bot || m.webhookId || m.system) continue;
-        if (hasProgressPhoto(m)) addDate(m.author.id, m.createdTimestamp);
+      // Page back up to 500 messages / 8 days: a busy offline
+      // day must not push a member's streak photo out of the
+      // scan and break their streak.
+      let before;
+      for (let page = 0; page < 5; page++) {
+        const pmsgs = await progress?.messages?.fetch(
+          { limit: 100, ...(before ? { before } : {}) }).catch(() => null);
+        const list = [...(pmsgs?.values() ?? [])];
+        if (!list.length) break;
+        for (const m of list) {
+          if (m.author.bot || m.webhookId || m.system) continue;
+          if (hasProgressPhoto(m)) addDate(m.author.id, m.createdTimestamp);
+        }
+        before = list.at(-1).id;
+        if (list.length < 100 ||
+            Date.now() - list.at(-1).createdTimestamp > 8 * 86_400_000)
+          break;
       }
       for (const f of FORUMS) {
         for (const th of await forumThreads(ctx, guild, f)) {

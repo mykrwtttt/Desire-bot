@@ -193,7 +193,11 @@ export default {
     while (st.times.length && now - st.times[0] >= 10_000) st.times.shift();
     if (st.times.length > 32) st.times.splice(0, st.times.length - 32);
     const key = contentKey(msg.content);
-    st.dup = key && key === st.lastKey ? st.dup + 1 : 0; st.lastKey = key;
+    // Repeat spam only inside a short window: the same short
+    // message weeks apart is normal conversation.
+    st.dup = key && key === st.lastKey && now - (st.lastKeyAt || 0) < 120_000
+      ? st.dup + 1 : 0;
+    st.lastKey = key; st.lastKeyAt = now;
     recent.set(msg.author.id, st);
     // Amortised cleanup: at most once a minute, never per message.
     if (recent.size > 500 && now - recentCleanupAt > 60_000) {
@@ -201,9 +205,17 @@ export default {
       for (const [k, v] of recent)
         if (now - (v.times.at(-1) || 0) > 60_000) recent.delete(k);
     }
+    // Mention drip: 3 mentions per message, repeated, is still
+    // mention spam — count mentions across a 60s window.
+    const mentionCount = (msg.content.match(/<@[!&]?\d+>/g) || []).length;
+    st.mentions = (st.mentions || []).filter(t => now - t < 60_000);
+    for (let i = 0; i < mentionCount; i++) st.mentions.push(now);
     const promotion = isPromotionChannel(ctx, msg.channel);
     const reasons = checkContent(msg.content, '',
       { channelKey: promotion ? 'promotion' : '' });
+    if (st.mentions.length > 9 && mentionCount > 0 &&
+        !reasons.some(r => r.startsWith('mention spam')))
+      reasons.push('mention spam (repeated mentions)');
     if (isFlooding(st.times, now)) reasons.push('message flood');
     if (st.dup >= 2) reasons.push('repeated same message');
     deleteScheduler.recordDetection(performance.now() - started);

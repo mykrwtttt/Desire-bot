@@ -9,11 +9,11 @@ import { infoCardPng, cardTextLines } from './playerCard.js';
 
 const cache = new Map();
 function cardBuffer(title, lines, footer) {
-  const key = `${title}\n${lines.join('\n')}\n${footer}`;
+  const key = JSON.stringify([title, lines, footer]);
   let buf = cache.get(key);
   if (!buf) {
     buf = infoCardPng({ title, lines, footer });
-    if (cache.size >= 64) cache.delete(cache.keys().next().value);
+    if (cache.size >= 16) cache.delete(cache.keys().next().value); // ~11MB cap
     cache.set(key, buf);
   }
   return buf;
@@ -22,9 +22,11 @@ function cardBuffer(title, lines, footer) {
 export function cardPayload(ctx, { title, desc = '', lines = null,
   footer = '', name = 'card.png', edit = false, ...rest } = {}) {
   let file = null;
+  const allLines = lines || cardTextLines(desc, 99);
   try {
-    file = { attachment: cardBuffer(title,
-      lines || cardTextLines(desc), footer), name };
+    file = { attachment: cardBuffer(title, allLines.slice(0, 6),
+      footer || (allLines.length > 6
+        ? 'Full text is in the message above' : '')), name };
   } catch { file = null; }
   return {
     allowedMentions: { parse: [] },
