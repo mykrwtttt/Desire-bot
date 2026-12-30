@@ -1,7 +1,8 @@
 import { Events } from 'discord.js';
 import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js';
-import { BUMP_STICKY_TEXT, BUMP_STICKY_TITLE } from '../config.js';
-import { progressStickyCardPng, infoCardPng, cardTextLines } from '../lib/playerCard.js';
+import { BUMP_STICKY_TITLE, TOPGG_VOTE_URL } from '../config.js';
+import { progressStickyCardPng, bumpStickyCardPng, infoCardPng, cardTextLines } from '../lib/playerCard.js';
+import { linkButton } from '../lib/ui.js';
 
 // Sticky embeds in #intro, #progress, #bump and #promotion. Posted on boot,
 // after setup-on-boot has had time to create/fix channels) and reposted at
@@ -13,13 +14,14 @@ import { progressStickyCardPng, infoCardPng, cardTextLines } from '../lib/player
 // never override the English defaults.
 const HINGLISH = /\b(hai|karo|kar|rha|raha|wala|wali|subah|raat|aaj|kal|bhi|aur|tum|kuch|koi|roz|abhi|phir|chahiye|bina|saath|liye|gaya|gayi|mila|ni|bhai|dost|samajh|theek|accha|hota|hoti|karna|karke|sirf|kyunki|lekin|agar|yaha|waha|kabhi|hamesha)\b/i;
 const cleanText = (t) => (t && !HINGLISH.test(t) ? t : '');
-// Progress sticky is the photo card ONLY (da, 2026-12-30): one
-// image embed, no text embed under it. The card itself carries
-// the real-proof rule and the fake-proof punishment.
-// Progress banner (purple quest frame) rendered once per boot and
+// Progress and bump stickies are the photo card ONLY (da,
+// 2026-12-30): one image embed, no duplicate text above/under
+// it. The cards themselves carry every word; the bump card's
+// Top.gg vote stays clickable as one link button under it.
+// Banners (purple quest frame) rendered once per boot and
 // reused on every sticky refresh; the message still edits/reposts
 // in place exactly like the other stickies, never duplicated.
-let progressBanner = null;
+let progressBanner = null, bumpBanner = null;
 const stickyCards = new Map();
 const stickyCardPayload = (ctx, key, title, desc) => {
   if (!stickyCards.has(key))
@@ -31,6 +33,9 @@ const stickyCardPayload = (ctx, key, title, desc) => {
 const progressBannerFile = () => ({
   attachment: progressBanner ??= progressStickyCardPng(),
   name: 'progress-sticky.png' });
+const bumpBannerFile = () => ({
+  attachment: bumpBanner ??= bumpStickyCardPng(),
+  name: 'bump-sticky.png' });
 const TITLES = {
   intro: 'introduce yourself',
   progress: 'your daily progress',
@@ -76,9 +81,15 @@ export default {
     const { config, SEP, embed } = this.ctx;
     const key = this.keyFor(channel);
     if (key === 'bump')
-      return stickyCardPayload(this.ctx, key,
-        cleanText(config.stickyBumpTitle) || BUMP_STICKY_TITLE,
-        cleanText(config.stickyBumpText) || BUMP_STICKY_TEXT);
+      // Photo card only: a single image embed, no text above it,
+      // plus the one clickable Top.gg vote button under it.
+      return { allowedMentions: { parse: [] },
+        embeds: [embed('', '', { author: false,
+          image: 'attachment://bump-sticky.png' })],
+        files: [bumpBannerFile()],
+        components: this.ctx.buttons
+          ? this.ctx.buttons([linkButton('Vote on Top.gg', TOPGG_VOTE_URL)])
+          : [] };
     if (key === 'intro')
       return stickyCardPayload(this.ctx, key, TITLES.intro,
         cleanText(config.stickyIntroText) ||
@@ -132,14 +143,16 @@ export default {
       const title = payload.embeds.map(e => e.data.title).find(Boolean);
       const hist = await channel.messages.fetch({ limit: 50 }).catch(() => null);
       if (hist) this.scanned[channel.id] = true; // failed scan retries next refresh
-      // The photo-only progress sticky has no title, and the old
-      // two-embed one must still be found and replaced, not left
-      // behind as a duplicate: match its title or banner image.
+      // The photo-only progress/bump stickies have no title, and
+      // the old text+photo ones must still be found and replaced,
+      // not left behind as duplicates: match old title or banner.
       oldId = hist?.find(m => m.author.id === client.user.id &&
         m.embeds.some(e =>
           [title, `🤍 ${title}`, `📸 ${title}`,
-            TITLES.progress, `📸 ${TITLES.progress}`].includes(e.title) ||
-          e.image?.url?.includes('progress-sticky')))?.id
+            TITLES.progress, `📸 ${TITLES.progress}`,
+            BUMP_STICKY_TITLE].includes(e.title) ||
+          e.image?.url?.includes('progress-sticky') ||
+          e.image?.url?.includes('bump-sticky')))?.id
         || oldId;
     }
     // Edit in place when the sticky is already the bottom message

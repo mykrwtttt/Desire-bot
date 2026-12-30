@@ -479,13 +479,14 @@ test('quest bank coverage, scaling, rotation without repeats', () => {
 });
 
 import stickyModule from '../src/modules/sticky.js';
-import { questOptionsCardPng, progressStickyCardPng } from '../src/lib/playerCard.js';
+import { questOptionsCardPng, progressStickyCardPng, bumpStickyCardPng } from '../src/lib/playerCard.js';
 import { GOAL_BUTTONS } from '../src/lib/game.js';
 test('quest options buttons: multi-toggle stays open, tomorrow-only, owner lock, no farm; sticky photo only', async () => {
   assert.equal(questOptionsCardPng({ username: 'mykrwt',
     selected: ['study', 'chess', 'coding'],
     goals: GOAL_BUTTONS }).subarray(1, 4).toString(), 'PNG');
   assert.equal(progressStickyCardPng().subarray(1, 4).toString(), 'PNG');
+  assert.equal(bumpStickyCardPng().subarray(1, 4).toString(), 'PNG');
   const game = (await import('../src/modules/game.js')).default;
   const today = (await import('../src/lib/social.js')).istDateString();
   const rec = { xp: 0, game: { goal: 'study', coins: 0, questsDone: 0,
@@ -557,6 +558,25 @@ test('quest options buttons: multi-toggle stays open, tomorrow-only, owner lock,
   assert.equal(payload.files.length, 1);
   assert.equal(payload.files[0].name, 'progress-sticky.png');
   assert.ok(payload.files[0].attachment.length > 1000);
+  // Bump sticky: photo embed ONLY too (da) — no duplicate text
+  // above the card; Top.gg vote is one link button under it.
+  stickyModule.ctx = { config: {}, SEP: '---',
+    embed: (t, d, o = {}) => ({ data: { title: t }, title: t,
+      description: d, ...o }),
+    buttons: (...r) => r,
+    channelId: (g, k) => k === 'bump' ? 'b1' : '' };
+  const bump = stickyModule.payloadFor({ id: 'b1', guild: {} });
+  assert.equal(bump.embeds.length, 1, 'single photo embed');
+  assert.equal(bump.embeds[0].image, 'attachment://bump-sticky.png');
+  assert.equal(bump.embeds[0].title, '');
+  assert.equal(bump.embeds[0].description, '');
+  assert.equal(bump.embeds[0].author, false);
+  assert.equal(bump.files.length, 1);
+  assert.equal(bump.files[0].name, 'bump-sticky.png');
+  assert.ok(bump.files[0].attachment.length > 1000);
+  assert.deepEqual(bump.components,
+    [[{ kind: 'link', label: 'Vote on Top.gg',
+      url: 'https://top.gg/discord/servers/924368700910927872' }]]);
 });
 
 // Purple-frame conversion (da, 2026-12-30): old text-only command

@@ -6,12 +6,14 @@ const env = (k, d = '') => process.env[k] || d;
 const chan = (seedEnv, name) => ({ id: env(seedEnv), name });
 const role = (seedEnv, name) => ({ id: env(seedEnv), name });
 
+export const TOPGG_VOTE_URL =
+  'https://top.gg/discord/servers/924368700910927872';
 export const BUMP_STICKY_TITLE = 'A small favour, only when you are free';
 export const BUMP_STICKY_TEXT =
   'Desire is small right now, and it grows only because of people like you.\n\n' +
   '━━━━━━━━━━━━\n\n' +
   '🔔 Type /bump here — it takes two seconds. That is it.\n\n' +
-  '⭐ Feeling extra kind? [Vote on Top.gg](https://top.gg/discord/servers/924368700910927872) — every member gets their own vote.\n\n' +
+  `⭐ Feeling extra kind? [Vote on Top.gg](${TOPGG_VOTE_URL}) — every member gets their own vote.\n\n` +
   '━━━━━━━━━━━━\n\n' +
   'No pressure, no daily duty. Just whenever you remember us. Thank you for being here. 🤍';
 
