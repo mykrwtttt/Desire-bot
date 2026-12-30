@@ -8,9 +8,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   hunterCardPng, rankUpCardPng, questCardPng, questOptionsCardPng,
-  progressStickyCardPng, infoCardPng,
+  infoCardPng,
   streakFrameCardPng, profileEditCardPng, coinsCardPng,
   shopFrameCardPng, welcomeCardPng, headerCardPng, pageCardPng,
+  guildInviteCardPng,
   beginSafeAreaCapture, endSafeAreaCapture,
 } from '../src/lib/playerCard.js';
 import { cardPayload } from '../src/lib/cardReply.js';
@@ -85,7 +86,6 @@ test('safe area: quest options with longest notes', () => {
 });
 
 test('safe area: stickies, streak, coins, welcome, info', () => {
-  check('progress-sticky', FRAME, () => progressStickyCardPng());
   check('streak', FRAME, () => streakFrameCardPng({
     username: HINDI, count: 365, best: 365, doneToday: true }));
   check('streak-empty', FRAME, () => streakFrameCardPng({
@@ -140,4 +140,19 @@ test('one format: cardPayload is embed-only, edit clears photo', () => {
   assert.equal(p.embeds[0].image, undefined);
   const e = cardPayload(ctx, { title: 'x', desc: 'y', edit: true });
   assert.deepEqual(e.attachments, []);
+});
+
+test('safe area: guild invite card worst case', () => {
+  // Placeholder bars on the 2048x1152 template: text must stay
+  // inside the right-hand detail area, never over the sword/art.
+  check('guild-invite', { x: 840, y: 240, w: 1060, h: 895 },
+    () => guildInviteCardPng({
+      inviterName: HINDI, inviterRank: 'SS',
+      inviteeName: LONG, inviteeRank: 'E',
+      guildName: 'The Extremely Long Guild Name Of Shadows' }));
+  check('guild-invite-long', { x: 840, y: 240, w: 1060, h: 895 },
+    () => guildInviteCardPng({
+      inviterName: LONG, inviterRank: 'D',
+      inviteeName: HINDI, inviteeRank: 'SS',
+      guildName: 'मयंकसिंहरावत_दिल्ली_गिल्ड' }));
 });

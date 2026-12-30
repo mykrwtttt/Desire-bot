@@ -25,6 +25,10 @@ export const STRUCTURE = [
   { category: 'social', channels: [
     { name: 'chat', type: 'text', topic: 'Talk here. Daily goals, wins, random thoughts. No links — links only in #promotion.', perms: post },
     { name: 'cmds', type: 'text', topic: 'Bot commands here. /report for tickets.', perms: { ...post, appCommands: true } },
+    // Guild invites land here (da, 2026-12-30): read-only like
+    // quest/ranks announcements — bot posts invite cards, members
+    // read/react. Member posting would bury invites in clutter.
+    { name: 'guild', type: 'text', topic: 'Guild invites land here. Make a group with friends and level up together. /guild create, /guild join in #cmds.', perms: read },
   ]},
   { category: 'self improvement', channels: [
     { name: 'advice', type: 'forum',
@@ -32,7 +36,6 @@ export const STRUCTURE = [
       guidelines: 'Ask for advice and second opinions on study, fitness, habits and life decisions. Be specific about your situation and what you have tried. Be kind. No links here — links are allowed only in #promotion. For medical, legal or emergency problems, contact a qualified professional or emergency service.',
       tags: ['study', 'fitness', 'habits', 'life', 'second opinion'], perms: forum },
     { name: 'quest', type: 'text', topic: 'Your daily quest list comes here with your name. Finish the list with proof, get XP and coins. /quest in #cmds to start.', slowmode: 5, perms: post },
-    { name: 'guilds', type: 'text', topic: 'Guilds: make a group with friends and level up together. /guild create, /guild join.', slowmode: 5, perms: post },
     { name: 'progress', type: 'text', topic: 'Post a progress photo here — only photos count for the streak. No links.', slowmode: 0, perms: post },
     { name: 'help', type: 'forum', topic: 'Dedicated channel for help, advice, and second opinions. Others will help you and guide you.',
       guidelines: 'Ask for help with study, fitness, habits or life problems. Explain what you tried. No links here — links are allowed only in #promotion. Attach a photo or file if it helps explain the problem.',

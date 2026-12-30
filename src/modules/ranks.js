@@ -1,4 +1,5 @@
-import { Events } from 'discord.js';
+import { Events, EmbedBuilder } from 'discord.js';
+import { CARD_EMBED_COLOR } from '../lib/ui.js';
 import { levelProgress } from '../lib/xp.js';
 import { rankUpCardPng } from '../lib/playerCard.js';
 import { logger } from '../lib/logger.js';
@@ -37,14 +38,17 @@ export async function rankUpCardFor(user,
     avatar });
 }
 
-// Rank upgrade announcement: @user mention, then their filled
-// rank-up template photo below it. Nothing else.
+// Rank upgrade announcement: @user mention on top, then ONE
+// embed with their filled rank-up card image (da, 2026-12-30),
+// embed color matching the card art. Nothing else.
 export async function announceRankUp(guild, ctx, user, data = {}) {
   const ch = findRanksChannel(guild, ctx);
   if (!ch || !user || !data.rank) return null;
   const card = await rankUpCardFor(user, data);
   return ch.send({ content: `<@${user.id}>`,
     allowedMentions: { parse: [], users: [user.id] },
+    embeds: [new EmbedBuilder().setColor(CARD_EMBED_COLOR)
+      .setImage('attachment://rank-up.png')],
     files: [{ attachment: card, name: 'rank-up.png' }] }).catch(() => null);
 }
 

@@ -5,6 +5,7 @@ import { welcomeCardPng } from '../lib/playerCard.js';
 import { savedTemplate } from '../lib/embedBuilder.js';
 import { templatePayload } from './embedBuilder.js';
 import { cardPayload } from '../lib/cardReply.js';
+import { CARD_EMBED_COLOR } from '../lib/ui.js';
 import { rankForLevel } from '../lib/game.js';
 import { levelFromXp } from '../lib/xp.js';
 
@@ -60,7 +61,7 @@ export default {
       // footer/text repeating what the card already says.
       const payload = { content: `${member}`,
         embeds: [ctx.embed('', '', { author: false,
-          image: 'attachment://welcome.png' })],
+          image: 'attachment://welcome.png', color: CARD_EMBED_COLOR })],
         files: [card],
         allowedMentions: { parse: [], users: [member.id] } };
       if (ch?.isTextBased())

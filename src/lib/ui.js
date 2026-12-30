@@ -3,6 +3,9 @@
 // Pure helpers (no discord.js) so tests stay light.
 export const SEP = '━'.repeat(12);
 export const EMBED_COLOR = 0x3A3D42;
+// Image-card embeds (da, 2026-12-30): color matches the neon
+// violet in the card artwork, same for every image embed.
+export const CARD_EMBED_COLOR = 0xA855F7;
 export const AUTHOR = 'Desire';
 
 // Text progress bar, e.g. progressBar(3,10) -> '▰▰▰▱▱▱▱▱▱▱'

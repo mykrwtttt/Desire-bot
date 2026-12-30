@@ -1,10 +1,10 @@
-import { Events, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } from 'discord.js';
+import { Events, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, EmbedBuilder } from 'discord.js';
 import { createHash } from 'node:crypto';
 import { istDateString, graceDateFor } from '../lib/social.js';
 import { proofFreshness, perceptualHash, nearDuplicateProof,
   rememberProofHash } from '../lib/proofPhoto.js';
 import { ageGate } from '../lib/anticheat.js';
-import { emptyState } from '../lib/ui.js';
+import { emptyState, CARD_EMBED_COLOR } from '../lib/ui.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { levelFromXp, levelProgress } from '../lib/xp.js';
 import { hasProgressPhoto } from '../lib/streak.js';
@@ -18,7 +18,7 @@ import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, nextRank, GOALS, q
   selectedGoals, toggleGoal, startGoals, promoteNextGoals, rankLabel,
   refundGracePenalty, perkValueText } from '../lib/game.js';
 import { actionButton } from '../lib/ui.js';
-import { questCardPng, questOptionsCardPng, coinsCardPng } from '../lib/playerCard.js';
+import { questCardPng, questOptionsCardPng, coinsCardPng, guildInviteCardPng } from '../lib/playerCard.js';
 import { fetchCardPhoto, photoHash, isGif } from '../lib/profile.js';
 import { announceRankUp } from './ranks.js';
 import { DISBOARD_BOT_ID } from '../lib/moderation.js';
@@ -91,9 +91,12 @@ async function questPayload(user, q, { done = false, note = '',
   return {
     content: `<@${user.id}>`,
     allowedMentions: ping ? { parse: [], users: [user.id] } : { parse: [] },
-    // Editing the options message into the quest card (and back):
-    // drop the old embed/attachment so nothing stacks or duplicates.
-    ...(edit ? { embeds: [], attachments: [] } : {}),
+    // Mention on top + ONE embed with the card image (da,
+    // 2026-12-30), embed color matching the card art. Editing
+    // clears the old attachment so nothing stacks/duplicates.
+    ...(edit ? { attachments: [] } : {}),
+    embeds: [new EmbedBuilder().setColor(CARD_EMBED_COLOR)
+      .setImage('attachment://quest-card.png')],
     files: [{ attachment: questCardPng({ username: user.username,
       quest: q.text, lines: q.lines, proofNote: q.proofNote,
       xp: q.xp, coins: q.coins, rank: rankLabel(q.rank, prestige),
@@ -916,12 +919,28 @@ export default {
       g.inviteAt ??= {};
       if (Date.now() - (g.inviteAt[target.id] || 0) < 86_400_000)
         return reply('guild invite', `You already invited **${target.username}** today. Give them time to reply.`);
-      const ch = ctx.channelOf(interaction.guild, 'guilds') || ctx.channelOf(interaction.guild, 'quest');
-      let sent = false;
-      if (ch?.isTextBased())
-        sent = await ch.send({ allowedMentions: { parse: [], users: [target.id] },
-          content: `🛡️ <@${target.id}> — <@${interaction.user.id}> invites you to guild **${guild.name}**. Join: \`/guild join name:${guild.name}\`` })
-          .then(() => true).catch(() => false);
+      // Invites show ONLY in ﹒guild (da, 2026-12-30) — never in
+      // quest/ranks. Missing channel = error reply, no fallback.
+      const ch = ctx.channelOf(interaction.guild, 'guild');
+      if (!ch?.isTextBased())
+        return reply('guild invite', 'The guild channel is missing, so the invite was not sent. Tell staff.');
+      const rankOf = (id) =>
+        rankForLevel(levelFromXp(db.users[id]?.xp || 0));
+      const card = await withRenderSlot(async () => guildInviteCardPng({
+        inviterName: interaction.user.username,
+        inviterRank: rankOf(interaction.user.id),
+        inviterAvatar: await fetchAvatar(interaction.user),
+        inviteeName: target.username,
+        inviteeRank: rankOf(target.id),
+        inviteeAvatar: await fetchAvatar(target),
+        guildName: guild.name }));
+      const sent = await ch.send({
+        allowedMentions: { parse: [], users: [target.id] },
+        content: `<@${target.id}>`,
+        embeds: [new EmbedBuilder().setColor(CARD_EMBED_COLOR)
+          .setImage('attachment://guild-invite.png')],
+        files: [{ attachment: card, name: 'guild-invite.png' }] })
+        .then(() => true).catch(() => false);
       if (!sent) return reply('guild invite', 'The invite could not be sent. Try again in a bit.');
       g.inviteAt[target.id] = Date.now(); ctx.save();
       await finishQuest({ author: interaction.user,

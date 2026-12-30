@@ -1,9 +1,8 @@
 import { Events } from 'discord.js';
 import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js';
 import { BUMP_STICKY_TITLE, TOPGG_VOTE_URL } from '../config.js';
-import { progressStickyCardPng } from '../lib/playerCard.js';
-import { BUMP_STICKY_B64, INTRO_STICKY_B64 } from '../lib/cardAssets.js';
-import { linkButton } from '../lib/ui.js';
+import { BUMP_STICKY_B64, INTRO_STICKY_B64, PROGRESS_STICKY_B64 } from '../lib/cardAssets.js';
+import { linkButton, CARD_EMBED_COLOR } from '../lib/ui.js';
 
 // Sticky embeds in #intro, #progress, #bump and #promotion. Posted on boot,
 // after setup-on-boot has had time to create/fix channels) and reposted at
@@ -29,9 +28,10 @@ const stickyCardPayload = (ctx, key, title, desc) => ({
   allowedMentions: { parse: [] },
   embeds: [ctx.embed(title, desc)],
 });
+// Progress card is da's finished image, sent as-is (2026-12-30).
 const progressBannerFile = () => ({
-  attachment: progressBanner ??= progressStickyCardPng(),
-  name: 'progress-sticky.png' });
+  attachment: progressBanner ??= Buffer.from(PROGRESS_STICKY_B64, 'base64'),
+  name: 'progress-sticky.webp' });
 // Bump card is da's finished image, sent as-is (2026-12-30).
 const bumpBannerFile = () => ({
   attachment: bumpBanner ??= Buffer.from(BUMP_STICKY_B64, 'base64'),
@@ -89,7 +89,7 @@ export default {
       // plus the one clickable Top.gg vote button under it.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
-          image: 'attachment://bump-sticky.webp' })],
+          image: 'attachment://bump-sticky.webp', color: CARD_EMBED_COLOR })],
         files: [bumpBannerFile()],
         components: this.ctx.buttons
           ? this.ctx.buttons([linkButton('Vote on Top.gg', TOPGG_VOTE_URL)])
@@ -98,7 +98,7 @@ export default {
       // Photo embed only: a single image embed, nothing else.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
-          image: 'attachment://intro-sticky.webp' })],
+          image: 'attachment://intro-sticky.webp', color: CARD_EMBED_COLOR })],
         files: [introBannerFile()] };
     if (key === 'promotion')
       return stickyCardPayload(this.ctx, key, TITLES.promotion,
@@ -112,7 +112,7 @@ export default {
       // Photo embed only: a single image embed, nothing else.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
-          image: 'attachment://progress-sticky.png' })],
+          image: 'attachment://progress-sticky.webp', color: CARD_EMBED_COLOR })],
         files: [progressBannerFile()] };
     return null;
   },
@@ -157,7 +157,7 @@ export default {
           e.image?.url?.includes('bump-sticky') ||
           e.image?.url?.includes('intro-sticky')) ||
          [...(m.attachments?.values?.() || [])].some(a =>
-           ['progress-sticky.png', 'bump-sticky.png', 'bump-sticky.webp',
+           ['progress-sticky.png', 'progress-sticky.webp', 'bump-sticky.png', 'bump-sticky.webp',
             'intro-sticky.png', 'intro-sticky.webp'].includes(a.name))))?.id
         || oldId;
     }

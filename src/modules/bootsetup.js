@@ -115,6 +115,31 @@ async function setupGuild(guild, ctx) {
 
   // 2. Channels: bot NEVER creates, deletes, moves or renames channels
   // (da urgent 2026-12-29). Channels are da's to manage by hand.
+  // ONE exception (da, 2026-12-30): create ﹒guild if missing, in
+  // ~social right after ﹒cmds, read-only for members (invite cards
+  // only). Existing channels are never reordered/recreated.
+  await step('guild channel', async () => {
+    if (byName('guild')) return;
+    const social = guild.channels.cache.find(c =>
+      c.type === ChannelType.GuildCategory &&
+      normalizeName(c.name).includes('social'));
+    const cmds = byName('cmds');
+    const ch = await guild.channels.create({
+      name: '﹒guild', type: ChannelType.GuildText,
+      topic: 'Guild invites land here. Make a group with friends and level up together. /guild create, /guild join in #cmds.',
+      parent: social?.id || cmds?.parentId || undefined,
+      permissionOverwrites: [{ id: everyone.id,
+        allow: [P.ViewChannel, P.ReadMessageHistory, P.AddReactions,
+          P.UseExternalEmojis],
+        deny: [P.SendMessages, P.CreatePublicThreads,
+          P.SendMessagesInThreads, P.UseApplicationCommands] }],
+      reason: 'Desire bot: guild invite channel (da)',
+    });
+    if (cmds) await ch.setPosition(cmds.position + 1,
+      { relative: false, reason: 'Desire bot: guild after cmds' })
+      .catch(() => {});
+    done.push('﹒guild channel created');
+  });
   await step('suppress system welcome', async () => {
     const flags = new SystemChannelFlagsBitField(guild.systemChannelFlags.bitfield)
       .add(SystemChannelFlagsBitField.Flags.SuppressJoinNotifications);

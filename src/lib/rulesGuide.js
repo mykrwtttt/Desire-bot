@@ -8,7 +8,7 @@ export const RULES_BUTTONS = { map: 'rules:map', guide: 'rules:guide', ticket: '
 const PURPOSE = {
   entrance: 'start here — rules, server map and guide',
   quest: 'your daily quest list lands here with your name',
-  guilds: 'make a group with friends and level up together',
+  guild: 'guild invites land here — make a group with friends and level up together',
   news: 'server updates',
   intro: 'introduce yourself — name, goal, current problem',
   lvl: 'level ups land here',

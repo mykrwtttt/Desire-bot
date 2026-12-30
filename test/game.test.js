@@ -55,7 +55,7 @@ test('anti-cheat proof rules', () => {
 test('emoji channel names normalize, quest channel in structure', () => {
   assert.equal(normalizeName('📜・rules'), 'rules');
   const names = STRUCTURE.flatMap(g => g.channels.map(c => c.name));
-  assert.ok(names.includes('quest') && names.includes('guilds'));
+  assert.ok(names.includes('quest') && names.includes('guild') && !names.includes('guilds'));
   assert.equal(new Set(names).size, names.length);
 });
 import { nicknameWithRank } from '../src/lib/game.js';
@@ -487,13 +487,12 @@ test('quest bank coverage, scaling, rotation without repeats', () => {
 });
 
 import stickyModule from '../src/modules/sticky.js';
-import { questOptionsCardPng, progressStickyCardPng } from '../src/lib/playerCard.js';
+import { questOptionsCardPng } from '../src/lib/playerCard.js';
 import { GOAL_BUTTONS } from '../src/lib/game.js';
 test('quest options buttons: multi-toggle stays open, tomorrow-only, owner lock, no farm; sticky photo only', async () => {
   assert.equal(questOptionsCardPng({ username: 'mykrwt',
     selected: ['study', 'chess', 'coding'],
     goals: GOAL_BUTTONS }).subarray(1, 4).toString(), 'PNG');
-  assert.equal(progressStickyCardPng().subarray(1, 4).toString(), 'PNG');
   const game = (await import('../src/modules/game.js')).default;
   const today = (await import('../src/lib/social.js')).istDateString();
   const rec = { xp: 0, game: { goal: 'study', coins: 0, questsDone: 0,
@@ -560,11 +559,11 @@ test('quest options buttons: multi-toggle stays open, tomorrow-only, owner lock,
     channelId: (g, k) => k === 'progress' ? 'p1' : '' };
   const payload = stickyModule.payloadFor({ id: 'p1', guild: {} });
   assert.equal(payload.embeds.length, 1, 'single photo embed');
-  assert.equal(payload.embeds[0].image, 'attachment://progress-sticky.png');
+  assert.equal(payload.embeds[0].image, 'attachment://progress-sticky.webp');
   assert.equal(payload.embeds[0].title, '');
   assert.equal(payload.embeds[0].description, '');
   assert.equal(payload.files.length, 1);
-  assert.equal(payload.files[0].name, 'progress-sticky.png');
+  assert.equal(payload.files[0].name, 'progress-sticky.webp');
   assert.ok(payload.files[0].attachment.length > 1000);
   // Bump sticky: photo embed ONLY too (da) — no duplicate text
   // above the card; Top.gg vote is one link button under it.

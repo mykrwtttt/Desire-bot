@@ -18,9 +18,13 @@ test('every slash command has access + a handler module', () => {
     assert.equal(COMMANDS.find(c => c.name === gone), undefined, gone);
 });
 
-test('boot never creates or deletes channels', () => {
+test('boot never creates or deletes channels (only ﹒guild exception)', () => {
   const boot = readFileSync(new URL('../src/modules/bootsetup.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(boot, /channels\.create|channels\.delete|\.delete\(|setParent|setName/);
+  // da 2026-12-30: bot may create ONLY the missing ﹒guild invite
+  // channel; every other channel stays da-managed by hand.
+  assert.equal((boot.match(/channels\.create/g) || []).length, 1);
+  assert.match(boot, /name: '﹒guild'/);
+  assert.doesNotMatch(boot, /channels\.delete|\.delete\(|setParent|setName/);
 });
 
 test('da flow: first /quest multi-pick + Start, today list, /quest-list for tomorrow', async () => {

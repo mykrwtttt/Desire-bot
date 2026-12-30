@@ -149,11 +149,16 @@ test('structure hardcoded Desire',()=>{
   const ticketsCat=STRUCTURE.at(-1);
   assert.equal(ticketsCat.private,true); assert.deepEqual(ticketsCat.channels,[]); // only tickets go here
   const names=STRUCTURE.flatMap(g=>g.channels.map(c=>c.name));
-  for(const n of ['entrance','news','intro','ranks','lvl','bump','chat','cmds','advice','quest','guilds','progress','help','resources','partner','promotion','lounge','focus','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage'])
+  for(const n of ['entrance','news','intro','ranks','lvl','bump','chat','cmds','advice','quest','progress','help','resources','partner','promotion','lounge','focus','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage'])
     assert.ok(names.includes(n),n);
   assert.equal(normalizeName('﹒entrance'),'entrance');
   assert.equal(normalizeName('﹒mod-logs'),'mod-logs');
   assert.equal(normalizeName('~   𝘁𝗶𝗰𝗸𝗲𝘁𝘀'),'tickets');
+  const social=STRUCTURE.find(g=>g.category==='social');
+  assert.deepEqual(social.channels.map(c=>c.name),['chat','cmds','guild']);
+  const guildCh=social.channels.at(-1);
+  assert.equal(guildCh.perms.send,false); assert.equal(guildCh.perms.view,true);
+  assert.equal(guildCh.perms.appCommands,false);
   const bump=STRUCTURE[0].channels.find(c=>c.name==='bump');
   assert.equal(bump.slowmode,5); assert.equal(bump.perms.appCommands,true); assert.equal(bump.perms.send,true); assert.equal(bump.perms.reactions,true);
   const focus=STRUCTURE[3].channels.find(c=>c.name==='focus');
@@ -381,7 +386,7 @@ import {RULES_BUTTONS,serverMapText,guideText,splitEmbedText} from '../src/lib/r
 test('rules map/guide buttons open accurate ephemeral content',()=>{
   const mention=(k)=>`<#${k}>`;
   const map=serverMapText(mention,'---');
-  for(const ch of ['entrance','news','intro','ranks','lvl','bump','chat','cmds','advice','quest','guilds','progress','help','resources','partner','promotion','lounge','focus'])
+  for(const ch of ['entrance','news','intro','ranks','lvl','bump','chat','cmds','advice','quest','progress','help','resources','partner','promotion','lounge','focus'])
     assert.match(map,new RegExp(`<#${ch}>`));
   assert.doesNotMatch(map,/bot-logs|mod-logs|storage|#learn|#pic/); // no staff, no old names
   const guide=guideText(mention,'---');
@@ -428,7 +433,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   assert.ok(src.indexOf('ENTRANCE_TEXT') < src.indexOf('entrance-banner.jpg'),
     'banner below the text');
   // One embed, no author/logo line, banner as its image = same width.
-  assert.match(src,/ctx\.embed\('', ENTRANCE_TEXT,\s*\{ author: false, image: 'attachment:\/\/entrance-banner\.jpg' \}\)/);
+  assert.match(src,/ctx\.embed\('', ENTRANCE_TEXT,[\s\S]*?color: CARD_EMBED_COLOR/);
   const btnOrder=[...src.matchAll(/setLabel\('(Ticket|Server map|Guide)'\)/g)].map(m=>m[1]);
   assert.deepEqual(btnOrder,['Ticket','Server map','Guide']);
   assert.match(src,/msg\.edit\(payload\)/); // editable, no delete + repost
@@ -962,7 +967,7 @@ test('ticket category last/private, polished embed rules, claim/close gates',asy
   assert.match(tsrc,/ticket_claim/); assert.match(tsrc,/ticket_close/);
   assert.match(tsrc,/content: `\$\{interaction\.user\}`/); // single outside mention
   const bsrc=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.doesNotMatch(bsrc,/channels\.create|setParent|\.delete\(/);
+  assert.equal((bsrc.match(/channels\.create/g)||[]).length,1); assert.doesNotMatch(bsrc,/setParent|\.delete\(/);
   // Claim gate: member denied, staff claims and embed updates in place.
   const db={tickets:{c1:{userId:'owner1',open:true,reason:'help me',claimedBy:null}}};
   const base={getDb:()=>db,save:()=>{},SEP:'---',config:{ownerId:''},
@@ -1053,7 +1058,7 @@ test('logs routing matrix: one event, one correct channel',()=>{
   assert.doesNotMatch(tickets,/channelOf\(guild, 'report'\)/);
   assert.match(tickets,/saveTranscript/);
   const boot=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.doesNotMatch(boot,/channels\.create|\.delete\(/);
+  assert.equal((boot.match(/channels\.create/g)||[]).length,1); assert.doesNotMatch(boot,/\.delete\(/);
 });
 test('transcripts: header, short embed chunks, long file, sanitised',()=>{
   const msgs=[{author:'da',content:'help <@123> @everyone',attachments:['https://cdn.test/a.png'],embeds:1},
@@ -1310,7 +1315,7 @@ import {FORUMS} from '../src/lib/forum.js';
 test('advice forum + promotion replace daily, link rules, 24h cooldown',()=>{
   const self=STRUCTURE.find(g=>g.category==='self improvement');
   assert.deepEqual(self.channels.map(c=>c.name),
-    ['advice','quest','guilds','progress','help','resources','partner','promotion']);
+    ['advice','quest','progress','help','resources','partner','promotion']);
   const advice=self.channels[0], promotion=self.channels.at(-1);
   assert.equal(advice.type,'forum');
   assert.deepEqual(advice.tags,['study','fitness','habits','life','second opinion']);
@@ -1382,7 +1387,8 @@ test('advice forum + promotion replace daily, link rules, 24h cooldown',()=>{
   for(const s of ['promotionCheck','recordPromotion','rebuildPromotionFromHistory','onThreadCreate','isStaff(msg.member)','One post every 24 hours','promotion cooldown abuse'])
     assert.ok(auto.includes(s),s);
   const boot=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.doesNotMatch(boot,/channels\.create|\.delete\(/); // boot never creates/deletes channels
+  assert.equal((boot.match(/channels\.create/g)||[]).length,1); // only ﹒guild exception (da)
+  assert.doesNotMatch(boot,/\.delete\(/);
 });
 
 import {formatLog,formatBanner,redactSecrets,createLogger} from '../src/lib/logger.js';
@@ -1475,12 +1481,10 @@ test('strict links: every channel except promotion, photo-only streak',()=>{
   assert.match(catchSrc,/hasProgressPhoto\(m\)/);
   assert.match(catchSrc,/streakPhotoOnlyMigrated/);
   const stickySrc=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
-  assert.match(stickySrc,/progress-sticky\.png/);
-  // Fake-proof punishment lives on the photo card itself now.
-  const cardSrc=readFileSync(new URL('../src/lib/playerCard.js',import.meta.url),'utf8');
-  assert.match(cardSrc,/REAL PROOF ONLY/);
-  assert.match(cardSrc,/Fake proof: XP and rank go down/);
-  assert.match(cardSrc,/warn, timeout or ban/);
+  assert.match(stickySrc,/progress-sticky\.webp/);
+  // Progress sticky is da's finished REAL PROOF ONLY image now,
+  // sent as-is (fake-proof wording lives on his image itself).
+  assert.match(stickySrc,/PROGRESS_STICKY_B64/);
 });
 
 import {DeleteScheduler,AutomodLogBatcher,formatAutomodLogGroup,retryAfterMs} from '../src/lib/automodQueue.js';
