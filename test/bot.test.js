@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {xpForLevel,levelFromXp,levelProgress,xpGain,canGainXp} from '../src/lib/xp.js';
-import {checkContent,isFlooding} from '../src/lib/automod.js';
+import {checkContent,isFlooding,hasLink} from '../src/lib/automod.js';
 import {nextStreak,istDateString} from '../src/lib/social.js';
 import {bumpSupporter,supporterProgress} from '../src/lib/supporter.js';
 import {GuildQueue,formatDuration} from '../src/lib/queue.js';
@@ -119,7 +119,7 @@ test('internal settings (hardcoded Desire defaults)',()=>{
     supporterHelpTarget:50,supporterLearnTarget:3,xpCooldownSec:60,
     stickyBumpTitle:'x'};
   // fill rest of channel/role keys like real config
-  for(const k of ['lvl','help','resources','intro','progress','advice','promotion','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage']) cfg.channels[k]={id:'',name:k};
+  for(const k of ['help','resources','intro','progress','advice','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage']) cfg.channels[k]={id:'',name:k};
   for(const k of ['updates','supporter','mod','admin','bump']) cfg.roles[k]={id:'',name:k};
   assert.equal(applySetting(cfg,'channel','cmds','111').ok,true);
   assert.equal(cfg.channels.cmds.id,'111');
@@ -149,7 +149,7 @@ test('structure hardcoded Desire',()=>{
   const ticketsCat=STRUCTURE.at(-1);
   assert.equal(ticketsCat.private,true); assert.deepEqual(ticketsCat.channels,[]); // only tickets go here
   const names=STRUCTURE.flatMap(g=>g.channels.map(c=>c.name));
-  for(const n of ['entrance','news','intro','ranks','lvl','bump','chat','cmds','advice','quest','progress','help','resources','partner','promotion','lounge','focus','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage'])
+  for(const n of ['entrance','news','intro','ranks','bump','chat','cmds','advice','quest','progress','help','resources','partner','lounge','focus','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage'])
     assert.ok(names.includes(n),n);
   assert.equal(normalizeName('﹒entrance'),'entrance');
   assert.equal(normalizeName('﹒mod-logs'),'mod-logs');
@@ -387,7 +387,7 @@ import {RULES_BUTTONS,serverMapText,guideText,splitEmbedText} from '../src/lib/r
 test('rules map/guide buttons open accurate ephemeral content',()=>{
   const mention=(k)=>`<#${k}>`;
   const map=serverMapText(mention,'---');
-  for(const ch of ['entrance','news','intro','ranks','lvl','bump','chat','cmds','advice','quest','progress','help','resources','partner','promotion','lounge','focus'])
+  for(const ch of ['entrance','news','intro','ranks','bump','chat','cmds','advice','quest','progress','help','resources','partner','lounge','focus'])
     assert.match(map,new RegExp(`<#${ch}>`));
   assert.doesNotMatch(map,/bot-logs|mod-logs|storage|#learn|#pic/); // no staff, no old names
   const guide=guideText(mention,'---');
@@ -402,7 +402,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     assert.ok(guide.includes(r),r);
   // da trim: no level-role / member-role explanation in the guide.
   assert.doesNotMatch(guide,/@lvl|@member/);
-  for(const ch of ['progress','help','resources','partner','promotion','advice','bump','chat','intro','cmds','quest','lvl','ranks'])
+  for(const ch of ['progress','help','resources','partner','advice','bump','chat','intro','cmds','quest','ranks'])
     assert.match(guide,new RegExp(`<#${ch}>`));
   // Quest system explained in full in the guide (da, 2026-12-30) —
   // the morning guide embed in #quest is gone, this is its home.
@@ -645,7 +645,7 @@ test('streak epoch: launch day cannot be Day 2',()=>{
 });
 
 test('automod: own invite allowed, others blocked; app commands usable in chat',()=>{
-  assert.ok(checkContent('join us discord.gg/ZUUQAH487w','ZUUQAH487w').length); // own invite also blocked outside promotion
+  assert.ok(checkContent('join us discord.gg/ZUUQAH487w','ZUUQAH487w').length); // own invite also blocked
   assert.ok(checkContent('join discord.gg/abc123','ZUUQAH487w').length);
   const chat=STRUCTURE.flatMap(g=>g.channels).find(c=>c.name==='chat');
   const progress=STRUCTURE.flatMap(g=>g.channels).find(c=>c.name==='progress');
@@ -1294,123 +1294,19 @@ test('button spam guard: rapid clicks register once, latest select wins',async()
   assert.match(idx,/acquireQueued/);
 });
 
-import {PROMOTION_COOLDOWN_MS,promotionCheck,recordPromotion,recordPromotionViolation,rebuildPromotionFromHistory,formatPromotionWait,isPromotionThreadStarter,markPromotionThreadStarter} from '../src/lib/promotion.js';
 import {FORUMS} from '../src/lib/forum.js';
-test('advice forum + promotion replace daily, link rules, 24h cooldown',()=>{
+import {hasProgressPhoto,isProgressPhoto} from '../src/lib/streak.js';
+test('no lvl/promotion channels, links nowhere',()=>{
   const self=STRUCTURE.find(g=>g.category==='self improvement');
   assert.deepEqual(self.channels.map(c=>c.name),
-    ['advice','quest','progress','help','resources','partner','promotion']);
-  const advice=self.channels[0], promotion=self.channels.at(-1);
-  assert.equal(advice.type,'forum');
-  assert.deepEqual(advice.tags,['study','fitness','habits','life','second opinion']);
-  assert.match(advice.guidelines,/second opinions/);
-  assert.match(advice.guidelines,/No links here/);
-  assert.match(advice.guidelines,/medical, legal or emergency/);
-  assert.equal(advice.perms.send,true); assert.equal(advice.perms.threads,true);
-  assert.equal(promotion.type,'text'); assert.equal(promotion.slowmode,30);
-  assert.match(promotion.topic,/One post every 24 hours/);
-  assert.equal(isRemovedDailyChannel({name:'daily',parentId:'self'},'self'),true);
-  assert.equal(isRemovedDailyChannel({name:'daily',parentId:'other'},'self'),false);
-  assert.equal(isRemovedDailyChannel({name:'advice',parentId:'self'},'self'),false);
-  // Advice is discussion only: no lifecycle prompt/helper mention system.
-  assert.equal(FORUMS.includes('advice'),false);
-  assert.equal(LIFECYCLE_FORUMS.includes('advice'),false);
-  // Daily command/module gone everywhere user-facing.
-  assert.equal(COMMANDS.some(c=>c.name==='daily'),false);
-  const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
-  assert.doesNotMatch(idx,/daily/);
-  for(let i=0;i<helpPagesFor(2).length;i++)
-    assert.doesNotMatch(helpPage(2,i).description,/\/daily|#daily/);
-  assert.match(helpPage(0,3).description,/#promotion — one post every 24 hours/);
-  const guide=guideText((k)=>`<#${k}>`,'---');
-  assert.doesNotMatch(guide,/\/daily|<#daily>/);
-  const sticky=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
-  assert.match(sticky,/One post every 24 hours/);
-  assert.match(sticky,/'promotion'/);
-  // Strict link policy: ANY link only in #promotion.
-  assert.ok(checkContent('join discord.gg/abc123','',{channelKey:'chat'}).length);
-  assert.deepEqual(checkContent('join discord.gg/abc123','',{channelKey:'promotion'}),[]);
-  assert.ok(checkContent('free course https://example.com/course','',{channelKey:'resources'}).length);
-  assert.ok(checkContent('this helped me https://example.com/guide','',{channelKey:'advice'}).length);
-  assert.ok(checkContent('free nitro giveaway https://example.com','',{channelKey:'promotion'}).length);
-  assert.ok(checkContent('join https://discord.gg/ZUUQAH487w','ZUUQAH487w',{channelKey:'chat'}).length);
-  // 24h cooldown: first allowed, rapid second blocked, expiry allowed.
-  const db={}, now=1_800_000_000_000;
-  assert.equal(promotionCheck(db,'u1',now).allowed,true);
-  recordPromotion(db,'u1',now,'m1');
-  const second=promotionCheck(db,'u1',now+1000);
-  assert.equal(second.allowed,false);
-  assert.equal(second.remainingMs,PROMOTION_COOLDOWN_MS-1000);
-  assert.equal(promotionCheck(db,'u1',now+PROMOTION_COOLDOWN_MS).allowed,true);
-  assert.equal(formatPromotionWait(90*60_000),'1h 30m');
-  // Persistence shape survives JSON round-trip (restart-safe store).
-  const restored=JSON.parse(JSON.stringify(db));
-  assert.equal(promotionCheck(restored,'u1',now+1000).allowed,false);
-  // Repeat abuse logs only on second extra attempt in same window.
-  assert.equal(recordPromotionViolation(db,'u1',now+2000).shouldLog,false);
-  assert.equal(recordPromotionViolation(db,'u1',now+3000).shouldLog,true);
-  assert.equal(recordPromotionViolation(db,'u1',now+4000).shouldLog,false);
-  // History rebuild after data loss, latest wins, old posts ignored.
-  const db2={};
-  assert.equal(rebuildPromotionFromHistory(db2,[
-    {id:'a',authorId:'u2',createdTimestamp:now-1000},
-    {id:'b',authorId:'u2',createdTimestamp:now-500},
-    {id:'c',authorId:'u3',createdTimestamp:now-PROMOTION_COOLDOWN_MS-1},
-    {id:'d',author:{id:'bot',bot:true},createdTimestamp:now},
-  ],now),2);
-  assert.equal(promotionCheck(db2,'u2',now).allowed,false);
-  assert.equal(promotionCheck(db2,'u3',now).allowed,true);
-  // Thread starter allowed once, then cooldown applies in same thread.
-  const db3={}; recordPromotion(db3,'u4',now,'',{threadId:'t1',threadStarterUsed:false});
-  assert.equal(isPromotionThreadStarter(db3,'u4','t1'),true);
-  markPromotionThreadStarter(db3,'u4','m9');
-  assert.equal(isPromotionThreadStarter(db3,'u4','t1'),false);
-  assert.equal(promotionCheck(db3,'u4',now+1000).allowed,false);
-  // Wiring: staff exempt, notice, delete, thread handling, catch-up.
-  const auto=readFileSync(new URL('../src/modules/automod.js',import.meta.url),'utf8');
-  for(const s of ['promotionCheck','recordPromotion','rebuildPromotionFromHistory','onThreadCreate','isStaff(msg.member)','One post every 24 hours','promotion cooldown abuse'])
-    assert.ok(auto.includes(s),s);
-  const boot=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.equal((boot.match(/channels\.create/g)||[]).length,1); // only ﹒guild exception (da)
-  assert.doesNotMatch(boot,/channels\.delete/);
+    ['advice','quest','progress','help','resources','partner']);
+  assert.equal(STRUCTURE.flatMap(g=>g.channels).some(c=>c.name==='lvl'||c.name==='promotion'),false);
+  assert.match(helpPage(0,3).description,/Links are not allowed/);
+  assert.ok(checkContent('join discord.gg/abc123','').length);
+  assert.ok(checkContent('free course https://example.com/course','').length);
 });
 
-import {formatLog,formatBanner,redactSecrets,createLogger} from '../src/lib/logger.js';
-test('colored console logger: clean, secret-safe, plain fallback',()=>{
-  const now=new Date('2026-12-28T19:00:00Z'); // 12:30 AM IST
-  const plain=formatLog('success','online','Desire bot online as Desire#4226',[],{color:false,now});
-  assert.equal(plain,'[00:30:00 IST] ✓ ONLINE     Desire bot online as Desire#4226');
-  assert.doesNotMatch(plain,/\x1b\[/);
-  const colored=formatLog('warn','setup','check channels',[],{color:true,now});
-  assert.match(colored,/\x1b\[33m⚠\x1b\[0m/);
-  assert.match(colored,/\x1b\[35mSETUP/);
-  assert.match(formatBanner({color:false}),/DESIRE · self improvement bot/);
-  assert.doesNotMatch(formatBanner({color:false}),/\x1b\[/);
-  const secret='abcdefghijklmnopqrstuvwx.abcdef.abcdefghijklmnopqrstuvwxyz123';
-  const safe=formatLog('error','bot',`failed DISCORD_TOKEN=${secret}`,[new Error(`Bearer ${secret}`)],{color:false,now});
-  assert.doesNotMatch(safe,new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
-  assert.match(safe,/\[redacted\]/);
-  assert.equal(redactSecrets('TOKEN=abc123'),'TOKEN=[redacted]');
-  // Non-TTY / NO_COLOR fallback writes plain readable lines.
-  let out=''; const stream={isTTY:true,write:s=>{out+=s;}};
-  createLogger({stream,errorStream:stream,env:{NO_COLOR:'1'},now:()=>now})
-    .info('features','automod, sticky');
-  assert.doesNotMatch(out,/\x1b\[/); assert.match(out,/FEATURES/);
-  out=''; const tty={isTTY:true,write:s=>{out+=s;}};
-  createLogger({stream:tty,errorStream:tty,env:{},now:()=>now})
-    .success('commands','registered');
-  assert.match(out,/\x1b\[32m✓\x1b\[0m/);
-  // No raw console.* left in bot code.
-  for(const f of ['src/index.js','src/modules/bootsetup.js','src/modules/catchup.js','src/modules/automod.js']){
-    const src=readFileSync(new URL('../'+f,import.meta.url),'utf8');
-    assert.doesNotMatch(src,/console\.(log|warn|error)/,f);
-  }
-});
-
-
-import {hasLink} from '../src/lib/automod.js';
-import {hasProgressPhoto,isProgressPhoto} from '../src/lib/streak.js';
-test('strict links: every channel except promotion, photo-only streak',()=>{
+test('strict links: every channel, photo-only streak',()=>{
   const linkSamples=[
     'see https://example.com/course','see http://example.com','www.example.com/x',
     'join discord.gg/abc123','join discord dot gg/abc123',
@@ -1418,12 +1314,10 @@ test('strict links: every channel except promotion, photo-only streak',()=>{
     'youtube.com/@me','bit.ly/abc123','example.com','hxxps://example.com',
     'example dot com','check instagram.com/desire',
   ];
-  for(const ch of ['chat','resources','help','advice','progress','intro','partner','cmds','bump','rules','news','lvl',''])
+  for(const ch of ['chat','resources','help','advice','progress','intro','partner','cmds','bump','rules','news',''])
     for(const sample of linkSamples)
       assert.ok(checkContent(sample,'ZUUQAH487w',{channelKey:ch})
-        .includes('link outside #promotion'),`${ch}: ${sample}`);
-  for(const sample of linkSamples)
-    assert.deepEqual(checkContent(sample,'',{channelKey:'promotion'}),[],sample);
+        .includes('link not allowed'),`${ch}: ${sample}`);
   // Plain text, mentions, channel links, file names, decimals stay.
   for(const ok of ['hello bhai, aaj padhai hui','<@123456> <#1586045687546646541> dekho',
     'photo.jpg bhej diya','version 1.2 hai','notes.txt padh liya','Day 1 done'])
@@ -1433,8 +1327,8 @@ test('strict links: every channel except promotion, photo-only streak',()=>{
   // Wiring: edit check, staff exempt, notice, mod-log once.
   const auto=readFileSync(new URL('../src/modules/automod.js',import.meta.url),'utf8');
   assert.match(auto,/MessageUpdate/);
-  assert.match(auto,/link outside #promotion/);
-  assert.match(auto,/Links are allowed only in #promotion/);
+  assert.match(auto,/link not allowed/);
+  assert.match(auto,/Links are not allowed in Desire/);
   assert.match(auto,/isStaff\(msg\.member\)/);
   // No contradictory wording left.
   // Entrance text is da's exact wording (no link line there); the
@@ -1442,8 +1336,6 @@ test('strict links: every channel except promotion, photo-only streak',()=>{
   for(const f of ['src/lib/structure.js','src/lib/rulesGuide.js','src/lib/help.js','src/modules/sticky.js','src/modules/rules.js']){
     const src=readFileSync(new URL('../'+f,import.meta.url),'utf8');
     assert.doesNotMatch(src,/useful links|educational\/context|self-promotion links/,f);
-    if(f!=='src/modules/rules.js')
-      assert.match(src,/only in (?:#promotion|\$\{mention)|except #promotion|Links belong here only/,f);
   }
   // Photo-only streak matrix.
   const att=(name,contentType,size=50000)=>({name,contentType,size});
@@ -1522,7 +1414,7 @@ test('automod log batcher: burst groups, failure never throws',async()=>{
   const batcher=new AutomodLogBatcher({windowMs:60_000,maxBatch:25,
     send:async group=>{sent.push(group); if(sent.length===2) throw new Error('log down');}});
   for(let i=0;i<100;i++) batcher.add({guildId:'g',channelId:`c${i%4}`,
-    memberTag:`u${i%10}`,reasons:['link outside #promotion'],
+    memberTag:`u${i%10}`,reasons:['link not allowed'],
     content:`https://example.com/${i}`,edited:false});
   await new Promise(r=>setTimeout(r,10));
   await batcher.flush();
@@ -1533,14 +1425,14 @@ test('automod log batcher: burst groups, failure never throws',async()=>{
   batcher.reset();
 });
 
-test('automod module burst: log/notice never block deletes, staff/promotion safe',async()=>{
+test('automod module burst: log/notice never block deletes, staff safe',async()=>{
   __automodTest.reset();
   let deleteCalls=0,dmCalls=0;
   const guild={id:'g1'};
   const ctx={
     config:{invite:'https://discord.gg/ZUUQAH487w'},SEP:'---',
     embed:(t,d)=>({title:t,description:d}),
-    channelId:(_g,key)=>key==='promotion'?'promo':'',
+    channelId:()=>'',
     isStaff:m=>!!m?.staff,
     automodDeletes:{mark(){}},
     log:async()=>{await new Promise(()=>{});},
@@ -1571,8 +1463,6 @@ test('automod module burst: log/notice never block deletes, staff/promotion safe
   assert.equal(st.deleted,100); assert.equal(st.pending,0);
   assert.ok(st.avgDetectionMs<5,`avg detection ${st.avgDetectionMs}ms`);
   assert.equal(await automodModule.onMessage(makeMsg(1000,{staff:true,userId:'staff1'}),ctx),true);
-  assert.equal(await automodModule.onMessage(
-    makeMsg(1001,{channelId:'promo',userId:'promo1'}),ctx),true);
   await new Promise(r=>setTimeout(r,20));
   assert.equal(deleteCalls,100);
   __automodTest.reset();

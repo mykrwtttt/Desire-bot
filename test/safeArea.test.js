@@ -11,7 +11,7 @@ import {
   infoCardPng,
   streakFrameCardPng, profileEditCardPng, coinsCardPng,
   shopFrameCardPng, welcomeCardPng,
-  guildInviteCardPng, levelUpCardPng, guildInfoCardPng,
+  guildInviteCardPng, guildInfoCardPng,
   topGuildsCardPng, leaderboardCardPng, supporterCardPng,
   helpCardPng, statsCardPng, guildMembersCardPng,
   beginSafeAreaCapture, endSafeAreaCapture,
@@ -140,9 +140,6 @@ test('safe area: guild invite panel worst case', () => {
 });
 
 test('safe area: da panels worst case (2026-12-30)', () => {
-  check('levelup', { x: 720, y: 400, w: 700, h: 290 }, () =>
-    levelUpCardPng({ username: HINDI, oldLevel: 160, level: 161,
-      xp: 137755, xpNext: 140000 }));
   check('guild-info', { x: 720, y: 400, w: 760, h: 340 }, () =>
     guildInfoCardPng({ name: 'The Extremely Long Guild Name Of Shadows',
       leader: LONG, members: 30, level: 161, xp: BIG }));

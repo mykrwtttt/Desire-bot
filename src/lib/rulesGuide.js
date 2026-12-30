@@ -19,9 +19,8 @@ const PURPOSE = {
   advice: 'advice and second opinions — create a post',
   progress: 'post a progress photo — photos earn XP and count for the streak',
   help: 'help, advice and second opinions',
-  resources: 'free resources, courses and guides — no links, links only in #promotion',
+  resources: 'free resources, courses and guides — no links',
   partner: 'find your accountability partner',
-  promotion: 'your server, social or project link — one post every 24 hours',
   lounge: 'voice — talk and chill together',
   focus: 'voice — silent work together, speaking is off on purpose',
 };
@@ -100,7 +99,7 @@ export function guideText(mention, SEP) {
     `**what posting earns you**\n\n` +
     `📸 ${mention('progress')} — post a progress photo: that day counts for your **streak**, and you earn XP. Text-only posts do not count for the streak.\n\n` +
     `🆘 ${mention('help')} — reply and help others: **10 helpful replies** earn the **@help helper** role. 50 help replies go toward supporter.\n\n` +
-    `📚 ${mention('resources')} — share free guides and courses by name and details (no links — links only in ${mention('promotion')}): **10 shares** earn the **@resources helper** role, and 3 posts go toward supporter.\n\n` +
+    `📚 ${mention('resources')} — share free guides and courses by name and details (no links): **10 shares** earn the **@resources helper** role, and 3 posts go toward supporter.\n\n` +
     `🤝 ${mention('partner')} — post what you are working on and support others: **10 contributions** earn the **@partner helper** role.\n\n` +
     `🚀 ${mention('bump')} — **5 successful bumps** earn the **@supporter** role.\n\n` +
     `💬 ${mention('chat')} and ${mention('intro')} — talking and introducing yourself give no XP. XP comes from progress photos and quest rewards only. ${mention('advice')} is for discussion and second opinions — it does not count for the streak.\n\n` +
@@ -108,6 +107,6 @@ export function guideText(mention, SEP) {
     `**roles & ranks**\n\n` +
     `🛟 **Helper roles** — @help helper, @resources helper and @partner helper for 10 real contributions in that forum. Helpers get mentioned when someone still needs help.\n\n` +
     `💛 **@supporter** — 5 successful bumps in ${mention('bump')}, or 50 help replies plus 3 resource posts. Check progress with \`/supporter\`.\n\n` +
-    `⭐ **Ranks** — everyone starts at **Rank E**. XP from progress photos and quest rewards raises your level, and your rank rises with it: **D** at level 5, **C** at 12, **B** at 23, **A** at 38, **S** at 57, **SS** at 85. **SS** is the top rank; your level keeps rising after it, and prestige stars show as **SS★** beside it. Level rises with XP, hunter rank rises at set levels, and leaderboard # is your position, not your hunter rank. Your rank shows on your hunter card and in your nickname, level ups land in ${mention('lvl')}, and rank ups are announced in ${mention('ranks')} with your rank-up card.\n\n` +
+    `⭐ **Ranks** — everyone starts at **Rank E**. XP from progress photos and quest rewards raises your level, and your rank rises with it: **D** at level 5, **C** at 12, **B** at 23, **A** at 38, **S** at 57, **SS** at 85. **SS** is the top rank; your level keeps rising after it, and prestige stars show as **SS★** beside it. Level rises with XP, hunter rank rises at set levels, and leaderboard # is your position, not your hunter rank. Your rank shows on your hunter card and in your nickname, rank ups are announced in ${mention('ranks')} with your rank-up card.\n\n` +
     `${SEP}\n\nGet a little better every day.`;
 }

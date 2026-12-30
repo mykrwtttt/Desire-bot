@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { jpegExifDate, proofFreshness, perceptualHash,
   phashDistance, nearDuplicateProof } from '../src/lib/proofPhoto.js';
 import { ageGate } from '../src/lib/anticheat.js';
-import { promotionGate } from '../src/lib/promotion.js';
 import { graceDateFor, prevDayStr } from '../src/lib/social.js';
 import { rankLabel, prestigeSuffix, nicknameWithRank, ensureQuests,
   completeQuest, applyPenalty, refundGracePenalty } from '../src/lib/game.js';
@@ -75,12 +74,6 @@ test('alt age gates: farmable rewards wait, unknown age passes', () => {
   assert.equal(ageGate({ createdTimestamp: now - 10 * 86_400_000 },
     { minAccountMs: 3 * 86_400_000, now }).ok, true);
   assert.equal(ageGate({}, { minAccountMs: 86_400_000, now }).ok, true);
-  const freshAlt = { user: { createdTimestamp: now - 3600e3 },
-    joinedTimestamp: now - 3600e3 };
-  assert.equal(promotionGate(freshAlt, now).ok, false);
-  const normal = { user: { createdTimestamp: now - 30 * 86_400_000 },
-    joinedTimestamp: now - 2 * 86_400_000 };
-  assert.equal(promotionGate(normal, now).ok, true);
 });
 
 test('midnight grace window is 00:00-02:00 IST for yesterday', () => {

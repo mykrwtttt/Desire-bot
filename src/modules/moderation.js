@@ -247,7 +247,7 @@ export default {
       return ok('slowmode', sec ? `**${sec}s** slowmode set in <#${channel.id}>.` : `Slowmode turned off in <#${channel.id}>.`);
     }
     if (cmd === 'lock' || cmd === 'unlock') {
-      const readOnly = ['rules', 'news', 'lvl'].some(k => channel.id === ctx.channelId(guild, k));
+      const readOnly = ['rules', 'news', 'ranks'].some(k => channel.id === ctx.channelId(guild, k));
       if (readOnly || channel.permissionOverwrites.cache.get(guild.roles.everyone.id)?.deny.has('ViewChannel'))
         return err('That channel is read-only or staff-only — lock/unlock does not apply there.');
       const everyone = guild.roles.everyone;

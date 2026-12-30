@@ -3,7 +3,7 @@
 // IDs start empty and are set by the owner with /setup, then saved to
 // data/config.json. Name matching is only a convenience fallback until the
 // owner picks the real channel/role in /setup.
-export const CHANNEL_KEYS = ['cmds', 'mod-logs', 'join-logs', 'message-logs', 'voice-logs', 'bot-logs', 'transcripts', 'storage', 'lvl', 'help', 'resources', 'intro', 'progress', 'advice', 'promotion', 'bump', 'partner', 'chat', 'news', 'rules', 'welcome', 'lounge', 'focus', 'ticket-category'];
+export const CHANNEL_KEYS = ['cmds', 'mod-logs', 'join-logs', 'message-logs', 'voice-logs', 'bot-logs', 'transcripts', 'storage', 'help', 'resources', 'intro', 'progress', 'advice', 'bump', 'partner', 'chat', 'news', 'rules', 'welcome', 'lounge', 'focus', 'ticket-category'];
 export const ROLE_KEYS = ['member', 'updates', 'supporter', 'mod', 'admin', 'bump'];
 export const FEATURE_KEYS = ['welcome', 'logs', 'rules', 'streak', 'automod', 'supporter', 'levels', 'sticky', 'social', 'tickets', 'music', 'moderation'];
 // value key -> { config field, type, min/max for ints }

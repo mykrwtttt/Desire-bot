@@ -7,7 +7,7 @@ import { BUMP_STICKY_B64, INTRO_STICKY_B64, PROGRESS_STICKY_B64,
 import { logger } from '../lib/logger.js';
 import { linkButton, PANEL_COLORS } from '../lib/ui.js';
 
-// Sticky embeds in #intro, #progress, #bump and #promotion. Posted on boot,
+// Sticky embeds in #intro, #progress and #bump. Posted on boot,
 // after setup-on-boot has had time to create/fix channels) and reposted at
 // the bottom as the channel moves. Old sticky is deleted, never duplicated:
 // tracked id in data + history scan for own sticky title on boot.
@@ -25,8 +25,6 @@ const cleanText = (t) => (t && !HINGLISH.test(t) ? t : '');
 // reused on every sticky refresh; the message still edits/reposts
 // in place exactly like the other stickies, never duplicated.
 let progressBanner = null, bumpBanner = null, introBanner = null;
-// Long instruction sticky (promotion) is embed-only:
-// the words are the content, no photo repeating them (da audit).
 const stickyCardPayload = (ctx, key, title, desc) => ({
   allowedMentions: { parse: [] },
   embeds: [ctx.embed(title, desc)],
@@ -46,7 +44,6 @@ const introBannerFile = () => ({
 const TITLES = {
   intro: 'introduce yourself',
   progress: 'your daily progress',
-  promotion: 'promotion',
 };
 // Channel/forum banners (da, 2026-12-30): embed image only, no
 // mention, embed color matching its own picture. Cmds is PINNED
@@ -148,7 +145,7 @@ export default {
           const guild = c.guilds.cache.get(ctx.config.guildId);
           if (!guild) return;
           await guild.channels.fetch().catch(() => {});
-          for (const key of ['intro', 'progress', 'bump', 'promotion']) {
+          for (const key of ['intro', 'progress', 'bump']) {
             const ch = ctx.channelOf(guild, key);
             if (ch?.isTextBased()) this.schedule(ch, 1_000);
           }
@@ -165,7 +162,7 @@ export default {
   },
   keyFor(channel) {
     const { channelId } = this.ctx;
-    for (const key of ['intro', 'progress', 'bump', 'promotion'])
+    for (const key of ['intro', 'progress', 'bump'])
       if (channel.id === channelId(channel.guild, key)) return key;
     return null;
   },
@@ -188,14 +185,6 @@ export default {
         embeds: [embed('', '', { author: false,
           image: 'attachment://intro-sticky.webp', color: PANEL_COLORS.intro })],
         files: [introBannerFile()] };
-    if (key === 'promotion')
-      return stickyCardPayload(this.ctx, key, TITLES.promotion,
-        `${SEP}\n\nShare your server, social or project link here.\n\n${SEP}\n\n` +
-        `📣 **Links belong here only** — links in every other channel are removed.\n\n` +
-        `🕐 **One post every 24 hours** — edit your post if something changes.\n\n` +
-        `🤝 **One post per project** — no repeat spam, scams, NSFW or fake giveaways.\n\n` +
-        `🔕 **No mass mentions** — do not ping everyone, here or roles.\n\n${SEP}\n\n` +
-        `Staff may remove posts that break these rules.`);
     if (key === 'progress')
       // Photo embed only: a single image embed, nothing else.
       return { allowedMentions: { parse: [] },

@@ -343,20 +343,6 @@ export function rankUpCardPng({ username, level = 0, oldRank = '',
   return done();
 }
 
-// Level up panel: name bar, Level [old] -> [new], XP bar.
-export function levelUpCardPng({ username, oldLevel = 0, level = 0,
-  xp = 0, xpNext = 0 } = {}) {
-  const { put, done } = panelStage('levelUp');
-  put(clean(username, 32), 1065, 447, 680, 42);
-  put(String(oldLevel), 950, 545, 220, 42);
-  put(String(level), 1292, 545, 235, 42);
-  const xpText = xpNext > 0
-    ? `${Number(xp).toLocaleString('en-US')} / ${Number(xpNext).toLocaleString('en-US')}`
-    : `${Number(xp).toLocaleString('en-US')} total`;
-  put(xpText, 1100, 642, 610, 38);
-  return done();
-}
-
 // Streak panel: big count before the printed "days", name bar,
 // Best line. doneToday has no space on the panel; the count and
 // best are what da left room for.

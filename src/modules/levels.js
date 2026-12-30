@@ -8,12 +8,11 @@ import { RANKS, rankForLevel } from '../lib/game.js';
 import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
 import { leaderboardPayload } from '../lib/systemPages.js';
-import { levelUpCardPng } from '../lib/playerCard.js';
 import { PANEL_COLORS } from '../lib/ui.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { cardPayload } from '../lib/cardReply.js';
 
-// Level-ups in #lvl, rank roles, /leaderboard. Chat gives NO XP:
+// Rank roles, /leaderboard. No level-up card (da). Chat gives NO XP:
 // only a photo attachment in #progress earns message XP. Quest
 // rewards still give XP + coins; streaks are separate/unchanged.
 function rankOf(db, id) {
@@ -149,7 +148,7 @@ export default {
     const before = gain.levelBefore, after = gain.level;
     rec.lastXpAt = now; save();
     if (after > before) {
-      const newRank = await syncRankRole(msg.member, ctx).catch(() => null);
+      await syncRankRole(msg.member, ctx).catch(() => null);
       // Rank upgrade -> ﹒ranks announcement card (mention + photo).
       const rankBefore = rankForLevel(before), rankAfter = rankForLevel(after);
       if (RANKS.findIndex(([, r]) => r === rankAfter) >
@@ -157,28 +156,7 @@ export default {
         await announceRankUp(msg.guild, ctx, msg.author,
           { oldRank: rankBefore, rank: rankAfter, level: after, xp: rec.xp })
           .catch(() => null);
-      const p = levelProgress(rec.xp);
-      const ch = channelOf(msg.guild, 'lvl');
-      // Level-up panel (da, 2026-12-30): mention + embed image.
-      // Extra unlocks/cap note ride in the description (they have
-      // no panel space); level + XP are on the card, not repeated.
-      const extra = [
-        newRank ? `» New hunter rank: **Rank ${newRank}**` : '',
-        '» Progress photos give no more XP today — one progress level-up per day. Quests still pay XP, and your streak still counts.',
-      ].filter(Boolean).join('\n\n');
-      if (ch?.isTextBased()) await ch.send({ allowedMentions: { parse: [], users: [msg.author.id] },
-        content: `${msg.author}`,
-        embeds: [embed('', extra, { author: false,
-          image: 'attachment://level-up.png', color: PANEL_COLORS.levelUp })],
-        files: [{ attachment: await withRenderSlot(async () =>
-            levelUpCardPng({ username: msg.author.username,
-              oldLevel: before, level: after,
-              xp: p.intoLevel, xpNext: p.intoLevel + p.neededForNext })),
-          name: 'level-up.png' }],
-        components: ctx.buttons ? ctx.buttons([
-          actionButton(UI_BUTTONS.profile(msg.author.id), 'Profile'),
-          actionButton(UI_BUTTONS.leaderboard, 'Leaderboard')]) : [],
-      }).catch(() => {});
+      // No level-up card (da, 2026-12-30): rank-up card in ranks only.
     }
     return true;
   },

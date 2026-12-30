@@ -20,7 +20,7 @@ async function grantRole(member, key, ctx, why) {
   const r = ctx.roleOf(member.guild, key);
   if (!r || member.roles.cache.has(r.id)) return false;
   if (!await member.roles.add(r, why).then(() => true).catch(() => false)) return false;
-  const lvl = ctx.channelOf(member.guild, 'lvl');
+  const lvl = ctx.channelOf(member.guild, 'news');
   if (lvl?.isTextBased()) await lvl.send(cardPayload(ctx, {
     content: `${member}`, allowedMentions: userMentions([member.id]),
     title: 'role earned',

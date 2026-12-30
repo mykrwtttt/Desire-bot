@@ -48,7 +48,7 @@ export const HELP_PAGES = [
     lines: [
       cmd('/report [reason]', 'open a private support ticket'),
     ],
-    note: 'For advice and second opinions, post in #advice. For study and life problems, post in #help. Free guides and courses live in #resources.\n\nLinks are allowed only in #promotion — one post every 24 hours. Links in every other channel are removed.\n\nInside a ticket, do not ping staff — support will reach out as fast as they can. Tickets: 10 minute gap, max 3 per day.',
+    note: 'For advice and second opinions, post in #advice. For study and life problems, post in #help. Free guides and courses live in #resources.\n\nLinks are not allowed in Desire and are removed.\n\nInside a ticket, do not ping staff — support will reach out as fast as they can. Tickets: 10 minute gap, max 3 per day.',
     links: [['Get advice', 'advice'], ['Get help', 'help'], ['Free resources', 'resources']],
   },
   {

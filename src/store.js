@@ -7,7 +7,7 @@ import { logger } from './lib/logger.js';
 // sustained chat can never starve persistence, and tmp+rename keeps the
 // file atomic (a crash mid-write leaves the old db intact).
 const FILE = process.env.DATA_FILE || 'data/db.json';
-const empty = () => ({ users: {}, sticky: {}, rules: {}, tickets: {}, warnings: {}, forums: {}, embeds: {}, guilds: {}, greeted: [], bumpMsgs: [], promotion: { users: {} } });
+const empty = () => ({ users: {}, sticky: {}, rules: {}, tickets: {}, warnings: {}, forums: {}, embeds: {}, guilds: {}, greeted: [], bumpMsgs: [] });
 let db = empty(), timer = null, dirtySince = 0, writing = false, redirty = false;
 const loadFile = (f) => {
   const parsed = JSON.parse(readFileSync(f, 'utf8'));
@@ -20,7 +20,6 @@ try {
   if (existsSync(FILE)) db = loadFile(FILE);
   // Daily feature removed: drop its saved state, keep everything else.
   delete db.lastDailyPost;
-  db.promotion ??= { users: {} }; db.promotion.users ??= {};
   db.embeds ??= {}; db.guilds ??= {}; db.greeted ??= [];
   // One bad record must never wipe the whole DB: drop only the
   // broken records, keep everyone else.

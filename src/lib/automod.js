@@ -6,8 +6,8 @@ const BARE_DOMAIN_RE=/\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|io|
 const SCAM_RE=/\bfree\s+(nitro|robux|v-?bucks|crypto|bitcoin|ethereum|steam\s+gift)\b|\b(crypto|bitcoin|ethereum|nitro)\s+giveaway\b|\bclaim\s+your\s+(free\s+)?(nitro|prize|reward)\b/i;
 const NSFW_RE=/(?:https?:\/\/)?[^\s]*(?:pornhub|xvideos|xnxx|onlyfans)\.[^\s]*/i;
 
-// Strict link rule (da): members may send links ONLY in #promotion.
-// Every other channel/forum/thread deletes any link — educational,
+// Strict link rule (da): no member links anywhere (#promotion removed).
+// Every channel/forum/thread deletes any link — educational,
 // resource, invite (including Desire's own) and masked links included.
 // Staff/owner and bot/webhook messages are exempt in the module layer.
 export function hasLink(content = '') {
@@ -35,8 +35,8 @@ export function hasLink(content = '') {
 
 export function checkContent(content, ownInviteCode = '', { channelKey = '' } = {}){
   const reasons=[]; if(!content) return reasons;
-  if(channelKey !== 'promotion' && hasLink(content))
-    reasons.push('link outside #promotion');
+  if(hasLink(content))
+    reasons.push('link not allowed');
   // Keyword gates keep ordinary chat off the heavier regexes.
   if(/nitro|robux|v-?bucks|crypto|bitcoin|ethereum|steam|giveaway|prize|reward/i.test(content)) {
     const flat=content.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g,'');
