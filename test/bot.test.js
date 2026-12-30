@@ -120,7 +120,7 @@ test('internal settings (hardcoded Desire defaults)',()=>{
     stickyBumpTitle:'x'};
   // fill rest of channel/role keys like real config
   for(const k of ['lvl','help','resources','intro','progress','advice','promotion','bump','partner','chat','news','rules','welcome','lounge','focus','ticket-category','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage']) cfg.channels[k]={id:'',name:k};
-  for(const k of ['updates','supporter','lvl5','lvl10','mod','admin','bump']) cfg.roles[k]={id:'',name:k};
+  for(const k of ['updates','supporter','mod','admin','bump']) cfg.roles[k]={id:'',name:k};
   assert.equal(applySetting(cfg,'channel','cmds','111').ok,true);
   assert.equal(cfg.channels.cmds.id,'111');
   assert.equal(applySetting(cfg,'channel','nope','1').ok,false);
@@ -447,27 +447,14 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   assert.doesNotMatch(bsrc,/ch\.setParent\(cat\.id/);
 });
 
-import {LEVEL_REWARDS,earnedRewardKeys,rewardSync} from '../src/lib/xp.js';
-test('xp level reward roles sync add/remove, no mod escalation',()=>{
-  assert.deepEqual(LEVEL_REWARDS,[[5,'lvl5'],[10,'lvl10']]);
-  assert.deepEqual(earnedRewardKeys(4),[]);
-  assert.deepEqual(earnedRewardKeys(5),['lvl5']);
-  assert.deepEqual(earnedRewardKeys(25),['lvl5','lvl10']); // never mod
-  assert.deepEqual(rewardSync(10,[]),{add:['lvl5','lvl10'],remove:[]});
-  assert.deepEqual(rewardSync(10,['lvl5']),{add:['lvl10'],remove:[]});
-  assert.deepEqual(rewardSync(6,['lvl5','lvl10']),{add:[],remove:['lvl10']});
-  assert.deepEqual(rewardSync(0,['lvl5','lvl10']),{add:[],remove:['lvl5','lvl10']});
-  assert.deepEqual(rewardSync(5,['lvl5']),{add:[],remove:[]});
+test('rank roles only: no lvl reward roles (da)',()=>{
   const lv=readFileSync(new URL('../src/modules/levels.js',import.meta.url),'utf8');
-  assert.match(lv,/syncRewardRoles\(member, levelFromXp\(rec\.xp\), ctx\)/); // boot sync
-  assert.match(lv,/syncRewardRoles\(msg\.member, after, ctx\)/); // level-up
-  assert.match(lv,/syncRewardRoles\(member, levelFromXp\(rec\.xp\), ctx\)/); // /xp + /setlevel
-  assert.match(lv,/level role sync failed/); // failures logged, not swallowed
+  assert.doesNotMatch(lv,/syncRewardRoles|lvl5|lvl10/);
   const bs=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.doesNotMatch(bs,/'lvl 5':/); // old level roles deleted, rank roles now
-  assert.match(bs,/guild\.roles\.fetch\(\)/); // no duplicate rank roles
-  assert.match(bs,/mod: \[P\.ManageMessages, P\.ModerateMembers/);
-  assert.match(bs,/setPermissions\(/); // existing roles gain missing perms
+  assert.match(bs,/rank role cleanup/);
+  assert.match(bs,/setHoist\(true/); // ranks display separately
+  assert.match(bs,/'rank E': \[P\.AttachFiles, P\.EmbedLinks/); // GIF perms
+  assert.match(bs,/guild\.roles\.fetch\(\)/);
 });
 
 import {grantAutoRoles,syncMemberRole,AUTO_JOIN_ROLES} from '../src/lib/autorole.js';
@@ -528,7 +515,7 @@ test('offline catch-up merges are idempotent, no duplicates',()=>{
   const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
   assert.match(idx,/catchup/);
   const cu=readFileSync(new URL('../src/modules/catchup.js',import.meta.url),'utf8');
-  for(const s of ['syncMemberRole','syncRewardRoles','missedJoins','mergeHelperCounts','mergeStreak','unseenBumps','lastSeenAt','offline catch-up'])
+  for(const s of ['syncMemberRole','missedJoins','mergeHelperCounts','mergeStreak','unseenBumps','lastSeenAt','offline catch-up'])
     assert.match(cu,new RegExp(s));
   const f=readFileSync(new URL('../src/modules/forum.js',import.meta.url),'utf8');
   assert.match(f,/forumPromptState/);
@@ -967,7 +954,7 @@ test('ticket category last/private, polished embed rules, claim/close gates',asy
   assert.match(tsrc,/ticket_claim/); assert.match(tsrc,/ticket_close/);
   assert.match(tsrc,/content: `\$\{interaction\.user\}`/); // single outside mention
   const bsrc=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.equal((bsrc.match(/channels\.create/g)||[]).length,1); assert.doesNotMatch(bsrc,/setParent|\.delete\(/);
+  assert.equal((bsrc.match(/channels\.create/g)||[]).length,1); assert.doesNotMatch(bsrc,/setParent|channels\.delete/);
   // Claim gate: member denied, staff claims and embed updates in place.
   const db={tickets:{c1:{userId:'owner1',open:true,reason:'help me',claimedBy:null}}};
   const base={getDb:()=>db,save:()=>{},SEP:'---',config:{ownerId:''},
@@ -1058,7 +1045,7 @@ test('logs routing matrix: one event, one correct channel',()=>{
   assert.doesNotMatch(tickets,/channelOf\(guild, 'report'\)/);
   assert.match(tickets,/saveTranscript/);
   const boot=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.equal((boot.match(/channels\.create/g)||[]).length,1); assert.doesNotMatch(boot,/\.delete\(/);
+  assert.equal((boot.match(/channels\.create/g)||[]).length,1); assert.doesNotMatch(boot,/channels\.delete/);
 });
 test('transcripts: header, short embed chunks, long file, sanitised',()=>{
   const msgs=[{author:'da',content:'help <@123> @everyone',attachments:['https://cdn.test/a.png'],embeds:1},
@@ -1385,7 +1372,7 @@ test('advice forum + promotion replace daily, link rules, 24h cooldown',()=>{
     assert.ok(auto.includes(s),s);
   const boot=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
   assert.equal((boot.match(/channels\.create/g)||[]).length,1); // only ﹒guild exception (da)
-  assert.doesNotMatch(boot,/\.delete\(/);
+  assert.doesNotMatch(boot,/channels\.delete/);
 });
 
 import {formatLog,formatBanner,redactSecrets,createLogger} from '../src/lib/logger.js';
@@ -1670,10 +1657,10 @@ test('rank-up card + announcement: mention, filled template photo',async()=>{
 });
 
 import {resetAllLevels,testRankData} from '../src/modules/levels.js';
-test('level reset-all: XP 0, reward roles off, Rank E, nickname sync',async()=>{
+test('level reset-all: XP 0, Rank E, nickname sync',async()=>{
   assert.deepEqual(testRankData(0),{oldRank:'E',rank:'D',level:5,xp:1387});
   assert.equal(testRankData(5,'S').oldRank,'A');
-  const roles={lvl5:{id:'r5',name:'lvl 5'},lvl10:{id:'r10',name:'lvl 10'}};
+  const roles={};
   const rankRoles=['E','D','C','B','A','S','SS'].map(r=>({id:'rank'+r,name:'rank '+r}));
   const mkMember=(id,name,held)=>{ const m={id,displayName:name,nickname:name+' [D Rank]',
     user:{id,bot:false,tag:name+'#1'},
@@ -1683,8 +1670,8 @@ test('level reset-all: XP 0, reward roles off, Rank E, nickname sync',async()=>{
       remove:async(r)=>{m.roles.cache.delete(r.id);}},
     setNickname:async(n)=>{m.nickname=n; m.displayName=n;}};
     return m; };
-  const a=mkMember('u1','alpha',[roles.lvl5,rankRoles[1]]);
-  const b=mkMember('u2','beta',[roles.lvl5,roles.lvl10,rankRoles[2]]);
+  const a=mkMember('u1','alpha',[rankRoles[1]]);
+  const b=mkMember('u2','beta',[rankRoles[2]]);
   const roleCache=new Map(rankRoles.map(r=>[r.id,r]));
   roleCache.find=(fn)=>[...roleCache.values()].find(fn); // discord.js Collection
   const guild={id:'g1',ownerId:'owner',
@@ -1692,7 +1679,7 @@ test('level reset-all: XP 0, reward roles off, Rank E, nickname sync',async()=>{
     members:{cache:new Map([['u1',a],['u2',b]]),
       fetch:async()=>guild.members.cache}};
   a.guild=guild; b.guild=guild;
-  const db={users:{u1:{xp:2000,seededFromRole:5},u2:{xp:9000},ghost:{xp:500}}};
+  const db={users:{u1:{xp:2000},u2:{xp:9000},ghost:{xp:500}}};
   const ctx={getDb:()=>db,save:()=>{},log:async()=>{},
     roleOf:(g,k)=>roles[k]||null,
     user:(id)=>db.users[id]??={xp:0}};
@@ -1700,8 +1687,8 @@ test('level reset-all: XP 0, reward roles off, Rank E, nickname sync',async()=>{
   assert.equal(r.members,2);
   assert.equal(db.users.u1.xp,0); assert.equal(db.users.u2.xp,0);
   assert.equal(db.users.ghost.xp,0);
-  assert.equal(db.users.u1.seededFromRole,undefined);
-  assert.ok(!a.roles.cache.has('r5') && !b.roles.cache.has('r10'));
+  
+  
   assert.ok(a.roles.cache.has('rankE') && !a.roles.cache.has('rankD'));
   assert.ok(b.roles.cache.has('rankE') && !b.roles.cache.has('rankC'));
   assert.equal(a.nickname,'alpha [E Rank]');

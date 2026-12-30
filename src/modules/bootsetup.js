@@ -36,6 +36,9 @@ async function setupGuild(guild, ctx) {
   // staff role, never auto-granted by XP). Existing roles only ever
   // gain missing perms — nothing is stripped.
   const ROLE_PERMS = {
+    // E Rankers can send GIFs/images/embeds (da, 2026-12-30).
+    'rank E': [P.AttachFiles, P.EmbedLinks, P.UseExternalEmojis,
+      P.AddReactions],
     mod: [P.ManageMessages, P.ModerateMembers, P.KickMembers,
       P.ManageThreads, P.MuteMembers, P.MoveMembers, P.ViewAuditLog],
   };
@@ -45,7 +48,8 @@ async function setupGuild(guild, ctx) {
     if (!roles[name]) await step(`role ${name}`, async () => {
       roles[name] = await guild.roles.create({
         name, permissions: ROLE_PERMS[name] || [],
-        mentionable: name === 'bump', reason: 'Desire bot setup-on-boot',
+        mentionable: name === 'bump', hoist: name.startsWith('rank '),
+        reason: 'Desire bot setup-on-boot',
       });
       done.push(`role @${name} created`);
     });
@@ -58,6 +62,40 @@ async function setupGuild(guild, ctx) {
       }
     });
   }
+
+  // 1a0. Rank roles only (da, 2026-12-30): delete lvl roles and
+  // duplicate rank roles (setup once created ~28 copies of each).
+  // Keep, per rank, the copy with most members; display rank roles
+  // separately in the member list (hoist on).
+  await step('rank role cleanup', async () => {
+    const botTop = guild.members.me?.roles?.highest?.position ?? 0;
+    const deletable = (r) => !r.managed && r.position < botTop &&
+      r.id !== guild.id;
+    let removed = 0;
+    for (const r of [...guild.roles.cache.values()]) {
+      const n = r.name.toLowerCase().trim();
+      if (['lvl 5', 'lvl 10', 'lvl5', 'lvl10', 'rank e+', 'rank d+',
+        'rank c+', 'rank b+', 'rank a+', 'rank sss', 'rank monarch']
+        .includes(n) && deletable(r)) {
+        if (await r.delete('Desire: rank roles only').then(() => true)
+          .catch(() => false)) removed++;
+      }
+    }
+    for (const rank of ['E', 'D', 'C', 'B', 'A', 'S', 'SS']) {
+      const copies = [...guild.roles.cache.values()]
+        .filter(r => r.name.toLowerCase() === `rank ${rank.toLowerCase()}`)
+        .sort((a, b) => (b.members?.size || 0) - (a.members?.size || 0) ||
+          b.position - a.position);
+      const [keep, ...dupes] = copies;
+      for (const r of dupes)
+        if (deletable(r) && await r.delete('Desire: duplicate rank role')
+          .then(() => true).catch(() => false)) removed++;
+      if (keep && !keep.hoist && deletable(keep))
+        await keep.setHoist(true, 'Desire: rank shown separately')
+          .catch(() => {});
+    }
+    if (removed) done.push(`${removed} lvl/duplicate rank role(s) removed`);
+  });
 
   // 1a. Nickname = rank, bot-only: members cannot change their own
   // nickname (da), so [E Rank] name stays true. Strip ChangeNickname

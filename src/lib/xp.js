@@ -47,14 +47,3 @@ export function applyProgressXp(rec, dateStr, gain,
 }
 export const isProgressXpPost = ({ inProgress = false, attachments = [] } = {}) =>
   !!inProgress && [...attachments].some(isProgressPhoto);
-// Level reward roles (config role keys). mod/admin are manual staff
-// roles — never auto-granted by XP (no lvl-25 escalation).
-export const LEVEL_REWARDS=[[5,'lvl5'],[10,'lvl10']];
-export const earnedRewardKeys=(level)=>LEVEL_REWARDS.filter(([l])=>level>=l).map(([,k])=>k);
-// Pure sync plan: given level + reward keys currently held, what to
-// add/remove so held reward roles exactly match the level.
-export function rewardSync(level,heldKeys){
-  const earned=new Set(earnedRewardKeys(level)),held=new Set(heldKeys);
-  return{add:[...earned].filter(k=>!held.has(k)),
-    remove:LEVEL_REWARDS.map(([,k])=>k).filter(k=>held.has(k)&&!earned.has(k))};
-}

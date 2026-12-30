@@ -24,7 +24,7 @@ test('boot never creates or deletes channels (only ﹒guild exception)', () => {
   // channel; every other channel stays da-managed by hand.
   assert.equal((boot.match(/channels\.create/g) || []).length, 1);
   assert.match(boot, /name: '﹒guild'/);
-  assert.doesNotMatch(boot, /channels\.delete|\.delete\(|setParent|setName/);
+  assert.doesNotMatch(boot, /channels\.delete|setParent|setName/); // role cleanup may delete duplicate/lvl roles only
 });
 
 test('da flow: first /quest multi-pick + Start, today list, /quest-list for tomorrow', async () => {

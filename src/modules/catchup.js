@@ -3,8 +3,6 @@ import { FORUMS, HELPER_ROLE, SUPPORTER_BUMPS, isBumpSuccess } from '../lib/foru
 import { missedJoins, mergeHelperCounts, mergeStreak, unseenBumps, streakFromDates } from '../lib/catchup.js';
 import { STREAK_EPOCH, migrateStreakEpoch, hasProgressPhoto } from '../lib/streak.js';
 import { syncMemberRole, grantAutoRoles } from '../lib/autorole.js';
-import { syncRewardRoles } from './levels.js';
-import { levelFromXp } from '../lib/xp.js';
 import { isMeaningful } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
 import { DISBOARD_BOT_ID } from '../lib/moderation.js';
@@ -15,7 +13,7 @@ import { cardPayload } from '../lib/cardReply.js';
 // Offline catch-up: bot offline gaya, phir online aaya -> jo kaam miss
 // hua woh khud kar le. Runs once on boot (after bootsetup/levels/
 // supporter/forum/sticky have had their turn) and reconciles from
-// server history: @member + level roles, helper counts/roles, DISBOARD
+// server history: @member, helper counts/roles, DISBOARD
 // bump supporter count, streaks, missed-join welcomes. Forum timers,
 // stickies already reconcile on boot in their own module
 // (forum sweep, sticky repost). Everything here
@@ -60,20 +58,11 @@ async function reconcile(ctx) {
     await guild.members.fetch().catch(() => {});
     const humans = [...guild.members.cache.values()].filter(m => !m.user.bot);
 
-    // 1. Autoroles: @member for everyone + level reward roles by XP.
+    // 1. Autoroles: @member for everyone. Rank roles sync in game module.
     await step('member roles', async () => {
       const res = await syncMemberRole(humans, ctx.roleOf);
       return res.granted ? `@member to ${res.granted}` : null;
     });
-    await step('level roles', async () => {
-      let n = 0;
-      for (const m of humans) {
-        const { added } = await syncRewardRoles(m, levelFromXp(ctx.user(m.id).xp || 0), ctx, { remove: false }); // never strip on catch-up
-        n += added.length;
-      }
-      return n ? `${n} level role(s) synced` : null;
-    });
-
     // 2. Missed joins while offline: autorole + the same welcome.
     await step('missed joins', async () => {
       const missed = missedJoins(humans, db.catchup.lastSeenAt, db.catchup.welcomed);

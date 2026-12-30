@@ -49,8 +49,6 @@ export const config = {
     member: role('ROLE_MEMBER_ID', 'member'),
     updates: role('ROLE_UPDATES_ID', 'updates'),
     supporter: role('ROLE_SUPPORTER_ID', 'supporter'),
-    lvl5: role('ROLE_LVL5_ID', 'lvl 5'),
-    lvl10: role('ROLE_LVL10_ID', 'lvl 10'),
     mod: role('ROLE_MOD_ID', 'mod'),
     admin: role('ROLE_ADMIN_ID', 'admin'),
     bump: role('ROLE_BUMP_ID', 'bump'),

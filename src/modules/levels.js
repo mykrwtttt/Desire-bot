@@ -1,5 +1,5 @@
 import { Events } from 'discord.js';
-import { xpGain, canGainXp, levelFromXp, levelProgress, xpForLevel, xpToNextLevel, LEVEL_REWARDS, rewardSync, isProgressXpPost, XP_DAILY_GAIN_CAP, applyProgressXp, progressXpCapped } from '../lib/xp.js';
+import { xpGain, canGainXp, levelFromXp, levelProgress, xpForLevel, xpToNextLevel, isProgressXpPost, XP_DAILY_GAIN_CAP, applyProgressXp, progressXpCapped } from '../lib/xp.js';
 import { progressBar, pct, UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 import { contentHash, dailyCap } from '../lib/anticheat.js';
 import { syncRankRole } from './game.js';
@@ -13,73 +13,9 @@ import { PANEL_COLORS } from '../lib/ui.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { cardPayload } from '../lib/cardReply.js';
 
-// XP levels continuing from Lurkr, NOT scratch: on boot, members holding
-// lvl 5 / lvl 10 / mod(lvl 25) roles are seeded to that level's XP if
-// their record is below it. Existing higher XP is never downgraded.
-// Level-ups in #lvl, role rewards, /leaderboard. Chat gives NO XP:
+// Level-ups in #lvl, rank roles, /leaderboard. Chat gives NO XP:
 // only a photo attachment in #progress earns message XP. Quest
 // rewards still give XP + coins; streaks are separate/unchanged.
-const REWARDS = LEVEL_REWARDS;
-
-// Make held reward roles exactly match the member's level: grant earned
-// (lvl 5 / lvl 10, with their permissions), remove unearned. Failures
-// are logged to #bot-logs, never swallowed — a silent catch hid why
-// /xp add gave no role (e.g. bot role below the reward role).
-export async function syncRewardRoles(member, level, ctx, { remove = true } = {}) {
-  if (!member) return { added: [], removed: [], failed: [] };
-  const roleByKey = {};
-  const held = [];
-  for (const [, key] of REWARDS) {
-    const r = ctx.roleOf(member.guild, key);
-    if (r) { roleByKey[key] = r; if (member.roles.cache.has(r.id)) held.push(key); }
-  }
-  const plan = rewardSync(level, held);
-  const added = [], removed = [], failed = [];
-  for (const key of plan.add) {
-    const r = roleByKey[key]; if (!r) continue;
-    try { await member.roles.add(r, `level ${level} reward`); added.push(r.name); }
-    catch (e) { failed.push(`add @${r.name}: ${e.message}`); }
-  }
-  for (const key of remove ? plan.remove : []) {
-    const r = roleByKey[key]; if (!r) continue;
-    try { await member.roles.remove(r, 'level below reward'); removed.push(r.name); }
-    catch (e) { failed.push(`remove @${r.name}: ${e.message}`); }
-  }
-  if (failed.length)
-    await ctx.log(member.guild, 'level role sync failed',
-      `» **Member:** ${member.user.tag} · level ${level}\n\n» ${failed.join('\n\n» ')}\n\n» Check the Desire bot role sits above the lvl 5 / lvl 10 roles.`, 'bot').catch(() => {});
-  return { added, removed, failed };
-}
-
-async function seedFromRoles(guild, ctx) {
-  if (guild.members.cache.size <= 1) await guild.members.fetch().catch(() => {}); // cache first: no rate-limit sync
-  let seeded = 0;
-  for (const member of guild.members.cache.values()) {
-    if (member.user.bot) continue;
-    let roleLevel = 0;
-    for (const [lvl, key] of REWARDS) {
-      const r = ctx.roleOf(guild, key);
-      if (r && member.roles.cache.has(r.id)) roleLevel = Math.max(roleLevel, lvl);
-    }
-    const rec = ctx.user(member.id);
-    const floor = xpForLevel(roleLevel);
-    // Seed ONCE (Lurkr migration): a later penalty/admin drop
-    // below the floor must never be undone on restart.
-    if (roleLevel && rec.xp < floor && !rec.seededFromRole &&
-        !rec.levelSeeded) {
-      rec.xp = floor; rec.seededFromRole = roleLevel;
-      rec.levelSeeded = true; seeded++;
-    }
-    // Sync reward roles to their (seeded/existing) level on boot.
-    await syncRewardRoles(member, levelFromXp(rec.xp), ctx);
-  }
-  if (seeded) {
-    ctx.save();
-    await ctx.log(guild, 'levels seeded from roles',
-      `» ${seeded} member(s) continued from their Lurkr level roles — nobody restarted from zero.`);
-  }
-  logger.info('levels', `seeded ${seeded} member(s) from level roles`);
-}
 function rankOf(db, id) {
   const sorted = Object.entries(db.users)
     .map(([uid, r]) => ({ uid, xp: r.xp || 0 }))
@@ -87,16 +23,13 @@ function rankOf(db, id) {
   const i = sorted.findIndex(x => x.uid === id);
   return { position: i >= 0 ? i + 1 : sorted.length + 1, total: Math.max(sorted.length, 1), sorted };
 }
-// One admin XP change, everything dependent synced: reward roles
-// (lvl 5/10), rank role, nickname rank, rank-up announcement, log.
+// One admin XP change, everything dependent synced: rank role,
+// nickname rank, rank-up announcement, log. No lvl roles (da).
 export async function applyXpChange(interaction, ctx, target, newXp) {
   const rec = ctx.user(target.id); const before = rec.xp || 0;
   rec.xp = Math.min(xpForLevel(200), Math.max(0, Math.floor(newXp)));
-  if (rec.seededFromRole && rec.xp < xpForLevel(rec.seededFromRole))
-    delete rec.seededFromRole; // boot seeding must not undo the admin
   ctx.save();
   const member = await interaction.guild.members.fetch(target.id).catch(() => null);
-  const sync = await syncRewardRoles(member, levelFromXp(rec.xp), ctx);
   await syncRankRole(member, ctx).catch(() => null);
   const rankBefore = rankForLevel(levelFromXp(before));
   const rankAfter = rankForLevel(levelFromXp(rec.xp));
@@ -106,42 +39,36 @@ export async function applyXpChange(interaction, ctx, target, newXp) {
       { oldRank: rankBefore, rank: rankAfter,
         level: levelFromXp(rec.xp), xp: rec.xp }).catch(() => null);
   await ctx.log(interaction.guild, 'XP changed by admin',
-    `» **Member:** ${target.tag}\n\n» **XP:** ${before} → ${rec.xp} · level ${levelFromXp(rec.xp)} · Rank ${rankAfter}\n\n» **By:** ${interaction.user.tag}` +
-    (sync.added.length ? `\n\n» roles added: @${sync.added.join(', @')}` : '') +
-    (sync.removed.length ? `\n\n» roles removed: @${sync.removed.join(', @')}` : ''), 'mod');
-  return { before, xp: rec.xp, level: levelFromXp(rec.xp), sync, rankBefore, rankAfter };
+    `» **Member:** ${target.tag}\n\n» **XP:** ${before} → ${rec.xp} · level ${levelFromXp(rec.xp)} · Rank ${rankAfter}\n\n» **By:** ${interaction.user.tag}`, 'mod');
+  return { before, xp: rec.xp, level: levelFromXp(rec.xp), rankBefore, rankAfter };
 }
 
 // /level reset-all: everyone back to level 0 / Rank E. XP zeroed for
-// every stored user and every guild member; lvl 5/10 reward roles
-// removed, rank role set to E, nickname set to "name [E Rank]"
+// every stored user and every guild member; rank role set to E, nickname set to "name [E Rank]"
 // (owner nickname cannot be changed by a bot — expected, silent).
 // Streaks, coins, quests and guilds are NOT touched.
 export async function resetAllLevels(guild, ctx, byTag = '') {
   const db = ctx.getDb();
   for (const rec of Object.values(db.users || {})) {
-    rec.xp = 0; delete rec.seededFromRole; rec.lastXpHash = null;
+    rec.xp = 0; rec.lastXpHash = null;
     delete rec.progressLevelUpDay; delete rec.xpDay; rec.lastXpAt = 0;
   }
   const members = await guild.members.fetch().catch(() => guild.members.cache);
   const list = [...members.values()].filter(m => !m.user.bot);
   for (const m of list) {
     const rec = ctx.user(m.id);
-    rec.xp = 0; delete rec.seededFromRole; rec.lastXpHash = null;
+    rec.xp = 0; rec.lastXpHash = null;
     delete rec.progressLevelUpDay; delete rec.xpDay; rec.lastXpAt = 0;
   }
   ctx.save();
-  let rolesRemoved = 0, failed = 0;
-  for (const m of list) {
-    const sync = await syncRewardRoles(m, 0, ctx);
-    rolesRemoved += sync.removed.length; failed += sync.failed.length;
+  let failed = 0;
+  for (const m of list)
     await syncRankRole(m, ctx).catch(() => { failed++; });
-  }
   await ctx.log(guild, 'all levels reset',
-    `» **Members reset:** ${list.length} · level 0 · Rank E\n\n» **Reward roles removed:** ${rolesRemoved}` +
+    `» **Members reset:** ${list.length} · level 0 · Rank E` +
     (failed ? `\n\n» **Role changes failed:** ${failed} — see #bot-logs.` : '') +
     (byTag ? `\n\n» **By:** ${byTag}` : ''), 'mod').catch(() => {});
-  return { members: list.length, rolesRemoved, failed };
+  return { members: list.length, failed };
 }
 
 // /level test data: sample filled card, no real XP/role change.
@@ -159,15 +86,7 @@ export function testRankData(currentLevel = 0, rankChoice = null) {
 export default {
   name: 'levels',
   commands: ['leaderboard', 'xp', 'setlevel', 'level'],
-  register(ctx) {
-    ctx.client.once(Events.ClientReady, (c) => {
-      setTimeout(async () => {
-        const guild = c.guilds.cache.get(ctx.config.guildId);
-        if (guild && ctx.isEnabled('levels'))
-          await seedFromRoles(guild, ctx).catch(e => logger.error('level-seed', 'level seed', e.message));
-      }, 6_000); // seed before catch-up role sync (40s)
-    });
-  },
+  register() {},
   async onMessage(msg, ctx) {
     const { config, user, save, embed, SEP, roleOf, channelOf, channelId } = ctx;
     const now = Date.now();
@@ -230,7 +149,6 @@ export default {
     const before = gain.levelBefore, after = gain.level;
     rec.lastXpAt = now; save();
     if (after > before) {
-      const { added } = await syncRewardRoles(msg.member, after, ctx);
       const newRank = await syncRankRole(msg.member, ctx).catch(() => null);
       // Rank upgrade -> ﹒ranks announcement card (mention + photo).
       const rankBefore = rankForLevel(before), rankAfter = rankForLevel(after);
@@ -245,7 +163,6 @@ export default {
       // Extra unlocks/cap note ride in the description (they have
       // no panel space); level + XP are on the card, not repeated.
       const extra = [
-        added.length ? `» New role unlocked: **@${added.join(', @')}**` : '',
         newRank ? `» New hunter rank: **Rank ${newRank}**` : '',
         '» Progress photos give no more XP today — one progress level-up per day. Quests still pay XP, and your streak still counts.',
       ].filter(Boolean).join('\n\n');
@@ -293,7 +210,7 @@ export default {
         return interaction.editReply(cardPayload(ctx, { edit: true,
           title: 'all levels reset',
           desc: `**${r.members} member(s)** are now **level 0 · Rank E**\n\n${ctx.SEP}\n\n` +
-            `» XP reset to 0 for everyone\n\n» Reward roles removed: **${r.rolesRemoved}**\n\n` +
+            `» XP reset to 0 for everyone\n\n` +
             `» Rank roles + nicknames synced to [E Rank]` +
             (r.failed ? `\n\n» ${r.failed} role change(s) failed — see #bot-logs.` : '') +
             `\n\n» Streaks, coins, quests and guilds were not touched.` }));
@@ -340,10 +257,7 @@ export default {
       return interaction.reply({ allowedMentions: { parse: [] },
         embeds: [ctx.embed('level updated',
         `**${target.username}** is now **level ${r.level} · Rank ${r.rankAfter}**\n\n${ctx.SEP}\n\n» XP: ${r.before} → **${r.xp}**` +
-        (r.sync.added.length ? `\n\n» Role unlocked: **@${r.sync.added.join(', @')}**` : '') +
-        (r.sync.removed.length ? `\n\n» Role removed: **@${r.sync.removed.join(', @')}**` : '') +
-        `\n\n» Rank role + nickname synced.` +
-        (r.sync.failed.length ? `\n\n» Role change failed — see #bot-logs.` : ''),
+        `\n\n» Rank role + nickname synced.`, 
         { thumbnail: target.displayAvatarURL() })] });
     }
     if (interaction.commandName === 'leaderboard') {
