@@ -2,11 +2,10 @@ import { Events } from 'discord.js';
 import { stickyShouldRepost, STICKY_MIN_INTERVAL_MS } from '../lib/moderation.js';
 import { BUMP_STICKY_TITLE, TOPGG_VOTE_URL } from '../config.js';
 import { BUMP_STICKY_B64, INTRO_STICKY_B64, PROGRESS_STICKY_B64,
-  NEWS_BANNER_B64, CHAT_BANNER_B64, ADVICE_BANNER_B64,
-  HELP_FORUM_BANNER_B64, RESOURCES_BANNER_B64,
+  ADVICE_BANNER_B64, HELP_FORUM_BANNER_B64, RESOURCES_BANNER_B64,
   PARTNER_BANNER_B64, CMDS_BANNER_B64 } from '../lib/cardAssets.js';
 import { logger } from '../lib/logger.js';
-import { linkButton, CARD_EMBED_COLOR } from '../lib/ui.js';
+import { linkButton, PANEL_COLORS } from '../lib/ui.js';
 
 // Sticky embeds in #intro, #progress, #bump and #promotion. Posted on boot,
 // after setup-on-boot has had time to create/fix channels) and reposted at
@@ -50,28 +49,33 @@ const TITLES = {
   promotion: 'promotion',
 };
 // Channel/forum banners (da, 2026-12-30): embed image only, no
-// mention, matching embed color. News/chat/cmds are PINNED ON BOOT
-// ONLY — never sticky-reposted (chat would clutter). Forums
-// cannot take a sticky message, so the banner is a pinned,
-// locked thread created on boot only if missing.
+// mention, embed color matching its own picture. Cmds is PINNED
+// ON BOOT ONLY — never sticky-reposted. Forums cannot take a
+// sticky message, so the banner is a pinned, locked thread
+// created on boot only if missing. Chat/news banners were
+// removed as pointless (da, 2026-12-30): boot deletes the bot's
+// own old pinned banner messages there, nothing else.
 const BANNERS = {
-  news: { b64: NEWS_BANNER_B64, file: 'news-banner.webp' },
-  chat: { b64: CHAT_BANNER_B64, file: 'chat-banner.webp' },
-  cmds: { b64: CMDS_BANNER_B64, file: 'cmds-banner.webp' },
+  cmds: { b64: CMDS_BANNER_B64, file: 'cmds-banner.webp',
+    color: PANEL_COLORS.cmds },
   advice: { b64: ADVICE_BANNER_B64, file: 'advice-banner.webp',
-    thread: 'Ask for advice — start here' },
+    color: PANEL_COLORS.advice, thread: 'Ask for advice — start here' },
   help: { b64: HELP_FORUM_BANNER_B64, file: 'help-banner.webp',
-    thread: 'Need help? — start here' },
+    color: PANEL_COLORS.helpForum, thread: 'Need help? — start here' },
   resources: { b64: RESOURCES_BANNER_B64, file: 'resources-banner.webp',
-    thread: 'Resources — start here' },
+    color: PANEL_COLORS.resources, thread: 'Resources — start here' },
   partner: { b64: PARTNER_BANNER_B64, file: 'partner-banner.webp',
-    thread: 'Partners — start here' },
+    color: PANEL_COLORS.partner, thread: 'Partners — start here' },
 };
+// Retired banner files: only the bot's own pinned messages
+// carrying these are deleted on boot (chat/news cleanup).
+const RETIRED_BANNERS = { chat: 'chat-banner.webp',
+  news: 'news-banner.webp' };
 const bannerPayload = (ctx, key) => ({
   allowedMentions: { parse: [] },
   embeds: [ctx.embed('', '', { author: false,
     image: `attachment://${BANNERS[key].file}`,
-    color: CARD_EMBED_COLOR })],
+    color: BANNERS[key].color })],
   files: [{ attachment: Buffer.from(BANNERS[key].b64, 'base64'),
     name: BANNERS[key].file }],
 });
@@ -87,6 +91,19 @@ async function ensurePinnedBanner(ctx, guild, key) {
       ctx.client.user.id)) return; // already pinned: touch nothing
   const msg = await ch.send(bannerPayload(ctx, key)).catch(() => null);
   if (msg) await msg.pin().catch(() => {});
+}
+async function removeRetiredBanner(ctx, guild, key) {
+  const ch = ctx.channelOf(guild, key);
+  if (!ch?.isTextBased() || !ch.messages?.fetchPins) return;
+  const file = RETIRED_BANNERS[key];
+  const pins = await ch.messages.fetchPins().catch(() => null);
+  for (const m of pins?.items?.map(i => i.message) || pins || []) {
+    if (m.author?.id !== ctx.client.user.id) continue;
+    const own = [...(m.attachments?.values?.() || [])]
+        .some(a => a.name === file) ||
+      (m.embeds || []).some(e => e.image?.url?.includes(file));
+    if (own) await m.delete().catch(() => {});
+  }
 }
 async function ensureForumBanner(ctx, guild, key) {
   const ch = ctx.channelOf(guild, key);
@@ -136,8 +153,10 @@ export default {
             if (ch?.isTextBased()) this.schedule(ch, 1_000);
           }
           // Banners: pinned-on-boot only, never reposted.
-          for (const key of ['news', 'chat', 'cmds'])
-            await ensurePinnedBanner(ctx, guild, key).catch(() => {});
+          await ensurePinnedBanner(ctx, guild, 'cmds').catch(() => {});
+          // Retired chat/news banners: delete own pinned ones.
+          for (const key of Object.keys(RETIRED_BANNERS))
+            await removeRetiredBanner(ctx, guild, key).catch(() => {});
           for (const key of ['advice', 'help', 'resources', 'partner'])
             await ensureForumBanner(ctx, guild, key).catch(() => {});
         }, delay);
@@ -158,7 +177,7 @@ export default {
       // plus the one clickable Top.gg vote button under it.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
-          image: 'attachment://bump-sticky.webp', color: CARD_EMBED_COLOR })],
+          image: 'attachment://bump-sticky.webp', color: PANEL_COLORS.bump })],
         files: [bumpBannerFile()],
         components: this.ctx.buttons
           ? this.ctx.buttons([linkButton('Vote on Top.gg', TOPGG_VOTE_URL)])
@@ -167,7 +186,7 @@ export default {
       // Photo embed only: a single image embed, nothing else.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
-          image: 'attachment://intro-sticky.webp', color: CARD_EMBED_COLOR })],
+          image: 'attachment://intro-sticky.webp', color: PANEL_COLORS.intro })],
         files: [introBannerFile()] };
     if (key === 'promotion')
       return stickyCardPayload(this.ctx, key, TITLES.promotion,
@@ -181,7 +200,7 @@ export default {
       // Photo embed only: a single image embed, nothing else.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
-          image: 'attachment://progress-sticky.webp', color: CARD_EMBED_COLOR })],
+          image: 'attachment://progress-sticky.webp', color: PANEL_COLORS.progress })],
         files: [progressBannerFile()] };
     return null;
   },

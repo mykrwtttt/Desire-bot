@@ -7,7 +7,7 @@ import { helpPage, helpComponents, parseHelpCustomId, resolveHelpPress } from '.
 import { addWarning, warningsToShow, clearWarnings } from '../lib/warnings.js';
 import { announceTargetError } from '../lib/announce.js';
 import { NO_MENTIONS, denialText, cooldownText, withNoMentions } from '../lib/access.js';
-import { UI_BUTTONS, actionButton, linkButton, CARD_EMBED_COLOR } from '../lib/ui.js';
+import { UI_BUTTONS, actionButton, linkButton, PANEL_COLORS } from '../lib/ui.js';
 import { helpCardPng, statsCardPng } from '../lib/playerCard.js';
 import { ensureGame } from '../lib/game.js';
 import { levelFromXp } from '../lib/xp.js';
@@ -50,7 +50,7 @@ async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), 
   if (view.overview) return {
     ...(edit ? { attachments: [] } : {}),
     embeds: [ctx.embed('', '', { author: false,
-      image: 'attachment://help.png', color: CARD_EMBED_COLOR,
+      image: 'attachment://help.png', color: PANEL_COLORS.help,
       footer: view.footer })],
     files: [{ attachment: await withRenderSlot(async () => helpCardPng({})),
       name: 'help.png' }],
@@ -155,7 +155,7 @@ export default {
       return reply({
         allowedMentions: { parse: [] },
         embeds: [ctx.embed('', '', { author: false,
-          image: 'attachment://stats.png', color: CARD_EMBED_COLOR })],
+          image: 'attachment://stats.png', color: PANEL_COLORS.stats })],
         files: [{ attachment: await withRenderSlot(async () =>
             statsCardPng({ level: levelFromXp(rec.xp || 0),
               xp: rec.xp || 0, coins: g.coins || 0,

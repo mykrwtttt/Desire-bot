@@ -6,7 +6,7 @@ import { effectiveStreak, effectiveBest } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
 import { rankForLevel, nextRank, SHOP, ownedPerks, setPerkValue,
   perkValueText, PERK_LIMITS, rankLabel, prestigeSuffix } from '../lib/game.js';
-import { emptyState } from '../lib/ui.js';
+import { emptyState, PANEL_COLORS } from '../lib/ui.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { hunterCardPng, profileEditCardPng } from '../lib/playerCard.js';
 import { leaderboardPayload, shopPayload } from '../lib/systemPages.js';
@@ -110,7 +110,7 @@ async function editPayload(interaction, ctx, { edit = false } = {}) {
   return {
     allowedMentions: { parse: [] },
     embeds: [ctx.embed('', '', { author: false,
-      image: 'attachment://profile-edit.png' })],
+      image: 'attachment://profile-edit.png', color: PANEL_COLORS.frame })],
     ...(edit ? { attachments: [] } : {}),
     files: [{ attachment: profileEditCardPng({ username: user.username,
       avatar, owned, coins }), name: 'profile-edit.png' }],

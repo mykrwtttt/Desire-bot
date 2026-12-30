@@ -1721,3 +1721,22 @@ test('ranks cleanup: old pinned card deleted, announcements kept',async()=>{
   assert.deepEqual(deleted,['c1']);
   assert.equal(db.ranks.g1,undefined);
 });
+
+test('per-panel embed colors; chat/news banners retired (da 2026-12-30)',async()=>{
+  const {PANEL_COLORS,ENTRANCE_EMBED_COLOR}=await import('../src/lib/ui.js');
+  const keys=['welcome','quest','questList','rankUp','levelUp','streak',
+    'shop','guildInfo','topGuilds','leaderboard','supporter','help',
+    'stats','coins','bump','intro','progress','guildInvite','cmds',
+    'advice','helpForum','resources','partner','frame'];
+  for(const k of keys) assert.equal(typeof PANEL_COLORS[k],'number',k);
+  // Each picture its own color — no single shared stripe.
+  assert.ok(new Set(Object.values(PANEL_COLORS)).size>=20);
+  assert.equal(ENTRANCE_EMBED_COLOR,0x808080); // entrance stays grey
+  const sticky=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
+  assert.doesNotMatch(sticky,/NEWS_BANNER_B64|CHAT_BANNER_B64/);
+  assert.match(sticky,/RETIRED_BANNERS = \{ chat: 'chat-banner\.webp',\s+news: 'news-banner\.webp' \}/);
+  assert.match(sticky,/removeRetiredBanner/);
+  const assets=await import('../src/lib/cardAssets.js');
+  assert.equal(assets.NEWS_BANNER_B64,undefined);
+  assert.equal(assets.CHAT_BANNER_B64,undefined);
+});

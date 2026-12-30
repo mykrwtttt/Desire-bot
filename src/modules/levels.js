@@ -9,7 +9,7 @@ import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
 import { leaderboardPayload } from '../lib/systemPages.js';
 import { levelUpCardPng } from '../lib/playerCard.js';
-import { CARD_EMBED_COLOR } from '../lib/ui.js';
+import { PANEL_COLORS } from '../lib/ui.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { cardPayload } from '../lib/cardReply.js';
 
@@ -249,7 +249,7 @@ export default {
       if (ch?.isTextBased()) await ch.send({ allowedMentions: { parse: [], users: [msg.author.id] },
         content: `${msg.author}`,
         embeds: [embed('', extra, { author: false,
-          image: 'attachment://level-up.png', color: CARD_EMBED_COLOR })],
+          image: 'attachment://level-up.png', color: PANEL_COLORS.levelUp })],
         files: [{ attachment: await withRenderSlot(async () =>
             levelUpCardPng({ username: msg.author.username,
               oldLevel: before, level: after,

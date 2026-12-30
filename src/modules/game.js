@@ -4,7 +4,7 @@ import { istDateString, graceDateFor } from '../lib/social.js';
 import { proofFreshness, perceptualHash, nearDuplicateProof,
   rememberProofHash } from '../lib/proofPhoto.js';
 import { ageGate } from '../lib/anticheat.js';
-import { emptyState, CARD_EMBED_COLOR } from '../lib/ui.js';
+import { emptyState, PANEL_COLORS } from '../lib/ui.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { levelFromXp, levelProgress } from '../lib/xp.js';
 import { hasProgressPhoto } from '../lib/streak.js';
@@ -96,7 +96,7 @@ async function questPayload(user, q, { done = false, note = '',
     // 2026-12-30), embed color matching the card art. Editing
     // clears the old attachment so nothing stacks/duplicates.
     ...(edit ? { attachments: [] } : {}),
-    embeds: [new EmbedBuilder().setColor(CARD_EMBED_COLOR)
+    embeds: [new EmbedBuilder().setColor(PANEL_COLORS.quest)
       .setImage('attachment://quest-card.png')
       // Full task list: da's panel Task bar only fits short
       // clauses, so the exact tasks ride here (not a duplicate).
@@ -157,7 +157,7 @@ async function optionsPayloadInner(ctx, user, rec, today, { edit = false } = {})
     allowedMentions: { parse: [] },
     ...(edit ? { attachments: [] } : {}),
     // QUEST LIST panel: mention + embed image, goal buttons below.
-    embeds: [new EmbedBuilder().setColor(CARD_EMBED_COLOR)
+    embeds: [new EmbedBuilder().setColor(PANEL_COLORS.questList)
       .setImage('attachment://quest-options.png')],
     files: [{ attachment: questOptionsCardPng({ username: user.username,
       selected, firstTime, goals: GOAL_BUTTONS,
@@ -829,7 +829,7 @@ export default {
           (b, i) => b + (i.paidCoins || 0), 0), 0);
       return respond({ allowedMentions: { parse: [] },
         embeds: [ctx.embed('', '', { author: false,
-          image: 'attachment://coins.png', color: CARD_EMBED_COLOR })],
+          image: 'attachment://coins.png', color: PANEL_COLORS.coins })],
         files: [{ attachment: coinsCardPng({
           username: interaction.user.username,
           coins: g.coins, earnedToday }),
@@ -920,7 +920,7 @@ export default {
         .map(r => ({ name: r.guild.name, xp: r.xp }));
       return respond({
         allowedMentions: { parse: [] },
-        embeds: [new EmbedBuilder().setColor(CARD_EMBED_COLOR)
+        embeds: [new EmbedBuilder().setColor(PANEL_COLORS.topGuilds)
           .setImage('attachment://top-guilds.png')
           .setFooter({ text: 'Guild XP counts what members earn while in the guild.' })],
         files: [{ attachment: await withRenderSlot(async () =>
@@ -957,7 +957,7 @@ export default {
       const sent = await ch.send({
         allowedMentions: { parse: [], users: [target.id] },
         content: `<@${target.id}>`,
-        embeds: [new EmbedBuilder().setColor(CARD_EMBED_COLOR)
+        embeds: [new EmbedBuilder().setColor(PANEL_COLORS.guildInvite)
           .setImage('attachment://guild-invite.png')],
         files: [{ attachment: card, name: 'guild-invite.png' }] })
         .then(() => true).catch(() => false);

@@ -3,7 +3,7 @@ import { ENTRANCE_BANNER_B64 } from '../lib/rulesBanner.js';
 import { RULES_BUTTONS, serverMapText, guideText, splitEmbedText } from '../lib/rulesGuide.js';
 import { normalizeName } from '../lib/structure.js';
 import { logger } from '../lib/logger.js';
-import { ENTRANCE_EMBED_COLOR } from '../lib/ui.js';
+import { ENTRANCE_EMBED_COLOR, PANEL_COLORS } from '../lib/ui.js';
 import { infoCardPng, cardTextLines } from '../lib/playerCard.js';
 
 // Entrance card (da, 2026-12-29): ONE editable message, first in
@@ -189,7 +189,7 @@ export default {
       embeds: chunks.map((chunk, i) => ctx.embed(
         i === 0 ? (isMap ? 'Server map' : 'Guide') : '',
         chunk, i === 0
-          ? { image: `attachment://${isMap ? 'server-map' : 'guide'}.png` }
+          ? { image: `attachment://${isMap ? 'server-map' : 'guide'}.png`, color: PANEL_COLORS.frame }
           : { author: false })),
     });
     return true;

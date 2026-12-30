@@ -2,7 +2,7 @@
 // guild info — all on da's specialized panels, arrows below.
 import { shopFrameCardPng, leaderboardCardPng,
   guildInfoCardPng } from './playerCard.js';
-import { actionButton, CARD_EMBED_COLOR } from './ui.js';
+import { actionButton, PANEL_COLORS } from './ui.js';
 import { SHOP, guildXp, rankForLevel, rankLabel, prestigeSuffix } from './game.js';
 import { withRenderSlot } from './renderQueue.js';
 import { levelFromXp } from './xp.js';
@@ -58,7 +58,7 @@ export async function leaderboardPayload(ctx, db, userId, page = 0) {
     allowedMentions: { parse: [] },
     attachments: [],
     embeds: [ctx.embed('', '', { author: false,
-      image: 'attachment://leaderboard.png', color: CARD_EMBED_COLOR,
+      image: 'attachment://leaderboard.png', color: PANEL_COLORS.leaderboard,
       footer: pos ? `Your position: #${pos} of ${sorted.length}`
         : 'Post a progress photo or do quests to earn XP.' })],
     files: [{ attachment: await withRenderSlot(async () =>
@@ -83,7 +83,7 @@ export async function shopPayload(ctx, coins, page = 0,
     attachments: [],
     // Panel has no coins space: balance rides in the footer.
     embeds: [ctx.embed('', '', { author: false,
-      image: 'attachment://shop.png', color: CARD_EMBED_COLOR,
+      image: 'attachment://shop.png', color: PANEL_COLORS.shop,
       footer: `Your coins: ${Number(coins || 0).toLocaleString('en-US')}` })],
     files: [{ attachment: await withRenderSlot(async () =>
         shopFrameCardPng({ coins, items, owned })),
@@ -112,7 +112,7 @@ export async function guildPayload(ctx, db, guild) {
     allowedMentions: { parse: [] },
     attachments: [],
     embeds: [ctx.embed('', '', { author: false,
-      image: 'attachment://guild-info.png', color: CARD_EMBED_COLOR,
+      image: 'attachment://guild-info.png', color: PANEL_COLORS.guildInfo,
       ...(guild?.waitlist?.length
         ? { footer: `${guild.waitlist.length} waiting to join` } : {}) })],
     files: [{ attachment: await withRenderSlot(async () =>

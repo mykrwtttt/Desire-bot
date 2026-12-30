@@ -1,5 +1,5 @@
 import { Events, EmbedBuilder } from 'discord.js';
-import { CARD_EMBED_COLOR } from '../lib/ui.js';
+import { PANEL_COLORS } from '../lib/ui.js';
 import { levelProgress } from '../lib/xp.js';
 import { rankUpCardPng } from '../lib/playerCard.js';
 import { logger } from '../lib/logger.js';
@@ -47,7 +47,7 @@ export async function announceRankUp(guild, ctx, user, data = {}) {
   const card = await rankUpCardFor(user, data);
   return ch.send({ content: `<@${user.id}>`,
     allowedMentions: { parse: [], users: [user.id] },
-    embeds: [new EmbedBuilder().setColor(CARD_EMBED_COLOR)
+    embeds: [new EmbedBuilder().setColor(PANEL_COLORS.rankUp)
       .setImage('attachment://rank-up.png')],
     files: [{ attachment: card, name: 'rank-up.png' }] }).catch(() => null);
 }
