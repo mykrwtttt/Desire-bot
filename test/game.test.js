@@ -397,9 +397,9 @@ test('daily list: 4 real tasks, proof as small note only', () => {
       assert.doesNotMatch(t, /#help|#progress|#quest|help|mentor|teach/i, t);
   const q = questFor('u1', '2026-12-30', { xp: 0, game: { goal: 'study' } });
   assert.equal(q.items[0].kind, 'workout');
-  assert.ok(q.items[0].minutes >= 20);
+  assert.ok(q.items[0].minutes >= 30);
   assert.equal(q.items[1].kind, 'study');
-  assert.ok(q.totalMinutes <= 100, 'E load budget');
+  assert.ok(q.totalMinutes <= 130, 'E load budget, around 2 hours');
   assert.equal(q.items[2].kind, 'server');
   assert.ok(SERVER_ITEMS.some(s => s.text === q.items[2].text));
   // 4th point is a real bank task from another area, scaled by
@@ -414,7 +414,11 @@ test('daily list: 4 real tasks, proof as small note only', () => {
   assert.deepEqual(q.lines, q.items.map(i => i.text));
   assert.ok(q.lines.every(l => !/proof photo/i.test(l)));
   assert.equal(q.proofNote,
-    'Note: post a proof photo in ﹒progress for each task — no proof, no XP');
+    'How it works: do each task, then post one proof photo for ' +
+    'each photo task in ﹒progress. If the photo matches the task, ' +
+    'it ticks and you get XP. Help and focus tasks tick by ' +
+    'themselves when you do them. Finish every task for the ' +
+    'bonus — no proof, no XP');
   assert.equal(QUEST_PROOF_NOTE, q.proofNote);
   // Only workout/habits picked: a second task from the picked
   // area, never a forced other-area task.
@@ -433,7 +437,7 @@ test('daily list: 4 real tasks, proof as small note only', () => {
     else assert.ok(EXTRA_GOALS.includes(qq.items[3].kind), goal);
     assert.equal(new Set(qq.items.map(i => i.text)).size, 4, goal);
   }
-  // Server item rotates: help, focus and reply all appear (the
+  // Server item rotates: help, focus and plan-photo all appear (the
   // guild item is gone), and every day has exactly one.
   const seen = new Set(), extraSeen = new Set();
   for (let d = 0; d < 30; d++) {
@@ -446,7 +450,7 @@ test('daily list: 4 real tasks, proof as small note only', () => {
     extraSeen.add(day.items[3].kind);
   }
   assert.deepEqual([...seen].sort(),
-    ['focus-25', 'help-reply', 'progress-reply']);
+    ['focus-25', 'help-reply', 'progress-photo']);
   assert.deepEqual([...extraSeen], ['habits']); // 4th area is habits
   // Multi-goal locked set: bank slots rotate through every
   // locked goal; draft/next-goal fields change nothing.
@@ -522,7 +526,7 @@ test('daily list: 4 real tasks, proof as small note only', () => {
   assert.equal(keptList.items.length, 4);
   assert.equal(keptList.items[0].done, true, 'done item stays done');
   assert.notEqual(keptList.items[2].proof, 'guild');
-  assert.ok(['help-reply', 'focus-25', 'progress-reply']
+  assert.ok(['help-reply', 'focus-25', 'progress-photo']
     .includes(keptList.items[2].proof), 'swapped to a server task');
   assert.equal('coins' in keptList, false);
   assert.equal('paidCoins' in keptList.items[0], false);

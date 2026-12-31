@@ -44,7 +44,7 @@ test('total load capped by rank, SS whole quest about 6 hours', () => {
       const q = questFor('u', '2026-12-30',
         { xp, game: { goals: GOALS.slice(0, n) } });
       assert.equal(q.rank, rank);
-      assert.ok(q.totalMinutes <= Math.max(QUEST_LOAD_BUDGET[rank] + 40, q.items.length * 20),
+      assert.ok(q.totalMinutes <= Math.max(QUEST_LOAD_BUDGET[rank] + 40, q.items.length * 30),
         `${rank}/${n} goals: ${q.totalMinutes}min`);
       assert.ok(q.items.every(i => !i.minutes || i.minutes >= 20));
     }
@@ -146,7 +146,7 @@ test('old stored quest: coin fields dropped, guild task swapped for a server tas
   assert.equal(q.items[0].done, true, 'done work stays done');
   assert.equal(q.items.some(i => i.proof === 'guild'), false);
   assert.equal(q.items[1].kind, 'server');
-  assert.ok(['help-reply', 'progress-reply', 'focus-25']
+  assert.ok(['help-reply', 'progress-photo', 'focus-25']
     .includes(q.items[1].proof));
 });
 

@@ -2,7 +2,8 @@
 // Solo Leveling style, clear words: personalized daily quest from the
 // member's locked onboarding goals, slow ranks, XP only. No coins,
 // no shop/perks/prestige, no guilds (removed 2026-12-31, da).
-import { buildQuestBank, pickBankTask, bankTaskText } from './questBank.js';
+import { buildQuestBank, pickBankTask, bankTaskText,
+  taskFloorMinutes } from './questBank.js';
 
 // Many ranks, slow climb, NO levels (da, 2026-12-31): rank is
 // decided directly by total XP. Thresholds are the old rank
@@ -146,23 +147,36 @@ export const questReward = (taskCount) => ({
   xp: QUEST_XP + Math.max(0, taskCount - 4) * 10,
 });
 // Whole-quest minutes budget by rank, split across bank tasks
-// weighted by kind (deep work gets the biggest share).
-export const QUEST_LOAD_BUDGET = { E: 90, D: 120, C: 160, B: 210,
+// weighted by kind (deep work gets the biggest share). Raised
+// modestly 2026-12-31 (da) so no task is tiny: goal/workout
+// tasks floor at 30 minutes, habits at 20. A normal 4-task E
+// quest lands around 2 hours of bank tasks; SS is unchanged.
+export const QUEST_LOAD_BUDGET = { E: 120, D: 150, C: 180, B: 230,
   A: 260, S: 310, SS: 360 };
 const KIND_WEIGHT = { deep: 2, workout: 1, light: 0.7 };
+// Plain-words explanation members see with the quest (da,
+// 2026-12-31): how a task ticks and where the bonus comes from.
 export const QUEST_PROOF_NOTE =
-  'Note: post a proof photo in ﹒progress for each task — no proof, no XP';
+  'How it works: do each task, then post one proof photo for ' +
+  'each photo task in ﹒progress. If the photo matches the task, ' +
+  'it ticks and you get XP. Help and focus tasks tick by ' +
+  'themselves when you do them. Finish every task for the ' +
+  'bonus — no proof, no XP';
 // Universal light area: fits every goal, load still scales.
 export const EXTRA_GOALS = ['habits'];
 // Server-activity items rotate by day; proof is an action the bot
-// can verify (help answer, progress reply, 25 minutes in focus).
+// can verify: a real help answer, 25 minutes in focus, or a
+// proof photo in ﹒progress (photo verdict kind='server' ticks
+// it). The old "reply in ﹒progress" item was impossible —
+// ﹒progress is photo/video-only and messages there are deleted
+// (da, 2026-12-31).
 export const SERVER_ITEMS = [
   { id: 'help', proof: 'help-reply',
     text: 'Help one person in ﹒help — write a real answer, not one word' },
   { id: 'focus', proof: 'focus-25',
     text: 'Spend 25 minutes in ﹒focus voice — stay the full time, no leaving early' },
-  { id: 'reply', proof: 'progress-reply',
-    text: "Reply to someone's progress photo in ﹒progress — say what you noticed in their work" },
+  { id: 'plan', proof: 'progress-photo',
+    text: "Write today's top 3 tasks on paper, tick each one as you finish it, and post a photo of the finished list in ﹒progress" },
 ];
 const seedOf = (userId, dateStr) =>
   [...`${userId}:${dateStr}`].reduce((a, c) => a + c.charCodeAt(0), 0);
@@ -276,8 +290,9 @@ export function questFor(userId, dateStr, rec = {}) {
   const bankGoals = [workoutGoal, ...otherGoals];
   const bankTasks = bankGoals.map((g, i) => pick(g, i * 7));
   // Load balance: split the rank budget by kind weight, rounded
-  // to 10 minutes, at least 20, never above the task's own rank
-  // load. More tasks = shorter tasks, total stays human.
+  // to 10 minutes, floored at 30 (habits 20) so no task is tiny,
+  // never above the task's own rank load. More tasks = shorter
+  // tasks, total stays human.
   const budget = QUEST_LOAD_BUDGET[rank] || QUEST_LOAD_BUDGET.E;
   const seenKind = new Set();
   const weights = bankTasks.map((t, i) => {
@@ -290,7 +305,8 @@ export function questFor(userId, dateStr, rec = {}) {
   });
   const wSum = weights.reduce((a, w) => a + w, 0);
   const minutes = bankTasks.map((t, i) => Math.min(t.minutes,
-    Math.max(20, Math.round(budget * weights[i] / wSum / 10) * 10)));
+    Math.max(taskFloorMinutes(t.kind),
+      Math.round(budget * weights[i] / wSum / 10) * 10)));
   const server = SERVER_ITEMS[seed % SERVER_ITEMS.length];
   const bankItem = (i) => ({ kind: bankGoals[i],
     proof: 'progress-photo', taskId: bankTasks[i].id,
@@ -362,6 +378,8 @@ export function ensureQuests(rec, userId, dateStr, { regenerate = false, grace =
   // A stored list from an older shape (3 items, or fewer tasks
   // than the picked goals now give) upgrades while nothing is
   // done yet; a part-done list keeps its original items.
+  // 'progress-reply' stays valid only so a part-done list issued
+  // before 2026-12-31 keeps its items; no new quest uses it.
   const validItem = (i) => i && typeof i.text === 'string' && i.text &&
     ['progress-photo', 'help-reply', 'progress-reply', 'focus-25']
       .includes(i.proof);
@@ -379,9 +397,17 @@ export function ensureQuests(rec, userId, dateStr, { regenerate = false, grace =
     (Array.isArray(current.goals) &&
       current.goals.some(g => LEGACY_GOAL_MAP[g])) ||
     current.items?.some(i => LEGACY_GOAL_MAP[i.kind]));
+  // An untouched list issued with a broken task (the impossible
+  // progress-reply item, or an unprovable phone rule — removed
+  // 2026-12-31, da) rebuilds with fixed tasks instead of making
+  // the member wait until tomorrow. A part-done list is kept.
+  const brokenTask = current?.items?.some(i =>
+    i.proof === 'progress-reply' ||
+    /phone in another room|no phone|phone off|phone away|no scrolling|lights out/i
+      .test(i.text || ''));
   const outdated = current && !current.done && itemsDone(current) === 0 &&
     (current.items.length !== expectedCount || goalsChanged ||
-     legacyQuest ||
+     legacyQuest || brokenTask ||
      !current.items.every(validItem) ||
      !Number.isFinite(current.xp));
   if (current && !outdated &&

@@ -200,10 +200,10 @@ test('da flow: onboarding roles lock goals, /quest card, self-change reverts', a
   assert.equal(reply.content, '<@u1>');
   assert.deepEqual(db.users.u1.game.lockedGoals, ['study', 'coding'],
     'goals locked from onboarding roles');
-  // da final quest embed: tasks, divider, +XP proof line.
+  // da final quest embed: tasks, divider, +XP how-it-works line.
   assert.doesNotMatch(reply.embeds[0].data.description, /Locked goals/);
   assert.match(reply.embeds[0].data.description, /^1\. /);
-  assert.match(reply.embeds[0].data.description, /━+\n\n\*\*\+50 XP\*\* — post proof in <#\d+>$/);
+  assert.match(reply.embeds[0].data.description, /━+\n\n\*\*\+50 XP\*\* — do each task, then post one proof photo for each photo task in <#\d+>\. If the photo matches the task, it ticks and you get XP\. Help and focus tasks tick by themselves\. Finish every task for the bonus\.$/);
   const todayItems = db.users.u1.game.quests[0].items.map(i => i.text);
   assert.equal(todayItems.length, 4, '2 goals = 4 tasks');
   assert.equal(db.users.u1.game.quests[0].xp, 50);
