@@ -50,7 +50,7 @@ export function payloadsFrom(body) {
   const e = body.embed || (body.banner ? {} : null);
   if (e) {
     const embed = new EmbedBuilder()
-      .setColor(Number.isInteger(e.color) ? e.color : EMBED_COLOR)
+      .setColor(EMBED_COLOR) // one color everywhere (da)
       .setAuthor({ name: AUTHOR });
     if (e.title) embed.setTitle(String(e.title).slice(0, 256));
     if (e.description) embed.setDescription(String(e.description).slice(0, 4000));

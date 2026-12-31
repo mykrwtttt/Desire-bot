@@ -3,23 +3,10 @@
 // Pure helpers (no discord.js) so tests stay light.
 export const SEP = '━'.repeat(12);
 export const EMBED_COLOR = 0x3A3D42;
-// Image-card embeds (da, 2026-12-30): every embed color matches
-// ITS OWN picture — sampled from each panel/banner image
-// (dominant rich cluster, brightness lifted so it reads as an
-// embed stripe, hue/saturation kept from the artwork).
-export const PANEL_COLORS = {
-  welcome: 0x8C6451, quest: 0x8C725E,
-  rankUp: 0x8C7871, streak: 0x8C7365,
-  leaderboard: 0x73768C, supporter: 0x8C6C64, help: 0xD49955,
-  bump: 0x6D708C,
-  intro: 0x8C6A52, progress: 0x7B748C,
-  cmds: 0x8C7D75, advice: 0x8C7461, helpForum: 0x8D7B6F,
-  resources: 0x8C725F, partner: 0x8C7F71,
-  // Purple quest-frame cards (guide/server map).
-  frame: 0x49028C,
-};
-// Entrance embed stays grey — its image is grey (da, 2026-12-30).
-export const ENTRANCE_EMBED_COLOR = 0x808080;
+// One embed color everywhere (da, 2026-12-31): every embed the
+// bot sends — help, guide, quest, rank-up, welcome, sticky,
+// forum, tickets, logs, entrance — uses EMBED_COLOR. No
+// per-panel colors, no entrance special case.
 export const AUTHOR = 'Desire';
 
 // Text progress bar, e.g. progressBar(3,10) -> '▰▰▰▱▱▱▱▱▱▱'

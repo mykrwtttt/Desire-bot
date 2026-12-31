@@ -1,6 +1,6 @@
 import { nextProgressStreak, streakFlame, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, STREAK_NOTE_DELETE_MS, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
 import { istDateString, graceDateFor, prevDayStr } from '../lib/social.js';
-import { emptyState, PANEL_COLORS } from '../lib/ui.js';
+import { emptyState } from '../lib/ui.js';
 import { UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
 import { streakFrameCardPng } from '../lib/playerCard.js';
 import { cardPayload } from '../lib/cardReply.js';
@@ -58,7 +58,7 @@ export default {
     const sent = await msg.reply({ allowedMentions: { parse: [], users: [msg.author.id], repliedUser: false },
       embeds: [ctx.embed('', '', { author: false,
         image: 'attachment://streak-card.png',
-        color: PANEL_COLORS.streak })],
+        })],
       files: [{ attachment: streakFrameCardPng({ username: msg.author.username,
         count: r.count, best: r.best, doneToday: countDate === today }),
         name: 'streak-card.png' }] }).catch(() => null);
@@ -111,7 +111,7 @@ export default {
       ...(card
         ? { embeds: [ctx.embed('', '', { author: false,
               image: 'attachment://streak-card.png',
-              color: PANEL_COLORS.streak })],
+              })],
             files: [{ attachment: card, name: 'streak-card.png' }] }
         : { embeds: [ctx.embed(`${target.username} · streak`,
             s.count

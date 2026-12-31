@@ -3,7 +3,7 @@ import { parseDuration, MAX_TIMEOUT_MS } from '../lib/moderation.js';
 import { helpPage, helpComponents, parseHelpCustomId, resolveHelpPress } from '../lib/help.js';
 import { addWarning, warningsToShow, clearWarnings } from '../lib/warnings.js';
 import { NO_MENTIONS, denialText, withNoMentions } from '../lib/access.js';
-import { UI_BUTTONS, actionButton, PANEL_COLORS } from '../lib/ui.js';
+import { UI_BUTTONS, actionButton } from '../lib/ui.js';
 import { helpCardPng } from '../lib/playerCard.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { cardPayload } from '../lib/cardReply.js';
@@ -40,7 +40,7 @@ async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), 
   if (view.overview) return {
     ...(edit ? { attachments: [] } : {}),
     embeds: [ctx.embed('', '', { author: false,
-      image: 'attachment://help.png', color: PANEL_COLORS.help,
+      image: 'attachment://help.png',
       footer: view.footer })],
     files: [{ attachment: await withRenderSlot(async () => helpCardPng({})),
       name: 'help.png' }],

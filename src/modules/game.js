@@ -1,12 +1,12 @@
 import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle,
   StringSelectMenuBuilder, EmbedBuilder } from 'discord.js';
+import { EMBED_COLOR } from '../lib/ui.js';
 import { fetchAvatar } from '../lib/shared.js';
 import { createHash } from 'node:crypto';
 import { istDateString, graceDateFor } from '../lib/social.js';
 import { proofFreshness, perceptualHash, nearDuplicateProof,
   rememberProofHash } from '../lib/proofPhoto.js';
 import { ageGate } from '../lib/anticheat.js';
-import { PANEL_COLORS } from '../lib/ui.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { hasProgressPhoto } from '../lib/streak.js';
 import { RANKS, rankForXp, nicknameWithRank, GOALS,
@@ -209,7 +209,7 @@ async function questPayload(user, q, { done = false, note = '',
     content: `<@${user.id}>`,
     allowedMentions: ping ? { parse: [], users: [user.id] } : { parse: [] },
     ...(edit ? { attachments: [] } : {}),
-    embeds: [new EmbedBuilder().setColor(PANEL_COLORS.quest)
+    embeds: [new EmbedBuilder().setColor(EMBED_COLOR)
       .setImage('attachment://quest-card.png')
       // Full task list: da's panel Task bar only fits short
       // clauses, so the exact tasks ride here (not a duplicate).

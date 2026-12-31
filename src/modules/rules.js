@@ -3,7 +3,6 @@ import { ENTRANCE_BANNER_B64 } from '../lib/rulesBanner.js';
 import { RULES_BUTTONS, serverMapText, guideText, splitEmbedText } from '../lib/rulesGuide.js';
 import { normalizeName } from '../lib/structure.js';
 import { logger } from '../lib/logger.js';
-import { ENTRANCE_EMBED_COLOR, PANEL_COLORS } from '../lib/ui.js';
 import { infoCardPng, cardTextLines } from '../lib/playerCard.js';
 
 // Entrance card (da, 2026-12-29): ONE editable message, first in
@@ -83,7 +82,7 @@ export async function ensureEntrance(guild, ctx) {
       // narrower than the text embed in Discord).
       ctx.embed('', ENTRANCE_TEXT,
         { author: false, image: 'attachment://entrance-banner.jpg',
-          color: ENTRANCE_EMBED_COLOR }),
+          }),
     ],
     components: [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(RULES_BUTTONS.ticket).setLabel('Ticket').setStyle(ButtonStyle.Secondary),
@@ -115,7 +114,7 @@ export async function ensureEntrance(guild, ctx) {
         .map(a => ({ id: a.id }));
       await msg.edit({ allowedMentions: { parse: [] },
         embeds: [ctx.embed('', ENTRANCE_TEXT,
-          { author: false, color: ENTRANCE_EMBED_COLOR,
+          { author: false,
             image: msg.attachments?.first?.()?.url || undefined })],
         components: payload.components,
         ...(keep.length ? { attachments: keep } : {}),
@@ -189,7 +188,7 @@ export default {
         lines: cardTextLines(text) }),
         name: isMap ? 'server-map.png' : 'guide.png' }],
       embeds: [ctx.embed(isMap ? 'Server map' : 'Guide', chunks[0],
-        { image: `attachment://${isMap ? 'server-map' : 'guide'}.png`, color: PANEL_COLORS.frame })],
+        { image: `attachment://${isMap ? 'server-map' : 'guide'}.png` })],
     });
     for (const chunk of chunks.slice(1))
       await interaction.followUp({ allowedMentions: { parse: [] },

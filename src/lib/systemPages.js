@@ -1,7 +1,7 @@
 // Paged panel payload: leaderboard (5 rows) on da's panel,
 // arrows below. Shop/guild pages removed 2026-12-31 (da).
 import { leaderboardCardPng } from './playerCard.js';
-import { actionButton, PANEL_COLORS } from './ui.js';
+import { actionButton } from './ui.js';
 import { rankForXp, rankLabel } from './game.js';
 import { withRenderSlot } from './renderQueue.js';
 
@@ -53,7 +53,7 @@ export async function leaderboardPayload(ctx, db, userId, page = 0) {
     allowedMentions: { parse: [] },
     attachments: [],
     embeds: [ctx.embed('', '', { author: false,
-      image: 'attachment://leaderboard.png', color: PANEL_COLORS.leaderboard,
+      image: 'attachment://leaderboard.png',
       footer: pos ? `Your position: #${pos} of ${sorted.length}`
         : 'Post a progress photo or do quests to earn XP.' })],
     files: [{ attachment: await withRenderSlot(async () =>

@@ -1,6 +1,6 @@
 import { fetchAvatar } from '../lib/shared.js';
 import { profileData, HELPER_ROLE_KEYS } from '../lib/profile.js';
-import { UI_BUTTONS, actionButton, PANEL_COLORS } from '../lib/ui.js';
+import { UI_BUTTONS, actionButton } from '../lib/ui.js';
 import { effectiveStreak, effectiveBest } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
 import { rankProgress, rankLabel, activeGoals } from '../lib/game.js';
@@ -109,7 +109,7 @@ export default {
         doneToday: raw.lastDate === today }), name: 'streak-card.png' }],
       embeds: [ctx.embed('', '', { author: false,
         image: 'attachment://streak-card.png',
-        color: PANEL_COLORS.streak })],
+        })],
       components: ctx.buttons ? ctx.buttons([
           actionButton(UI_BUTTONS.profile(target.id), 'Profile'),
           actionButton(UI_BUTTONS.leaderboard, 'Leaderboard'),
