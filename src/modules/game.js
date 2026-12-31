@@ -229,7 +229,14 @@ async function questPayload(user, q, { done = false, note = '',
 }
 
 export async function finishQuest(msg, ctx, proof, proofKey = null, kind = null,
-    proofMeta = null) {
+    proofMeta = null, opts = {}) {
+  // anyProof (photo verdict only, da 2026-12-31): Brew matched
+  // the photo to the member's actual task, so that task ticks
+  // whatever its proof type is — a help/focus/reply server task
+  // proved by a progress photo must tick too, not only
+  // progress-photo tasks. Kind still selects the one item.
+  const matches = (i) => !i.done &&
+    (opts.anyProof || i.proof === proof) && (!kind || i.kind === kind);
   const when = msg.createdAt || new Date();
   const today = istDateString(when);
   const rec = ctx.user(msg.author.id);
@@ -246,16 +253,15 @@ export async function finishQuest(msg, ctx, proof, proofKey = null, kind = null,
   const graceDate = graceDateFor(when);
   const graceQuest = graceDate && (rec.game?.quests || [])
     .find(q => q.date === graceDate && Array.isArray(q.items) &&
-      q.items.some(i => !i.done && i.proof === proof &&
-        (!kind || i.kind === kind)));
+      q.items.some(matches));
   const targetDate = graceQuest ? graceDate : today;
   const quests = graceQuest ? [graceQuest]
     : todaysQuests(rec, msg.author.id, today);
-  if (!quests[0]?.items?.some(i => !i.done && i.proof === proof &&
-      (!kind || i.kind === kind)))
+  if (!quests[0]?.items?.some(matches))
     return false;
   const rankBefore = rankForXp(rec.xp || 0);
-  const r = completeQuest(rec, targetDate, proof, proofKey, kind);
+  const r = completeQuest(rec, targetDate,
+    opts.anyProof ? null : proof, proofKey, kind);
   if (!r.ok) return false;
   if (graceQuest) refundGracePenalty(rec, graceDate);
   if (msg.id) r.item.proofMsgId = msg.id;
@@ -282,6 +288,43 @@ export async function finishQuest(msg, ctx, proof, proofKey = null, kind = null,
       { ...q, xp: r.totalXp ?? r.xp }, { done: true, note, ping: true, guild: msg.guild, ctx }))
       .catch(() => {});
   return true;
+}
+
+// Brew photo verdict, match=true (da, 2026-12-31): tick THE task
+// Brew matched the photo to, whatever its proof type — kind is
+// 'server' for the help/focus/reply task ('help' accepted as an
+// alias for the server help task), the goal name for a goal task.
+// No kind: today's progress-photo tick first; if that fails and
+// exactly ONE open non-progress-photo task remains, tick it; if
+// several remain, never guess. One photo ticks at most one task,
+// and an already-done task never pays twice (finishQuest only
+// ever completes an open item).
+export async function finishPhotoVerdict(msg, ctx,
+    { kind = null, key = null, proofMeta = null } = {}) {
+  const k = typeof kind === 'string' && kind.trim()
+    ? kind.trim().toLowerCase() : null;
+  if (k === 'help')
+    return finishQuest(msg, ctx, 'help-reply', key, 'server', proofMeta);
+  if (k)
+    return finishQuest(msg, ctx, 'progress-photo', key, k, proofMeta,
+      { anyProof: true });
+  if (await finishQuest(msg, ctx, 'progress-photo', key, null, proofMeta))
+    return true;
+  const rec = ctx.user(msg.author.id);
+  const today = istDateString(msg.createdAt || new Date());
+  const quest = (rec.game?.quests || [])
+    .find(q => q.date === today && Array.isArray(q.items));
+  const open = (quest?.items || [])
+    .filter(i => !i.done && i.proof !== 'progress-photo');
+  if (open.length !== 1) {
+    if (open.length > 1)
+      logger.info('photo-check',
+        `verdict ${msg.id} match=true kind=null ticked=false ` +
+        `(${open.length} open non-photo tasks — not guessing which one)`);
+    return false;
+  }
+  return finishQuest(msg, ctx, 'progress-photo', key, open[0].kind,
+    proofMeta, { anyProof: true });
 }
 
 // Old morning guide embeds (removed 2026-12-30, explained in the
@@ -538,8 +581,11 @@ export default {
             db.photoQueue.push({ id: msg.id, msgId: msg.id,
               userId: msg.author.id, tag: msg.author.tag,
               channelId: msg.channel.id, url: att.url,
-              tasks: (quest?.items || []).filter(i => !i.done)
-                .map(i => ({ kind: i.kind, text: i.text || i.title || '' })),
+              tasks: (quest?.items || [])
+                .map((i, index) => ({ i, index }))
+                .filter(({ i }) => !i.done)
+                .map(({ i, index }) => ({ kind: i.kind, proof: i.proof,
+                  index, text: i.text || i.title || '' })),
               key, named: named || null, at: Date.now(),
               proofMeta: { capturedAt: fresh.capturedAt || null,
                 freshness: fresh.status, phash } });

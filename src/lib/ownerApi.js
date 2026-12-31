@@ -19,7 +19,7 @@ import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'disc
 import { logger } from './logger.js';
 import { EMBED_COLOR, AUTHOR } from './ui.js';
 import { welcomeBannerFile, WELCOME_BANNER_URL } from './welcomeBanner.js';
-import { finishQuest } from '../modules/game.js';
+import { finishPhotoVerdict } from '../modules/game.js';
 
 const MAX_BODY = 32_768;
 const MAX_PER_MIN = 30;
@@ -129,8 +129,13 @@ export function startOwnerApi(client, config, ctx) {
           const msg = ch ? await ch.messages.fetch(item.msgId).catch(() => null) : null;
           if (!msg) return send(200, { ok: true, gone: true });
           if (body.match) {
-            const ticked = await finishQuest(msg, ctx, 'progress-photo',
-              item.key, body.kind || item.named, item.proofMeta);
+            // Tick the task Brew matched, whatever its proof
+            // type (da, 2026-12-31): a help-task screenshot is
+            // kind='server'/'help' with proof 'help-reply', and
+            // it must tick from the progress photo too.
+            const ticked = await finishPhotoVerdict(msg, ctx,
+              { kind: body.kind || item.named, key: item.key,
+                proofMeta: item.proofMeta });
             // Always react on a match (da, 2026-12-31): finishQuest
             // only reacts after a successful tick, so an already-
             // ticked / no-item-left proof got no reaction at all.
