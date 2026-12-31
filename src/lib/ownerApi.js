@@ -19,6 +19,7 @@ import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'disc
 import { logger } from './logger.js';
 import { EMBED_COLOR, AUTHOR } from './ui.js';
 import { welcomeBannerFile, WELCOME_BANNER_URL } from './welcomeBanner.js';
+import { finishQuest } from '../modules/game.js';
 
 const MAX_BODY = 32_768;
 const MAX_PER_MIN = 30;
@@ -104,6 +105,35 @@ export function startOwnerApi(client, config, ctx) {
       const path = new URL(req.url, 'http://x').pathname;
       if (req.method === 'GET' && path === '/health')
         return send(200, { ok: true, bot: client.user?.tag || null });
+      if (path === '/photo-queue' || path === '/photo-verdict') {
+        if (!keyOk(req.headers.authorization, key))
+          return send(401, { ok: false, error: 'unauthorized' });
+        const db = ctx.getDb(); db.photoQueue = db.photoQueue || [];
+        if (req.method === 'GET' && path === '/photo-queue')
+          return send(200, { ok: true, queue: db.photoQueue });
+        if (req.method === 'POST' && path === '/photo-verdict') {
+          let raw = '';
+          for await (const chunk of req) raw += chunk;
+          const body = JSON.parse(raw || '{}');
+          const item = db.photoQueue.find(q => q.id === body.id);
+          if (!item) return send(404, { ok: false, error: 'not queued' });
+          db.photoQueue = db.photoQueue.filter(q => q.id !== body.id);
+          ctx.save();
+          const g = guild();
+          const ch = g?.channels.cache.get(item.channelId);
+          const msg = ch ? await ch.messages.fetch(item.msgId).catch(() => null) : null;
+          if (!msg) return send(200, { ok: true, gone: true });
+          if (body.match) {
+            const ticked = await finishQuest(msg, ctx, 'progress-photo',
+              item.key, body.kind || item.named, item.proofMeta);
+            return send(200, { ok: true, ticked: !!ticked });
+          }
+          await msg.reply({ allowedMentions: { users: [item.userId] },
+            content: `<@${item.userId}> this proof did not match today's quest task, so it did not count. Post a photo of today's task.` }).catch(() => {});
+          return send(200, { ok: true, ticked: false });
+        }
+        return send(404, { ok: false, error: 'not found' });
+      }
       if (req.method !== 'POST' || path !== '/send')
         return send(404, { ok: false, error: 'not found' });
       if (!keyOk(req.headers.authorization, key))

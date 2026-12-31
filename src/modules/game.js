@@ -151,7 +151,7 @@ async function optionsPayloadInner(ctx, user, rec, today, { edit = false } = {})
   };
 }
 
-async function finishQuest(msg, ctx, proof, proofKey = null, kind = null,
+export async function finishQuest(msg, ctx, proof, proofKey = null, kind = null,
     proofMeta = null) {
   const when = msg.createdAt || new Date();
   const today = istDateString(when);
@@ -428,6 +428,26 @@ export default {
         if (fresh.status === 'stale') { rejected = 'stale'; continue; }
         if (nearDuplicateProof(rec.game?.proofHashes, phash)) {
           rejected = 'duplicate'; continue;
+        }
+        // Brew photo check (da, 2026-12-31): queue for Brew,
+        // tick only after Brew matches photo to today's task.
+        if (process.env.BREW_PHOTO_CHECK === '1') {
+          const db = ctx.getDb();
+          db.photoQueue = db.photoQueue || [];
+          if (!db.photoQueue.some(q => q.msgId === msg.id)) {
+            const rec2 = ctx.user(msg.author.id);
+            const quest = (rec2.game?.quests || []).find(q => q.date === istDateString());
+            db.photoQueue.push({ id: msg.id, msgId: msg.id,
+              userId: msg.author.id, tag: msg.author.tag,
+              channelId: msg.channel.id, url: att.url,
+              tasks: (quest?.items || []).filter(i => !i.done)
+                .map(i => ({ kind: i.kind, text: i.text || i.title || '' })),
+              key, named: named || null, at: Date.now(),
+              proofMeta: { capturedAt: fresh.capturedAt || null,
+                freshness: fresh.status, phash } });
+            ctx.save();
+          }
+          continue;
         }
         const ticked = await finishQuest(msg, ctx, 'progress-photo',
           key, named || null,
