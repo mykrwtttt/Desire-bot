@@ -102,16 +102,7 @@ export default {
     // Already levelled up from a progress photo today (IST): no more
     // progress XP today. Checked first so it burns no cooldown/cap;
     // the streak module still counts the photo.
-    if (progressXpCapped(rec, istDateString())) {
-      // Tell them once a day instead of silent no-XP.
-      if (rec.xpCapNoticeDay !== istDateString() && rec.xp !== undefined) {
-        rec.xpCapNoticeDay = istDateString(); save();
-        await msg.reply({ allowedMentions: { parse: [] },
-          content: 'You already levelled up from a progress photo today, so progress photos give no more XP today. Your streak still counts, and quest XP still pays.' })
-          .catch(() => {});
-      }
-      return true;
-    }
+    if (progressXpCapped(rec, istDateString())) return true;
     const noticeOnce = async (key, text) => {
       if (rec[key] === istDateString() || rec.xp === undefined) return;
       rec[key] = istDateString(); save();
