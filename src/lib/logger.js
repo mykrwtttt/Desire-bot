@@ -67,16 +67,80 @@ export function formatBanner({ color = false } = {}) {
   ].join('\n');
 }
 
+// Clean startup panel (da, 2026-12-31): startup itself keeps the
+// raw logs above exactly as they are, so a problem stays visible
+// and fixable. Only when every startup step passed with no error
+// is the console cleared and this plain-English panel shown;
+// after that, runtime logs stay plain sentences (see formatCleanLog).
+export const STARTUP_FAILURE_LINE =
+  'Bot could not start fully. The logs above show the problem.';
+export const CLEAR_CONSOLE = '\x1b[2J\x1b[3J\x1b[H';
+
+export function formatStartupPanel({ photoCheck = false } = {}) {
+  const line = '─'.repeat(22);
+  return [
+    'Desire bot has started',
+    line,
+    '✓ Bot is online',
+    '✓ Commands are ready',
+    '✓ Server check passed',
+    ...(photoCheck ? ['✓ Photo check is ready'] : []),
+    line,
+    'Process started',
+    'Process completed',
+  ].join('\n');
+}
+
+// Plain-English runtime line once the clean panel is up: no time,
+// no section label, no technical tags. Errors keep their original
+// detail under a plain heading so nothing needed to fix them is lost.
+export function formatCleanLog(level, section, message, details = []) {
+  const body = redactSecrets(message);
+  const extra = details.map(d => detailText(d, level)).filter(Boolean)
+    .map(redactSecrets);
+  if (level === 'error')
+    return ['Something went wrong:', body, ...extra].join('\n');
+  return [body, ...extra].join('\n');
+}
+
+// Every step that must pass before the console may be cleared.
+export const STARTUP_STEPS = ['online', 'commands', 'health', 'setup', 'ownerApi'];
+
 export function createLogger({
   stream = process.stdout, errorStream = process.stderr,
   env = process.env, now = () => new Date(),
+  photoCheckEnabled = env.BREW_PHOTO_CHECK === '1',
 } = {}) {
   const colorFor = (target) =>
     !!target?.isTTY && !env.NO_COLOR && env.TERM !== 'dumb';
+  // Startup outcome tracking: a step marked failed (or any error
+  // logged before the decision) can never be un-failed, and the
+  // decision is made once, when every step has reported.
+  const steps = new Map();
+  let startupError = false;
+  let decided = false;
+  let clean = false;
+  const decide = (forceFail = false) => {
+    if (decided) return;
+    if (!forceFail && !STARTUP_STEPS.every(s => steps.has(s))) return;
+    decided = true;
+    const allOk = !forceFail && !startupError &&
+      STARTUP_STEPS.every(s => steps.get(s) === true);
+    if (allOk) {
+      clean = true;
+      stream.write(CLEAR_CONSOLE +
+        formatStartupPanel({ photoCheck: photoCheckEnabled }) + '\n');
+    } else {
+      errorStream.write(STARTUP_FAILURE_LINE + '\n');
+    }
+  };
   const write = (level, section, message, details) => {
+    if (level === 'error' && !decided) startupError = true;
     const target = level === 'error' || level === 'warn' ? errorStream : stream;
-    target.write(formatLog(level, section, message, details,
-      { color: colorFor(target), now: now() }) + '\n');
+    target.write((clean
+      ? formatCleanLog(level, section, message, details)
+      : formatLog(level, section, message, details,
+        { color: colorFor(target), now: now() })) + '\n');
   };
   return {
     info: (section, message, ...details) => write('info', section, message, details),
@@ -87,6 +151,16 @@ export function createLogger({
       if (env.DEBUG || env.LOG_LEVEL === 'debug')
         write('debug', section, message, details);
     },
+    // Report one startup step's outcome; the panel/clear decision
+    // fires when the last step reports (see decide above).
+    startupStep(name, ok) {
+      if (decided || !STARTUP_STEPS.includes(name)) return;
+      if (steps.get(name) !== false) steps.set(name, !!ok);
+      decide();
+    },
+    // Startup is over and it failed (login refused, another copy
+    // already running, no token): keep the raw logs, say so plainly.
+    startupFailed() { decide(true); },
     banner() { stream.write(formatBanner({ color: colorFor(stream) }) + '\n'); },
     section(name) {
       stream.write(formatLog('info', name, '─'.repeat(28),

@@ -196,7 +196,9 @@ async function reconcile(ctx) {
 
     db.catchup.lastSeenAt = Date.now();
     ctx.save();
-    logger.success('catch-up', `${done.length ? done.join(' · ') : 'nothing missed'}`, errors);
+    if (done.length) logger.success('catch-up', `Catch-up finished: ${done.join(', ')}.`);
+    else logger.success('catch-up', 'Catch-up finished. Nothing was missed.');
+    if (errors.length) logger.error('catch-up', 'Some catch-up work could not be finished.', errors);
     if (done.length || errors.length)
       await ctx.log(guild, 'offline catch-up',
         `» ${done.length ? done.join('\n\n» ') : 'nothing missed'}` +
@@ -209,7 +211,7 @@ export default {
   register(ctx) {
     ctx.client.once(Events.ClientReady, () => {
       // After bootsetup/supporter/forum/sticky boot work.
-      setTimeout(() => reconcile(ctx).catch(e => logger.error('catch-up', 'catch-up', e.message)), 40_000);
+      setTimeout(() => reconcile(ctx).catch(e => logger.error('catch-up', 'Catch-up could not be finished.', e.message)), 40_000);
       // Heartbeat: while online, lastSeenAt keeps moving.
       setInterval(() => {
         if (!ctx.client.isReady()) return; // disconnected time is offline time

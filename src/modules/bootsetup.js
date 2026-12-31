@@ -62,16 +62,21 @@ async function setupGuild(guild, ctx) {
     `» **Changes:** ${done.length ? done.join(' · ') : 'none, already set'}` +
     (errors.length ? `\n\n» **Errors:** ${errors.join(' · ')}` : '') +
     `\n\n${ctx.SEP}`)] }).catch(() => {});
+  logger.startupStep('setup', errors.length === 0);
   return { done, errors };
 }
 
 export default {
   name: 'bootsetup',
   register(ctx) {
-    const run = (guild) => setupGuild(guild, ctx).catch(e => logger.error('setup-on-boot', 'setup-on-boot', e.message));
+    const run = (guild) => setupGuild(guild, ctx).catch(e => {
+      logger.error('setup-on-boot', 'setup-on-boot', e.message);
+      logger.startupStep('setup', false);
+    });
     ctx.client.once(Events.ClientReady, async (c) => {
       const g = c.guilds.cache.get(ctx.config.guildId);
       if (g) await run(g);
+      else logger.startupStep('setup', false);
     });
     ctx.client.on(Events.GuildCreate, (g) => { if (g.id === ctx.config.guildId) run(g); });
   },

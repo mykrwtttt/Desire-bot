@@ -90,8 +90,8 @@ export default {
           }
           for (const [id, c] of Object.entries(counts)) mergeSupporterCounts(ctx.user(id), c);
           ctx.save();
-          logger.info('supporter', `forum scan rebuilt counts for ${Object.keys(counts).length} member(s)`);
-        } catch (e) { logger.error('supporter-forum-scan', 'supporter forum scan', e.message); }
+          logger.info('supporter', `Supporter counts were rebuilt for ${Object.keys(counts).length} members.`);
+        } catch (e) { logger.error('supporter-forum-scan', 'Supporter counts could not be rebuilt.', e.message); }
         for (const member of guild.members.cache.values()) {
           if (member.user.bot) continue;
           const rec = ctx.user(member.id);

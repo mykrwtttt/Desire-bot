@@ -91,7 +91,10 @@ export function payloadsFrom(body) {
 
 export function startOwnerApi(client, config, ctx) {
   const key = process.env.BREW_API_KEY || '';
-  if (!key) { logger.info('owner-api', 'no BREW_API_KEY, API off'); return null; }
+  if (!key) { logger.info('owner-api', 'no BREW_API_KEY, API off');
+    // Photo check needs this route; without it, it is not ready.
+    logger.startupStep('ownerApi', process.env.BREW_PHOTO_CHECK !== '1');
+    return null; }
   const port = Number(process.env.BREW_API_PORT || 3031) || 3031;
   let hits = [];
   const guild = () => client.guilds.cache.get(config.guildId) || null;
@@ -140,14 +143,14 @@ export function startOwnerApi(client, config, ctx) {
             // only reacts after a successful tick, so an already-
             // ticked / no-item-left proof got no reaction at all.
             await msg.react('✅').catch(() => {});
-            logger.info('photo-check',
-              `verdict ${body.id} match=true ticked=${!!ticked}` +
-              (ticked ? '' : ' (already ticked / no open task — ✅ still added)'));
+            logger.info('photo-check', ticked
+              ? `Photo check passed for ${item.tag}. The task was ticked.`
+              : `Photo check passed for ${item.tag}. The task was already ticked, so nothing changed.`);
             return send(200, { ok: true, ticked: !!ticked });
           }
           await msg.react('❌').catch(() => {});
           logger.info('photo-check',
-            `verdict ${body.id} match=false ticked=false`);
+            `Photo check did not pass for ${item.tag}. The task was not ticked.`);
           await msg.reply({ allowedMentions: { users: [item.userId] },
             content: `<@${item.userId}> this proof did not match today's quest task, so it did not count. Post a photo of today's task.` }).catch(() => {});
           return send(200, { ok: true, ticked: false });
@@ -181,14 +184,18 @@ export function startOwnerApi(client, config, ctx) {
         return send(400, { ok: false, error: 'channel not found' });
       const ids = [];
       for (const p of payloads) ids.push((await target.send(p)).id);
-      logger.info('owner-api', `${path} bheja`, `${ids.length} message`);
+      logger.info('owner-api', ids.length === 1
+        ? 'One message was sent to the server.'
+        : `${ids.length} messages were sent to the server.`);
       return send(200, { ok: true, ids });
     } catch (e) {
-      logger.error('owner-api', 'request fail', e.message);
+      logger.error('owner-api', 'A request could not be completed.', e.message);
       return send(400, { ok: false, error: String(e.message || e).slice(0, 200) });
     }
   });
-  server.on('error', (e) => logger.error('owner-api', 'listen fail', e.message));
-  server.listen(port, () => logger.success('owner-api', `owner API listening on :${port}`));
+  server.on('error', (e) => { logger.error('owner-api', 'listen fail', e.message);
+    logger.startupStep('ownerApi', false); });
+  server.listen(port, () => { logger.success('owner-api', `owner API listening on :${port}`);
+    logger.startupStep('ownerApi', true); });
   return server;
 }
