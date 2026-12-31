@@ -56,7 +56,7 @@ export async function resetAllLevels(guild, ctx, byTag = '') {
     await syncRankRole(m, ctx).catch(() => { failed++; });
   await ctx.log(guild, 'all levels reset',
     `» **Members reset:** ${list.length} · level 0 · Rank E` +
-    (failed ? `\n\n» **Role changes failed:** ${failed} — see #bot-logs.` : '') +
+    (failed ? `\n\n» **Role changes failed:** ${failed} — see ${ctx.chanMention(guild, 'bot-logs')}.` : '') +
     (byTag ? `\n\n» **By:** ${byTag}` : ''), 'mod').catch(() => {});
   return { members: list.length, failed };
 }
@@ -164,7 +164,7 @@ export default {
         desc: `**${r.members} member(s)** are now **level 0 · Rank E**\n\n${ctx.SEP}\n\n` +
           `» XP reset to 0 for everyone\n\n` +
           `» Rank roles + nicknames synced to [E Rank]` +
-          (r.failed ? `\n\n» ${r.failed} role change(s) failed — see #bot-logs.` : '') +
+          (r.failed ? `\n\n» ${r.failed} role change(s) failed — see ${ctx.chanMention(interaction.guild, 'bot-logs')}.` : '') +
           `\n\n» Streaks and quests were not touched.` }));
     }
     const target = interaction.options.getUser('user', true);

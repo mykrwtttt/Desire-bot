@@ -1,4 +1,4 @@
-import { nextProgressStreak, streakFlame, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
+import { nextProgressStreak, streakFlame, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, STREAK_NOTE_DELETE_MS, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
 import { istDateString, graceDateFor, prevDayStr } from '../lib/social.js';
 import { emptyState, PANEL_COLORS } from '../lib/ui.js';
 import { UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
@@ -29,7 +29,7 @@ export default {
         const note = await msg.reply(cardPayload(ctx, { title: 'streak',
           desc: `${ctx.SEP}\n\n» Only a photo counts for the streak. Post a progress photo today to count Day ${(rec.progressStreak?.count || 0) + 1}.\n\n${ctx.SEP}` }))
           .catch(() => null);
-        if (note) setTimeout(() => note.delete().catch(() => {}), 15_000);
+        if (note) setTimeout(() => note.delete().catch(() => {}), STREAK_NOTE_DELETE_MS).unref?.();
       }
       return true;
     }
@@ -49,8 +49,9 @@ export default {
     const r = nextProgressStreak(rec, countDate);
     rec.progressStreak = { count: r.count, lastDate: r.lastDate, best: r.best };
     ctx.save();
-    // Confirmation only in #progress: first progress post of the day shows
-    // the streak started, one repeat shows already-counted, then silence.
+    // Confirmation only in the progress channel, once per day per
+    // member (first counted photo); the card auto-deletes after
+    // 30 minutes so the channel stays clean (da, 2026-12-31).
     const kind = streakNoticeKind(rec, countDate, inProgress);
     if (!kind) return true;
     // Streak panel inside its embed, nothing above it (da).
@@ -60,8 +61,11 @@ export default {
         color: PANEL_COLORS.streak })],
       files: [{ attachment: streakFrameCardPng({ username: msg.author.username,
         count: r.count, best: r.best, doneToday: countDate === today }),
-        name: 'streak-card.png' }] }).then(() => true).catch(() => false);
-    if (sent) { markStreakNotice(rec, countDate, kind); ctx.save(); }
+        name: 'streak-card.png' }] }).catch(() => null);
+    if (sent) {
+      markStreakNotice(rec, countDate, kind); ctx.save();
+      setTimeout(() => sent.delete().catch(() => {}), STREAK_NOTE_DELETE_MS).unref?.();
+    }
     return true;
   },
   async onCommand(interaction, ctx) {
@@ -88,7 +92,7 @@ export default {
         embeds: [ctx.embed('streak leaderboard',
           rows.length ? `${ctx.SEP}\n\n${rankLines(rows)}\n\n${ctx.SEP}`
             : emptyState('No streaks yet.',
-                'post a photo in #progress to start Day 1.'))],
+                `post a photo in ${ctx.chanMention(interaction.guild, 'progress')} to start Day 1.`))],
         components: ctx.buttons ? ctx.buttons([
           actionButton(UI_BUTTONS.streak(interaction.user.id), 'My streak'),
           ...(ctx.channelButtons ? ctx.channelButtons(interaction.guild, [['Post progress', 'progress']]) : [])]) : [] });
@@ -111,9 +115,9 @@ export default {
             files: [{ attachment: card, name: 'streak-card.png' }] }
         : { embeds: [ctx.embed(`${target.username} · streak`,
             s.count
-              ? `**Day ${s.count}** ${s.lastDate === today ? '(done for today)' : '(post a photo in #progress today)'}\n\n» Best streak: **${s.best} days**`
+              ? `**Day ${s.count}** ${s.lastDate === today ? '(done for today)' : `(post a photo in ${ctx.chanMention(interaction.guild, 'progress')} today)`}\n\n» Best streak: **${s.best} days**`
               : emptyState('Your streak has not started yet.',
-                  "post today's progress photo in #progress — that makes **Day 1**."))] }),
+                  `post today's progress photo in ${ctx.chanMention(interaction.guild, 'progress')} — that makes **Day 1**.`))] }),
       components: ctx.buttons ? ctx.buttons([
         actionButton(UI_BUTTONS.profile(target.id), 'Profile'),
         ...(ctx.channelButtons ? ctx.channelButtons(interaction.guild, [['Post progress', 'progress']]) : [])]) : [] });

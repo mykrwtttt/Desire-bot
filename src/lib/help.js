@@ -27,7 +27,7 @@ export const HELP_PAGES = [
       cmd('/help', 'show this help'),
       cmd('/report [reason]', 'open a private support ticket'),
     ],
-    note: 'Your quest goals (study, workout, business, coding, reading, habits, language, art) come from your onboarding choices — they help us make your daily tasks — and are locked — only staff can change them. Do the quest, post proof photos in #progress, gain XP. Only a photo in #progress on consecutive days counts for streak — text messages do not count.\n\n/quest and /profile live in #cmds. The rest work anywhere.\n\nFor advice, post in #advice. For study and life problems, post in #help. Free guides and courses live in #resources. Links are not allowed in Desire and are removed.\n\nInside a ticket, do not ping staff — support will reach out as fast as they can. Tickets: 10 minute gap, max 3 per day.',
+    note: 'Your quest goals (study, workout, business, coding, reading, habits, language, art) come from your onboarding choices — they help us make your daily tasks — and are locked — only staff can change them. Do the quest, post proof photos in {progress}, gain XP. Only a photo in {progress} on consecutive days counts for streak — text messages do not count.\n\n/quest and /profile live in {cmds}. The rest work anywhere.\n\nFor advice, post in {advice}. For study and life problems, post in {help}. Free guides and courses live in {resources}. Links are not allowed in Desire and are removed.\n\nInside a ticket, do not ping staff — support will reach out as fast as they can. Tickets: 10 minute gap, max 3 per day.',
     links: [['Post progress', 'progress'], ['Get help', 'help'], ['Free resources', 'resources']],
   },
   {
@@ -42,7 +42,7 @@ export const HELP_PAGES = [
       cmd('/timeout set <user> <duration> [reason]', 'timeout — 10m, 1h, 7d'),
       cmd('/timeout remove <user>', 'remove a timeout'),
     ],
-    note: 'Every action logs once to #mod-logs.',
+    note: 'Every action logs once to {mod-logs}.',
   },
   {
     id: 'admin', title: 'Admin', level: 2, emoji: '👑',
@@ -52,7 +52,7 @@ export const HELP_PAGES = [
       cmd('/xp reset-all confirm:true', 'reset everyone to level 0 / Rank E, roles + nicknames sync'),
       cmd('/quest-change <user>', "change a member's quest goals (their onboarding roles change with it)"),
     ],
-    note: 'XP changes sync rank roles and nicknames automatically. Members cannot change their own quest goals — staff do it with /quest-change. /xp and /quest-change live in #cmds.',
+    note: 'XP changes sync rank roles and nicknames automatically. Members cannot change their own quest goals — staff do it with /quest-change. /xp and /quest-change live in {cmds}.',
   },
 ];
 
@@ -63,7 +63,9 @@ export const clampPage = (pages, page) =>
   Math.max(0, Math.min(pages.length - 1, page | 0));
 
 // Render one page: { title, description, footer, page, total, id, links }
-export function helpPage(level = 0, page = 0) {
+// mention(key) -> clickable '<#id>' (da: blue, never plain #name).
+// Default (tests/no guild): plain words, never a dead #link.
+export function helpPage(level = 0, page = 0, mention = (key) => `the ${key} channel`) {
   const pages = helpPagesFor(level);
   const index = clampPage(pages, page);
   const p = pages[index];
@@ -71,7 +73,7 @@ export function helpPage(level = 0, page = 0) {
   if (p.overview) {
     sections.push(section('Categories', bullets(pages.slice(1).map((x) =>
       `${x.emoji} **${x.title}**`))));
-    sections.push('Slash commands live in #cmds unless a category says otherwise.');
+    sections.push(`Slash commands live in ${mention('cmds')} unless a category says otherwise.`);
   } else {
     sections.push(section(`${p.emoji} Commands`, bullets(p.lines)));
     if (p.note) sections.push(p.note);
@@ -79,7 +81,7 @@ export function helpPage(level = 0, page = 0) {
   return {
     id: p.id,
     title: `Help — ${p.title}`,
-    description: polishedBody(sections),
+    description: polishedBody(sections).replace(/\{([a-z-]+)\}/g, (_, k) => mention(k)),
     footer: `${index + 1} of ${pages.length} • Desire`,
     page: index,
     total: pages.length,

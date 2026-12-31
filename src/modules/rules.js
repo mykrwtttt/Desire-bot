@@ -172,7 +172,7 @@ export default {
     const mention = (key) => {
       // The entrance channel keeps the internal 'rules' key.
       const ch = guild ? ctx.channelOf(guild, key === 'entrance' ? 'rules' : key) : null;
-      return ch ? `<#${ch.id}>` : `#${key}`;
+      return ch ? `<#${ch.id}>` : `the ${key} channel`;
     };
     await interaction.deferReply({ flags: 64 });
     const isMap = interaction.customId === RULES_BUTTONS.map;

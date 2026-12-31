@@ -165,7 +165,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (cmdsId && interaction.channel.id !== cmdsId &&
         !anywhere.includes(command) && !ctx.isOwner(interaction.member) &&
         !interaction.channel.name?.startsWith('ticket-'))
-      return deny('commands', 'Commands only work in #cmds.');
+      return deny('commands', `Commands only work in ${ctx.chanMention(interaction.guild, 'cmds')}.`);
     const mod = byCommand.get(command);
     if (!ctx.isEnabled(mod.name))
       return deny('commands', 'This feature is currently off.');
@@ -195,7 +195,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (firstCommand && (interaction.replied || interaction.deferred))
       await interaction.followUp(cardPayload(ctx, { flags: 64,
         title: 'welcome to Desire',
-        desc: `${ctx.SEP}\n\n» Welcome. Desire is a daily quest game: finish one quest list a day with proof photos, earn XP, and climb from Rank E to SS. Your goals come from the choices you made in onboarding.\n\n» Next step: run \`/quest\` here in #cmds to see today's quest.\n\n${ctx.SEP}` }))
+        desc: `${ctx.SEP}\n\n» Welcome. Desire is a daily quest game: finish one quest list a day with proof photos, earn XP, and climb from Rank E to SS. Your goals come from the choices you made in onboarding.\n\n» Next step: run \`/quest\` in ${ctx.chanMention(interaction.guild, 'cmds')} to see today's quest.\n\n${ctx.SEP}` }))
         .catch(() => {});
   } catch (e) {
     if (e?.code === 10062) { // unknown interaction: reply window already gone

@@ -56,6 +56,12 @@ export function makeContext(client, config, store, extra = {}) {
     return found;
   };
   const channelId = (guild, key) => channelOf(guild, key)?.id || config.channels[key]?.id || '';
+  // Clickable channel mention for member text (da: blue, never plain
+  // "#progress"). Unresolvable id -> plain words, never a dead #link.
+  const chanMention = (guild, key) => {
+    const id = channelId(guild, key);
+    return id ? `<#${id}>` : `the ${config.channels[key]?.name || key} channel`;
+  };
   // ctx.embed carries the bot logo automatically.
   const ctxEmbed = (title, description, opts = {}) =>
     embed(title, description, { authorIcon: client.user?.displayAvatarURL?.(), footerIcon: client.user?.displayAvatarURL?.(), ...opts });
@@ -126,5 +132,5 @@ export function makeContext(client, config, store, extra = {}) {
     cooldowns.check(`button:${key}:${userId}`, seconds);
   // Shared dedupe guard: automod deletions must not also create
   // ordinary message-delete logs (one event, one log message).
-  return { client, config, ...store, ...extra, embed: ctxEmbed, SEP, buttons, channelButtons, roleOf, channelOf, channelId, log, logTo, isStaff, isOwner, isAdmin, hasAdminRole, canUse, cooldowns, checkCooldown, checkButtonCooldown, isEnabled };
+  return { client, config, ...store, ...extra, embed: ctxEmbed, SEP, buttons, channelButtons, roleOf, channelOf, channelId, chanMention, log, logTo, isStaff, isOwner, isAdmin, hasAdminRole, canUse, cooldowns, checkCooldown, checkButtonCooldown, isEnabled };
 }

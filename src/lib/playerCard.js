@@ -190,7 +190,7 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
     // zeros that look like a broken profile.
     text(ctx, 'Not started yet', 400 * S, 842 * S, 46 * S,
       { color: '#f5d0fe', glowColor: 'rgba(168,85,247,0.9)' });
-    text(ctx, 'Run /quest in #cmds to begin', 400 * S, 900 * S, 38 * S,
+    text(ctx, 'Run /quest to begin', 400 * S, 900 * S, 38 * S,
       { bold: false, color: '#cfe6ff', glow: false });
   } else {
     const labels = (goals || []).map(g =>

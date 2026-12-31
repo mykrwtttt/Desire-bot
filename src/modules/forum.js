@@ -130,7 +130,7 @@ async function sweep(ctx) {
         // offline when the post was made.
         if (f === 'partner' && thread.ownerId) {
           const owner = await guild.members.fetch(thread.ownerId).catch(() => null);
-          if (owner) await addLooking(owner, ctx, 'Posted in #partner');
+          if (owner) await addLooking(owner, ctx, 'Posted in the partner forum');
         }
       }
       // Catch-up: db lost but bot already asked -> restore stage from
@@ -207,7 +207,7 @@ export default {
       // other members' partner mentions can reach them too.
       if (forum === 'partner') {
         const owner = await thread.guild.members.fetch(thread.ownerId).catch(() => null);
-        if (owner) await addLooking(owner, ctx, 'Posted in #partner');
+        if (owner) await addLooking(owner, ctx, 'Posted in the partner forum');
         // Posting is opting in: waiters hear about this search,
         // and this searcher waits for the next one too.
         await pingPartnerWaiters(thread, ctx).catch(() => {});

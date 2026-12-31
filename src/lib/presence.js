@@ -16,11 +16,11 @@ export const PRESENCE = {
 export const STATUS_ROTATION = [
   '/help · Desire | Self Improvement',
   'your daily quest is waiting · /quest',
-  'Day 1 streak starts in #progress',
+  'Day 1 streak starts with a progress photo',
   'no proof, no XP',
   'build your streak · level up together',
   'silent focus · study together',
-  'stuck? ask in #help',
+  'stuck? ask for help',
   'small steps every day',
   'join us · discord.gg/ZUUQAH487w',
   'made with love by mykrwt',

@@ -13,7 +13,7 @@ export const COMMANDS = [
   { name: 'profile', description: 'Hunter card: rank, level, streak', options: [
     { name: 'user', description: 'Whose profile to show', type: 6, required: false }] },
   { name: 'leaderboard', description: 'Top members by XP' },
-  { name: 'streak', description: 'Progress streak (photo in #progress only)', options: [
+  { name: 'streak', description: 'Progress streak (progress photo only)', options: [
     sub('show', 'Your streak', [{ name: 'user', description: 'Whose streak', type: 6, required: false }]),
     sub('leaderboard', 'Top streaks')] },
   { name: 'help', description: 'List of all commands' },

@@ -26,7 +26,7 @@ const helpLevel = (ctx, member) =>
 
 async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), edit = false) {
   const level = helpLevel(ctx, member);
-  const view = helpPage(level, page);
+  const view = helpPage(level, page, (key) => ctx.chanMention ? ctx.chanMention(guild, key) : `the ${key} channel`);
   const quickSpecs = view.overview
     ? [actionButton(UI_BUTTONS.map, 'Server map'),
        actionButton(UI_BUTTONS.guide, 'Guide'),

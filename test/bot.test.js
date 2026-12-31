@@ -116,7 +116,7 @@ test('ui + help fields',()=>{
   assert.equal(pct(1,4),25);
 });
 
-import {nextProgressStreak,streakNoticeKind,markStreakNotice,streakNoticeText} from '../src/lib/streak.js';
+import {nextProgressStreak,streakNoticeKind,markStreakNotice,streakNoticeText,STREAK_NOTE_DELETE_MS} from '../src/lib/streak.js';
 test('progress streak unlimited',()=>{
   let rec={};
   let r=nextProgressStreak(rec,'2026-12-28'); assert.equal(r.count,1);
@@ -129,21 +129,24 @@ test('progress streak unlimited',()=>{
   assert.equal(r.count,6); assert.equal(r.best,6); // Day 6, no cap at 3
   r=nextProgressStreak(rec,'2027-01-05'); assert.equal(r.count,1); assert.equal(r.reset,true); assert.equal(r.best,6);
 });
-test('streak notice only in progress, started then already-counted once',()=>{
+test('streak notice only in progress, once per day, deletes after 30 min',()=>{
   const rec={};
   // No streak message in help/partner/resources (inProgress=false).
   assert.equal(streakNoticeKind(rec,'2026-12-28',false),null);
   // First progress post of the day confirms the streak.
   assert.equal(streakNoticeKind(rec,'2026-12-28',true),'started');
   markStreakNotice(rec,'2026-12-28','started');
-  // One repeat the same day gets already-counted, then silence (no spam).
-  assert.equal(streakNoticeKind(rec,'2026-12-28',true),'already');
-  markStreakNotice(rec,'2026-12-28','already');
+  // Once per day per member (da): repeats the same day stay silent.
+  // The mark is in the DB record, so a restart cannot repost it.
   assert.equal(streakNoticeKind(rec,'2026-12-28',true),null);
+  assert.equal(streakNoticeKind(JSON.parse(JSON.stringify(rec)),'2026-12-28',true),null);
   // Next day starts fresh.
   assert.equal(streakNoticeKind(rec,'2026-12-29',true),'started');
   assert.match(streakNoticeText('started',{count:1,best:1,reset:false},'@da'),/streak has started.*Day 1/);
   assert.match(streakNoticeText('already',{count:1,best:1},'@da'),/Already counted for today[\s\S]*Day 2/);
+  assert.equal(STREAK_NOTE_DELETE_MS,30*60_000); // auto-delete after 30 mins
+  const streakSrc=readFileSync(new URL('../src/modules/streak.js',import.meta.url),'utf8');
+  assert.match(streakSrc,/sent\.delete\(\)[\s\S]*STREAK_NOTE_DELETE_MS/);
 });
 
 import {COMMANDS} from '../src/lib/commands.js';
@@ -252,7 +255,7 @@ test('forum roles + lifecycle', () => {
   // partner loop wiring: post gives role, No/found removes it,
   // auto-close keeps it (closeThread alone never touches the role)
   const fsrc=readFileSync(new URL('../src/modules/forum.js',import.meta.url),'utf8');
-  assert.match(fsrc,/addLooking\(owner, ctx, 'Posted in #partner'\)/);
+  assert.match(fsrc,/addLooking\(owner, ctx, 'Posted in the partner forum'\)/);
   assert.match(fsrc,/partnerDone\(thread\.guild, ctx, st\.owner/);
   assert.match(fsrc,/Auto-close keeps the looking-for-partner role/);
   assert.doesNotMatch(fsrc.slice(fsrc.indexOf('async function closeThread'),fsrc.indexOf('async function sweep')),/removeLooking|partnerDone/);
@@ -1405,3 +1408,31 @@ test('per-panel embed colors; chat/news banners retired (da 2026-12-30)',async()
   assert.equal(assets.NEWS_BANNER_B64,undefined);
   assert.equal(assets.CHAT_BANNER_B64,undefined);
 });
+
+test('member text uses clickable channel mentions, never plain #name',()=>{
+  // Help renders real mentions when ids resolve, plain words otherwise.
+  const withIds=helpPage(0,1,(k)=>`<#${k.length}23>`);
+  assert.match(withIds.description,/<#\d+>/);
+  assert.doesNotMatch(withIds.description,/#(progress|cmds|advice|help|resources)\b/);
+  assert.doesNotMatch(helpPage(0,1).description,/#(progress|cmds|advice|help|resources)\b/);
+  // Progress-delete DM carries the real channel id (blue, clickable).
+  const automod=readFileSync(new URL('../src/modules/automod.js',import.meta.url),'utf8');
+  assert.match(automod,/Sending messages in <#\$\{progId\}> is not allowed/);
+  // Guard: no plain #channel references left in member-facing source
+  // (comments excluded; card artwork assets excluded).
+  const {readdirSync}=requireFs();
+  const walk=(dir)=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>
+    e.isDirectory()?walk(new URL(e.name+'/',dir))
+      :/\.js$/.test(e.name)&&!/cardAssets/.test(e.name)?[new URL(e.name,dir)]:[]);
+  const bad=[];
+  for(const f of walk(new URL('../src/',import.meta.url))){
+    const lines=readFileSync(f,'utf8').split('\n')
+      .filter(l=>!/^\s*\/\//.test(l));
+    for(const l of lines)
+      if(/#(progress|cmds|chat|intro|quest|ranks|news|bump|help|partner|advice|resources|entrance|mod-logs|join-logs|bot-logs|storage)\b/.test(l))
+        bad.push(`${f.pathname.split('/src/')[1]}: ${l.trim().slice(0,90)}`);
+  }
+  assert.deepEqual(bad,[]);
+});
+function requireFs(){ return {readdirSync:(...a)=>fsReaddirSync(...a)}; }
+import {readdirSync as fsReaddirSync} from 'node:fs';
