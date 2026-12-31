@@ -1,8 +1,8 @@
 // Quest task bank (da, 2026-12-30): a proper list, not "study 14
 // minutes". Every goal has its own real tasks; the rank sets the
-// load — E is about 1 hour of study (light for body), SS is up to
-// 6 hours (hard split training for body, never one unsafe block).
-// 16 goals x 7 ranks x 8 tasks = 896 bank entries. Each entry pairs
+// load — E is about 1 hour of study (light for workout), SS is up to
+// 6 hours (hard split training for workout, never one unsafe block).
+// 8 goals x 7 ranks x 8 tasks = 448 bank entries. Each entry pairs
 // a goal-specific action with a rank-specific session shape, so
 // tasks at the same rank differ in both what and how.
 // Pure logic, no discord.js. All-English, realistic, safe: no
@@ -15,7 +15,7 @@ export const BANK_RANKS = ['E', 'D', 'C', 'B', 'A', 'S', 'SS'];
 // unsafe to ask daily). Light goals scale 30min -> 2.5h.
 const MINUTES = {
   deep: [60, 90, 120, 150, 210, 300, 360],
-  body: [30, 40, 50, 60, 80, 90, 120],
+  workout: [30, 40, 50, 60, 80, 90, 120],
   light: [30, 40, 60, 80, 90, 120, 150],
 };
 
@@ -87,7 +87,7 @@ const SHAPES = {
       '{T} total, the standard you want to be known for',
       'Beat your best day: {T} total, no phone, no shortcuts'],
   },
-  body: {
+  workout: {
     E: ['{T} total, easy pace, stop if anything hurts',
       'Two easy sessions of {H}, rest between',
       '{T} total, slow and clean form over speed',
@@ -209,16 +209,6 @@ const SHAPES = {
 // the load), completable in a day, safe. Never another quest's
 // action — no helping/replying/channel tasks here.
 export const GOAL_TASKS = {
-  body: { kind: 'body', actions: [
-    'Push-ups, squats and plank in rounds',
-    'Full-body workout: push, legs and core',
-    'Walk or jog, then stretch your whole body',
-    'Bodyweight circuit: squats, lunges, push-ups, plank',
-    'Train your weakest muscle group with clean form',
-    'Core session: plank, dead bugs and leg raises, slow',
-    'Mobility and stretching for hips, back and shoulders',
-    'Stairs or hill walk, then bodyweight rounds at the top',
-  ] },
   study: { kind: 'deep', actions: [
     'Solve practice questions from your weakest chapter and mark every mistake',
     'Revise one full chapter, then write its summary from memory',
@@ -228,16 +218,6 @@ export const GOAL_TASKS = {
     'Write answers to previous-year questions, timed like the real paper',
     'Explain one topic out loud in your own words, then fix the gaps',
     'Finish the chapter you keep postponing, notes and questions both',
-  ] },
-  chess: { kind: 'deep', actions: [
-    'Play rated games and review every loss',
-    'Solve tactics puzzles, no guessing — calculate first',
-    'Study one opening line and play it in your games',
-    'Analyse your last five games and write your biggest mistake',
-    'Endgame practice: king and pawn endings until they feel easy',
-    'Play slow games only, think before every move',
-    'Watch a strong player\'s game and guess each move before it plays',
-    'Practise checkmate patterns until you spot them instantly',
   ] },
   habits: { kind: 'light', actions: [
     'Do your morning routine exactly as planned, no phone first',
@@ -269,7 +249,7 @@ export const GOAL_TASKS = {
     'Read aloud slowly, clear voice, full focus',
     'Read, then write what you will apply from it today',
   ] },
-  fitness: { kind: 'body', actions: [
+  workout: { kind: 'workout', actions: [
     'Run or brisk walk, then stretch',
     'Cardio rounds: jumping jacks, high knees, mountain climbers',
     'Cycle, swim or row — pick one and keep moving',
@@ -278,26 +258,6 @@ export const GOAL_TASKS = {
     'Long walk with hills or stairs mixed in',
     'Strength circuit: squats, push-ups, rows, plank',
     'Dance, sport or active play — keep your heart rate up',
-  ] },
-  discipline: { kind: 'light', actions: [
-    'Morning routine at your set time: up, ready, first task started',
-    'Do your hardest task first, before phone or fun',
-    'Keep every promise you made to yourself today, written list',
-    'No social media until your main work is done',
-    'Work in focused blocks with a timer, breaks earned',
-    'Say no to one distraction and use that time on your goal',
-    'Follow your full schedule today, block by block',
-    'Finish everything on today\'s list, even the boring parts',
-  ] },
-  music: { kind: 'deep', actions: [
-    'Practise scales and basics slowly, clean sound',
-    'Learn one new section of your song, loop the hard part',
-    'Play along with a recording and match its timing',
-    'Practise the part you always mess up, slow first',
-    'Record yourself, listen back, fix one thing',
-    'Learn a new song\'s first section by ear',
-    'Rhythm practice with a metronome, no rushing',
-    'Play your full song start to finish, no stopping',
   ] },
   language: { kind: 'deep', actions: [
     'Learn new words and write sentences with each one',
@@ -328,46 +288,6 @@ export const GOAL_TASKS = {
     'Work on colour and shading in one piece',
     'Draw your own idea without reference',
     'Redraw an old piece and compare how far you came',
-  ] },
-  exam: { kind: 'deep', actions: [
-    'Solve a full previous-year paper section, timed, then check every answer',
-    'Revise your weakest subject and write the formulas from memory',
-    'Practise the question type you lose the most marks on',
-    'Write full answers, not points — like the examiner will read them',
-    'Go through your mistake notebook and redo those questions',
-    'Learn the diagrams or derivations you keep avoiding',
-    'Do a timed mock of one chapter and score it honestly',
-    'Revise two chapters back to back and test yourself after',
-  ] },
-  writing: { kind: 'deep', actions: [
-    'Write without editing: fill pages, fix later',
-    'Finish the piece you left half-done',
-    'Write one full scene, post or chapter section',
-    'Rewrite yesterday\'s writing until it reads clean',
-    'Write about something real from your life',
-    'Practise openings: write five first lines, pick the best',
-    'Write dialogue only, make each voice sound different',
-    'Edit one old piece like a stranger wrote it',
-  ] },
-  money: { kind: 'light', actions: [
-    'Track every bit of money you spent this week, written down',
-    'Learn one money topic and write how it applies to you',
-    'Plan your budget for the month, honest numbers',
-    'Research one way to earn and write the first step',
-    'Review your subscriptions and cut what you do not use',
-    'Practise a skill someone would pay for',
-    'Read about investing basics and write your questions',
-    'Set one money goal and break it into weekly steps',
-  ] },
-  mindfulness: { kind: 'light', actions: [
-    'Sit and breathe, bring attention back every time it wanders',
-    'Body scan meditation, slow from head to feet',
-    'Walk slowly and notice everything around you',
-    'Sit in silence, no phone, just breathing',
-    'Write your thoughts down, then sit quietly after',
-    'Guided meditation, full session, no pausing',
-    'Mindful stretching: slow movements, attention on your breath',
-    'Count your breaths and restart whenever you lose track',
   ] },
 };
 

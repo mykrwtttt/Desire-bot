@@ -27,52 +27,53 @@ export const nicknameWithRank = (name, rank) => {
 export const rankRoleName = (rank) => `rank ${rank}`;
 export const nextRank = (level) => RANKS.find(([l]) => l > level) || null;
 
-export const GOALS = ['body', 'study', 'chess', 'habits', 'coding', 'reading',
-  'fitness', 'discipline', 'music', 'language', 'business', 'art',
-  'exam', 'writing', 'money', 'mindfulness'];
+// The only 8 goals (da, 2026-12-31) — same list in onboarding,
+// roles and the bot. Old 16-goal records migrate via
+// LEGACY_GOAL_MAP below.
+export const GOALS = ['study', 'workout', 'business', 'coding',
+  'reading', 'habits', 'language', 'art'];
 export const goalLabel = (id) => id ? id[0].toUpperCase() + id.slice(1) : '';
 export const GOAL_LABELS = Object.fromEntries(GOALS.map(g => [g, goalLabel(g)]));
-// Staff quest-change cap: quest scaling tops out at 8 tasks, and
-// more than 8 locked goals would starve each goal of turns.
-// Onboarding itself may lock more (the window rotates); staff
-// edits are capped at 8 unless the member already has more.
+// Staff quest-change cap: all 8 goals at most (quest scaling
+// tops out at 8 tasks).
 export const MAX_LOCKED_GOALS = 8;
 
 // Onboarding role -> goal mapping by role-name keywords/synonyms.
-// A role may map to more than one goal ("Discipline & Habits").
+// A role may map to more than one goal ("Study & Coding").
 // Matching is whole-word/phrase on the normalised name, so "art"
 // never matches inside "smart" and "read" never inside "already".
 export const GOAL_KEYWORDS = {
-  body: ['body', 'physique', 'muscle', 'muscles', 'calisthenics',
-    'strength training', 'body training', 'weightlifting', 'lifting'],
   study: ['study', 'studying', 'studies', 'school', 'academics',
-    'academic', 'homework', 'learning', 'learn', 'scholar'],
-  chess: ['chess'],
-  habits: ['habit', 'habits', 'routine', 'routines'],
-  coding: ['coding', 'code', 'programming', 'programmer', 'developer',
-    'software', 'python', 'javascript', 'web dev', 'dev'],
-  reading: ['reading', 'read', 'reader', 'books', 'book'],
-  fitness: ['fitness', 'workout', 'workouts', 'gym', 'exercise',
-    'cardio', 'running', 'runner', 'athlete', 'sports', 'sport'],
-  discipline: ['discipline', 'disciplined', 'self discipline',
-    'willpower', 'consistency', 'consistent', 'focus', 'focused'],
-  music: ['music', 'musical', 'instrument', 'guitar', 'piano',
-    'singing', 'singer', 'violin', 'drums'],
+    'academic', 'homework', 'learning', 'learn', 'scholar',
+    'exam', 'exams', 'boards', 'board exam', 'jee', 'neet',
+    'test prep', 'competitive exam', 'upsc', 'chess'],
+  workout: ['workout', 'workouts', 'fitness', 'gym', 'exercise',
+    'body', 'physique', 'muscle', 'muscles', 'calisthenics',
+    'strength training', 'body training', 'weightlifting',
+    'lifting', 'cardio', 'running', 'runner', 'athlete',
+    'sports', 'sport'],
+  business: ['business', 'entrepreneur', 'entrepreneurship',
+    'startup', 'marketing', 'sales', 'money', 'finance',
+    'financial', 'investing', 'investment', 'investor',
+    'saving', 'savings', 'budget', 'budgeting', 'trading'],
+  coding: ['coding', 'code', 'programming', 'programmer',
+    'developer', 'software', 'python', 'javascript', 'web dev',
+    'dev'],
+  reading: ['reading', 'read', 'reader', 'books', 'book',
+    'writing', 'writer', 'write', 'poetry', 'poet', 'author',
+    'storytelling'],
+  habits: ['habit', 'habits', 'routine', 'routines',
+    'discipline', 'disciplined', 'self discipline', 'willpower',
+    'consistency', 'consistent', 'focus', 'focused',
+    'mindfulness', 'mindful', 'meditation', 'meditate',
+    'mental health', 'calm', 'journaling', 'yoga', 'breathwork'],
   language: ['language', 'languages', 'vocabulary', 'english',
     'hindi', 'spanish', 'french', 'german', 'japanese', 'korean',
     'speaking'],
-  business: ['business', 'entrepreneur', 'entrepreneurship',
-    'startup', 'marketing', 'sales'],
   art: ['art', 'artist', 'drawing', 'draw', 'sketching', 'sketch',
-    'painting', 'paint', 'design', 'illustration'],
-  exam: ['exam', 'exams', 'boards', 'board exam', 'jee', 'neet',
-    'test prep', 'competitive exam', 'upsc'],
-  writing: ['writing', 'writer', 'write', 'poetry', 'poet', 'author',
-    'storytelling'],
-  money: ['money', 'finance', 'financial', 'investing', 'investment',
-    'investor', 'saving', 'savings', 'budget', 'budgeting', 'trading'],
-  mindfulness: ['mindfulness', 'mindful', 'meditation', 'meditate',
-    'mental health', 'calm', 'journaling', 'yoga', 'breathwork'],
+    'painting', 'paint', 'design', 'illustration', 'music',
+    'musical', 'instrument', 'guitar', 'piano', 'singing',
+    'singer', 'violin', 'drums'],
 };
 const normWords = (name) => ` ${String(name || '').toLowerCase()
   .replace(/[^a-z0-9]+/g, ' ').trim()} `;
@@ -105,7 +106,7 @@ export const QUEST_DB = Object.fromEntries(GOALS.map(g => [g,
     [rank, tasks.map(t => t.text)]))]));
 
 // One quest per member per IST day (da, 2026-12-30): ONE card with
-// a DO THIS list of real tasks — a body item, tasks from the
+// a DO THIS list of real tasks — a workout item, tasks from the
 // member's locked goals, and one server-activity item. More
 // locked goals = more tasks (4 up to 8), so every goal gets its
 // turn fast instead of rotating for a week; past 6 goals the list
@@ -133,11 +134,11 @@ export const questReward = (taskCount) => ({
 // weighted by kind (deep work gets the biggest share).
 export const QUEST_LOAD_BUDGET = { E: 90, D: 120, C: 160, B: 210,
   A: 260, S: 310, SS: 360 };
-const KIND_WEIGHT = { deep: 2, body: 1, light: 0.7 };
+const KIND_WEIGHT = { deep: 2, workout: 1, light: 0.7 };
 export const QUEST_PROOF_NOTE =
   'Note: post a proof photo in ﹒progress for each task — no proof, no XP';
-// Universal light areas: fits every goal, load still scales.
-export const EXTRA_GOALS = ['habits', 'discipline'];
+// Universal light area: fits every goal, load still scales.
+export const EXTRA_GOALS = ['habits'];
 // Server-activity items rotate by day; proof is an action the bot
 // can verify (help answer, progress reply, 25 minutes in focus).
 export const SERVER_ITEMS = [
@@ -160,8 +161,17 @@ const seedOf = (userId, dateStr) =>
 //   goal        — legacy mirror of goals[0]
 // Old draft/next-goal fields may still sit in the DB; nothing
 // reads them any more.
+// Pre-8-goal records (da cut 16 goals to 8, 2026-12-31) migrate
+// onto the closest kept goal, deduped. XP/streak/history are
+// never touched by this.
+export const LEGACY_GOAL_MAP = {
+  body: 'workout', fitness: 'workout', exam: 'study',
+  chess: 'study', discipline: 'habits', mindfulness: 'habits',
+  money: 'business', music: 'art', writing: 'reading',
+};
+export const migrateGoal = (g) => LEGACY_GOAL_MAP[g] || g;
 export const cleanGoals = (list) => GOALS.filter(g =>
-  Array.isArray(list) && list.includes(g));
+  Array.isArray(list) && list.map(migrateGoal).includes(g));
 export const lockedGoals = (rec) => cleanGoals(rec?.game?.lockedGoals);
 // The active set: locked goals first, then the pre-lock mirror
 // fields so existing members keep their quest until first lock.
@@ -170,7 +180,8 @@ export const activeGoals = (rec) => {
   if (locked.length) return locked;
   const goals = cleanGoals(rec?.game?.goals);
   if (goals.length) return goals;
-  return GOALS.includes(rec?.game?.goal) ? [rec.game.goal] : [];
+  const legacy = migrateGoal(rec?.game?.goal);
+  return GOALS.includes(legacy) ? [legacy] : [];
 };
 // The set a quest for dateStr is made from (pure read).
 export function goalsForDate(rec, dateStr) {
@@ -202,25 +213,21 @@ export function questFor(userId, dateStr, rec = {}) {
   const recent = rec.game?.recentTasks;
   const taskCount = questTaskCount(goals.length);
   const { xp } = questReward(taskCount);
-  // Body always on the list (fitness when that is locked without
-  // body). Body + fitness are the same slot: fitness never takes
-  // a second slot when body is already on the card.
-  const bodyGoal = goals.includes('fitness') &&
-    !goals.includes('body') ? 'fitness' : 'body';
-  const pool = goals.filter(g => g !== bodyGoal &&
-    !(bodyGoal === 'body' && g === 'fitness'));
-  // Bank slots besides body + server. The locked goals fill them
-  // first, as a daily rotating window, so with many goals every
-  // goal gets its turn within a couple of days; with few goals
-  // the universal habits/discipline area fills the gap — except
-  // when only body/fitness/habits/discipline was locked, where a
-  // second task from the locked area respects the choice instead
-  // of forcing study/discipline on them.
+  // Workout always on the list, and never takes a second slot
+  // when it is already a locked goal.
+  const workoutGoal = 'workout';
+  const pool = goals.filter(g => g !== workoutGoal);
+  // Bank slots besides workout + server. The locked goals fill
+  // them first, as a daily rotating window, so with many goals
+  // every goal gets its turn within a couple of days; with few
+  // goals the universal habits area fills the gap — except when
+  // only habits was locked, where a second habits task respects
+  // the choice instead of forcing another area on them.
   const otherSlots = taskCount - 2;
   const dayNum = Math.floor(Date.parse(dateStr) / 86_400_000);
   // Window jumps by its own size each day, so consecutive days
-  // cover new goals: even 16 locked goals all appear within
-  // about 3 days.
+  // cover new goals: even all 8 locked goals appear within
+  // about 2 days.
   const at = pool.length
     ? (((dayNum * otherSlots) % pool.length) + pool.length) % pool.length : 0;
   const rotated = pool.map((_, i) => pool[(at + i) % pool.length]);
@@ -228,14 +235,13 @@ export function questFor(userId, dateStr, rec = {}) {
   const extraHash = [...`${userId}:${dateStr}:extra`]
     .reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
   const fillers = EXTRA_GOALS.filter(g =>
-    g !== bodyGoal && !otherGoals.includes(g));
+    g !== workoutGoal && !otherGoals.includes(g));
   while (otherGoals.length < otherSlots) {
-    const onlyLight = pool.length === 1 &&
-      EXTRA_GOALS.includes(pool[0]);
+    const onlyLight = pool.length === 1 && pool[0] === 'habits';
     if (fillers.length && !onlyLight &&
         !(pool.length === 0 && otherGoals.length >= 1))
       otherGoals.push(fillers[extraHash % fillers.length]);
-    else otherGoals.push(pool[0] || bodyGoal);
+    else otherGoals.push(pool[0] || workoutGoal);
     // A filler is used at most once; repeats come from the
     // member's own locked area.
     for (let i = fillers.length - 1; i >= 0; i--)
@@ -252,7 +258,7 @@ export function questFor(userId, dateStr, rec = {}) {
     usedIds.add(task.id);
     return task;
   };
-  const bankGoals = [bodyGoal, ...otherGoals];
+  const bankGoals = [workoutGoal, ...otherGoals];
   const bankTasks = bankGoals.map((g, i) => pick(g, i * 7));
   // Load balance: split the rank budget by kind weight, rounded
   // to 10 minutes, at least 20, never above the task's own rank
@@ -262,7 +268,7 @@ export function questFor(userId, dateStr, rec = {}) {
   const weights = bankTasks.map((t, i) => {
     const w = KIND_WEIGHT[t.kind] || 1;
     // A repeat-area second task carries half weight, so two
-    // body sessions never stack into an unsafe day.
+    // workout sessions never stack into an unsafe day.
     const repeat = seenKind.has(bankGoals[i]);
     seenKind.add(bankGoals[i]);
     return repeat ? w / 2 : w;
@@ -275,7 +281,7 @@ export function questFor(userId, dateStr, rec = {}) {
     proof: 'progress-photo', taskId: bankTasks[i].id,
     minutes: minutes[i], text: bankTaskText(bankTasks[i], minutes[i]),
     done: false });
-  // Order: body, first goal task, server task, then the rest —
+  // Order: workout, first goal task, server task, then the rest —
   // the shape members already know, extended.
   const items = [bankItem(0), bankItem(1),
     { kind: 'server', proof: server.proof, text: server.text, done: false },
@@ -299,9 +305,19 @@ export const ensureGame = (rec) => {
   g.goal ??= null;
   if (!Array.isArray(g.goals)) g.goals = [];
   if (!Array.isArray(g.lockedGoals)) g.lockedGoals = [];
+  // 16-goal -> 8-goal migration, in place, deduped (2026-12-31).
+  g.lockedGoals = cleanGoals(g.lockedGoals);
+  g.goals = cleanGoals(g.goals);
+  if (g.goal) g.goal = migrateGoal(g.goal);
   g.task ??= '';
   if (!Array.isArray(g.quests)) g.quests = [];
   if (!Array.isArray(g.recentTasks)) g.recentTasks = [];
+  // Recent-task ids carry the goal name; remap old goals so
+  // rotation still avoids yesterday's task after migration.
+  g.recentTasks = [...new Set(g.recentTasks.map(id => {
+    const [goal, ...rest] = String(id).split(':');
+    return [migrateGoal(goal), ...rest].join(':');
+  }))];
   if (!Array.isArray(g.usedProofs)) g.usedProofs = [];
   return g;
 };
@@ -342,8 +358,15 @@ export function ensureQuests(rec, userId, dateStr, { regenerate = false, grace =
   const goalsChanged = current &&
     cleanGoals(current.goals).join() !== activeGoals(rec).join() &&
     activeGoals(rec).length > 0;
+  // Untouched list issued under the old 16 goals rebuilds from
+  // the migrated 8; a started list keeps its items (below).
+  const legacyQuest = current && (
+    (Array.isArray(current.goals) &&
+      current.goals.some(g => LEGACY_GOAL_MAP[g])) ||
+    current.items?.some(i => LEGACY_GOAL_MAP[i.kind]));
   const outdated = current && !current.done && itemsDone(current) === 0 &&
     (current.items.length !== expectedCount || goalsChanged ||
+     legacyQuest ||
      !current.items.every(validItem) ||
      !Number.isFinite(current.xp));
   if (current && !outdated &&
@@ -352,7 +375,15 @@ export function ensureQuests(rec, userId, dateStr, { regenerate = false, grace =
     // unpaid, and an unfinished guild task (guilds are gone) is
     // swapped for a server task that can still be completed.
     delete current.coins; delete current.bonusCoins;
+    current.goals = cleanGoals(current.goals);
     for (const item of current.items) {
+      // Started list stays as issued; only its goal labels move
+      // to the 8-goal names so proof captions still match.
+      if (item.kind) item.kind = migrateGoal(item.kind);
+      if (item.taskId) {
+        const [goal, ...rest] = String(item.taskId).split(':');
+        item.taskId = [migrateGoal(goal), ...rest].join(':');
+      }
       delete item.paidCoins; delete item.paidBonusCoins;
       if (!item.done && item.proof === 'guild') {
         const swap = SERVER_ITEMS.find(x =>

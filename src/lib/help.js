@@ -27,7 +27,7 @@ export const HELP_PAGES = [
       cmd('/help', 'show this help'),
       cmd('/report [reason]', 'open a private support ticket'),
     ],
-    note: 'Your quest goals come from your onboarding choices and are locked — only staff can change them. Do the quest, post proof photos in #progress, gain XP. Only a photo in #progress on consecutive days counts for streak — text messages do not count.\n\n/quest and /profile live in #cmds. The rest work anywhere.\n\nFor advice, post in #advice. For study and life problems, post in #help. Free guides and courses live in #resources. Links are not allowed in Desire and are removed.\n\nInside a ticket, do not ping staff — support will reach out as fast as they can. Tickets: 10 minute gap, max 3 per day.',
+    note: 'Your quest goals (study, workout, business, coding, reading, habits, language, art) come from your onboarding choices — they help us make your daily tasks — and are locked — only staff can change them. Do the quest, post proof photos in #progress, gain XP. Only a photo in #progress on consecutive days counts for streak — text messages do not count.\n\n/quest and /profile live in #cmds. The rest work anywhere.\n\nFor advice, post in #advice. For study and life problems, post in #help. Free guides and courses live in #resources. Links are not allowed in Desire and are removed.\n\nInside a ticket, do not ping staff — support will reach out as fast as they can. Tickets: 10 minute gap, max 3 per day.',
     links: [['Post progress', 'progress'], ['Get help', 'help'], ['Free resources', 'resources']],
   },
   {

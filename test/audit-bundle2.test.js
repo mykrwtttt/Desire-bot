@@ -35,7 +35,7 @@ test('more goals = more tasks up to 8, reward grows', () => {
     questFor('u', date, { xp: 0, game: { goals: [...GOALS] } })
       .items.forEach(i => seen.add(i.kind));
   }
-  for (const g of GOALS.filter(g => g !== 'fitness'))
+  for (const g of GOALS.filter(g => g !== 'workout'))
     assert.ok(seen.has(g), `${g} gets its turn`);
 });
 
@@ -84,7 +84,7 @@ test('partial reward pays per task, bonus on completion, revoke claws back', () 
 });
 
 test('caption kind ticks that exact task', () => {
-  const rec = { xp: 0, game: { goals: ['study', 'chess', 'coding'] } };
+  const rec = { xp: 0, game: { goals: ['study', 'business', 'coding'] } };
   ensureQuests(rec, 'u', '2026-12-30');
   const r = completeQuest(rec, '2026-12-30', 'progress-photo', null, 'coding');
   assert.equal(r.item.kind, 'coding');
@@ -95,21 +95,21 @@ test('locked goal change applies today if no quest started, tomorrow if started'
   // today's untouched list rebuilds from the new locked goals.
   const fresh = { xp: 0, game: { goals: ['study'], goal: 'study' } };
   ensureQuests(fresh, 'u', '2026-12-30');
-  lockGoals(fresh, ['chess', 'coding']);
+  lockGoals(fresh, ['business', 'coding']);
   const rebuilt = ensureQuests(fresh, 'u', '2026-12-30')[0];
-  assert.deepEqual(rebuilt.goals, ['chess', 'coding']);
-  assert.ok(rebuilt.items.some(i => i.kind === 'chess'));
+  assert.deepEqual(rebuilt.goals, ['business', 'coding']);
+  assert.ok(rebuilt.items.some(i => i.kind === 'business'));
   // Once a task is done, today's list is kept and the new locked
   // goals start with tomorrow's quest.
   const started = { xp: 0, game: { goals: ['study'], goal: 'study' } };
   ensureQuests(started, 'u', '2026-12-30');
   completeQuest(started, '2026-12-30', 'progress-photo', 'photo:1');
-  lockGoals(started, ['chess', 'coding']);
+  lockGoals(started, ['business', 'coding']);
   const kept = ensureQuests(started, 'u', '2026-12-30')[0];
   assert.deepEqual(kept.goals, ['study']);
   assert.equal(kept.items.filter(i => i.done).length, 1);
   const tomorrow = ensureQuests(started, 'u', '2026-12-31')[0];
-  assert.deepEqual(tomorrow.goals, ['chess', 'coding']);
+  assert.deepEqual(tomorrow.goals, ['business', 'coding']);
 });
 
 test('goals lock from onboarding roles, mirrors stay in sync', () => {
@@ -117,14 +117,14 @@ test('goals lock from onboarding roles, mirrors stay in sync', () => {
   // not art, "language learning" is language, not study too).
   assert.deepEqual(
     goalsFromRoleNames(['Study', 'Gym', 'Smart', 'Language learning']),
-    ['study', 'fitness', 'language']);
+    ['study', 'workout', 'language']);
   const rec = { xp: 0, game: {} };
-  const locked = lockGoals(rec, ['chess', 'study', 'not-a-goal']);
-  assert.deepEqual(locked, ['study', 'chess']); // canonical order, junk dropped
-  assert.deepEqual(rec.game.lockedGoals, ['study', 'chess']);
-  assert.deepEqual(rec.game.goals, ['study', 'chess']);
+  const locked = lockGoals(rec, ['coding', 'study', 'not-a-goal']);
+  assert.deepEqual(locked, ['study', 'coding']); // canonical order, junk dropped
+  assert.deepEqual(rec.game.lockedGoals, ['study', 'coding']);
+  assert.deepEqual(rec.game.goals, ['study', 'coding']);
   assert.equal(rec.game.goal, 'study');
-  assert.deepEqual(activeGoals(rec), ['study', 'chess']);
+  assert.deepEqual(activeGoals(rec), ['study', 'coding']);
   assert.equal(rec.game.coins, undefined, 'no starter coins any more');
 });
 
