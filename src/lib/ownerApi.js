@@ -152,7 +152,7 @@ export function startOwnerApi(client, config, ctx) {
           logger.info('photo-check',
             `Photo check did not pass for ${item.tag}. The task was not ticked.`);
           await msg.reply({ allowedMentions: { users: [item.userId] },
-            content: `<@${item.userId}> this proof did not match today's quest task, so it did not count. Post a photo of today's task.` }).catch(() => {});
+            content: `<@${item.userId}> ${String(body.reason || "this proof did not match today's quest task, so it did not count. Post a photo of today's task.").slice(0, 300)}` }).catch(() => {});
           return send(200, { ok: true, ticked: false });
         }
         return send(404, { ok: false, error: 'not found' });
