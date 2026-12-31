@@ -24,7 +24,7 @@ const BIG = 1234567;
 // safe rects: inside the visible panel/border with margin
 const FRAME = { x: 220, y: 110, w: 1160, h: 700 };       // 1600x900
 const HUNTER = { x: 24, y: 16, w: 1112, h: 512 };        // 1160x544
-const RANKUP = { x: 720, y: 430, w: 700, h: 210 };       // panel 1600x800
+const RANKUP = { x: 760, y: 380, w: 680, h: 295 };       // panel 1600x800
 const PANEL_QUEST = { x: 690, y: 390, w: 760, h: 270 };
 const PANEL_STREAK = { x: 740, y: 360, w: 720, h: 380 };
 
@@ -71,12 +71,12 @@ test('safe area: streak, welcome, info', () => {
     username: HINDI, count: 365, best: 365, doneToday: true }));
   check('streak-empty', PANEL_STREAK, () => streakFrameCardPng({
     username: LONG, count: 0, best: 0 }));
-  // Welcome template 1455x727: text stays in the right-hand
-  // placeholder bars, never over the artwork.
-  check('welcome', { x: 780, y: 300, w: 375, h: 300 },
-    () => welcomeCardPng({ username: HINDI, memberCount: 12345 }));
-  check('welcome-long', { x: 780, y: 300, w: 375, h: 300 },
-    () => welcomeCardPng({ username: LONG, memberCount: BIG }));
+  // Welcome template 1600x800 (da final 2026-12-31): text
+  // stays in the big profile circle + name bar on the right.
+  check('welcome', { x: 800, y: 320, w: 545, h: 385 },
+    () => welcomeCardPng({ username: HINDI }));
+  check('welcome-long', { x: 800, y: 320, w: 545, h: 385 },
+    () => welcomeCardPng({ username: LONG }));
   check('info', FRAME, () => infoCardPng({
     title: 'server guide',
     lines: Array.from({ length: 10 }, () =>

@@ -252,49 +252,23 @@ function panelStage(key) {
   return { cv, ctx, put, done };
 }
 
-// Quest panel: Quest bar = quest name + player, Task bar = short
-// task clauses (full task text rides in the embed description —
-// the bar cannot hold 8 full tasks legibly), Reward bar = payout.
-export function questCardPng({ username, quest = '', lines = [], xp = 50,
-  rank = 'E', done = false, avatar = null,
-  note = '', proofNote = '', doneFlags = [] } = {}) {
-  const { put, done: finish } = panelStage('quest');
-  const raw = clean(quest, 400);
-  const splitAt = raw.indexOf(' Proof: ');
-  const allLines = (Array.isArray(lines) && lines.length
-    ? lines.filter(l => String(l || '').trim())
-        .map(l => clean(l, 170).replaceAll('﹒', '·'))
-    : splitAt > 0 ? [raw.slice(0, splitAt)] : [raw]);
-  const proofLine = allLines.find(l => /^post a proof photo/i.test(l));
-  const list = allLines.filter(l => l !== proofLine).slice(0, 8);
-  const title = done ? 'Quest complete'
-    : `Daily quest · ${clean(username, 20)}${rank ? ` · Rank ${clean(rank, 6)}` : ''}`;
-  put(title, 1140, 434, 545, 34);
-  // Short clause = text before the em dash detail; tick finished.
-  const short = list.map((l, i) => {
-    const clause = l.split(' — ')[0].trim();
-    return `${done || doneFlags[i] ? '✓' : `${i + 1}.`} ${clause}`;
-  });
-  if (done) {
-    put(note ? clean(note, 80) : `All ${list.length} tasks done ✓`,
-      1140, 532, 545, 30);
-  } else {
-    // Tasks don't fit the bar — the full list rides in the
-    // embed above; /quest shows it again any time.
-    put('Use /quest to see tasks', 1140, 532, 545, 30);
-  }
-  put(`+${xp} XP${proofNote && !done ? ' · no proof, no XP' : ''}`,
-    1180, 628, 500, 28);
-  return finish();
+// Quest card (da final 2026-12-31): Gon panel only —
+// "DAILY QUEST / Use /quest to see your quest / Finish it.
+// Earn XP." No Quest/Task/Reward bars, nothing overlaid;
+// task list + reward ride in the embed description.
+export function questCardPng() {
+  return panelStage('quest').done();
 }
 
-// Rank up panel: name bar, Rank [old] -> [new] boxes.
+// Rank up card (da final 2026-12-31): Ichigo, "RANK UP!",
+// wide name bar (center 1066,442), Rank [old] -> [new] boxes
+// (centers 984,606 and 1318,606) — measured from the glow.
 export function rankUpCardPng({ username, oldRank = '',
   rank = 'E', avatar = null } = {}) {
   const { put, done } = panelStage('rankUp');
-  put(clean(username, 32), 1065, 472, 670, 44);
-  put(clean(oldRank || rank, 8), 965, 595, 190, 44);
-  put(clean(rank, 8), 1297, 595, 215, 44);
+  put(clean(username, 32), 1066, 446, 540, 58);
+  put(clean(oldRank || rank, 8), 984, 610, 180, 64);
+  put(clean(rank, 8), 1318, 610, 180, 64);
   return done();
 }
 
@@ -456,53 +430,39 @@ export function infoCardPng({ title = 'Desire', lines = [],
   return png(cv);
 }
 
-// Welcome card (da template 1455x727, 2026-12-30): member pfp
-// clipped in the circle, username centered in the top bar,
-// member count after "Member #", @username in the bottom bar.
-// Template bars are AI-drawn, so clean bars are redrawn on an
-// exact grid over the placeholders and
-// every detail is centered in OUR bars — alignment exact by
-// construction. One font family; long/Hindi names shrink to fit.
+// Welcome card (da final template 1600x800, 2026-12-31):
+// WELCOME TO DESIRE, ONE big profile circle, ONE name bar
+// below it — no member number, no @username, no footer.
+// Circle/bar measured from the artwork's purple glow:
+// circle center (1066,446) inner r118; name bar spans
+// x810-1322, y587-695, center (1066,641).
 export function welcomeCardPng(input) {
-  const { username, avatar = null, memberCount = null } =
+  const { username, avatar = null } =
     typeof input === 'string' ? { username: input } : (input || {});
   setup();
-  const W = 1455, H = 727;
+  const W = 1600, H = 800;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
   ctx.drawImage(welcomeTemplate, 0, 0, W, H);
-  // Pfp in the placeholder circle (center 967,363, inner r46).
   let drewPfp = false;
   if (avatar) {
     try {
       const img = new Image(); img.src = avatar;
       const side = Math.min(img.width, img.height);
       ctx.save();
-      ctx.beginPath(); ctx.arc(967, 363, 46, 0, Math.PI * 2); ctx.clip();
+      ctx.beginPath(); ctx.arc(1066, 446, 118, 0, Math.PI * 2); ctx.clip();
       ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2,
-        side, side, 967 - 46, 363 - 46, 92, 92);
+        side, side, 1066 - 118, 446 - 118, 236, 236);
       ctx.restore();
       drewPfp = true;
     } catch { /* initial letter below */ }
   }
   ctx.textBaseline = 'middle';
-  if (!drewPfp) {
-    ctx.textAlign = 'center';
-    text(ctx, clean(username, 2).slice(0, 1).toUpperCase(), 967, 373, 44,
+  ctx.textAlign = 'center';
+  if (!drewPfp)
+    text(ctx, clean(username, 2).slice(0, 1).toUpperCase(), 1066, 456, 110,
       { color: '#d8b4fe', glowColor: 'rgba(147,51,234,0.9)' });
-  }
   const name = clean(username, 32);
-  ctx.textAlign = 'center';
-  text(ctx, name, 967, 459, fit(ctx, name, 305, 30),
-    { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
-  // Template already prints 'Member #' and '@' — only add the
-  // values in the space da left, image itself untouched.
-  ctx.textAlign = 'left';
-  const count = memberCount > 0
-    ? Number(memberCount).toLocaleString('en-US') : '—';
-  ctx.textAlign = 'center';
-  text(ctx, count, 1005, 517, fit(ctx, count, 190, 26),
-    { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
-  text(ctx, name, 1005, 573, fit(ctx, name, 240, 26),
+  text(ctx, name, 1066, 645, fit(ctx, name, 460, 58),
     { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';

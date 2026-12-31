@@ -1,7 +1,6 @@
 import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle,
   StringSelectMenuBuilder, EmbedBuilder } from 'discord.js';
 import { EMBED_COLOR } from '../lib/ui.js';
-import { fetchAvatar } from '../lib/shared.js';
 import { createHash } from 'node:crypto';
 import { istDateString, graceDateFor } from '../lib/social.js';
 import { proofFreshness, perceptualHash, nearDuplicateProof,
@@ -200,7 +199,6 @@ const nextQuest = (quests) => quests[0];
 async function questPayload(user, q, { done = false, note = '',
   ping = false, edit = false } = {}) {
   return withRenderSlot(async () => {
-  const avatar = await fetchAvatar(user);
   const goalsLine = (q.goals || []).length
     ? `\n\nLocked goals: ${q.goals.map(goalLabel).join(' · ')}` +
       ' — ask staff if they need changing.'
@@ -211,21 +209,18 @@ async function questPayload(user, q, { done = false, note = '',
     ...(edit ? { attachments: [] } : {}),
     embeds: [new EmbedBuilder().setColor(EMBED_COLOR)
       .setImage('attachment://quest-card.png')
-      // Full task list: da's panel Task bar only fits short
-      // clauses, so the exact tasks ride here (not a duplicate).
+      // Card is photo-only (da final): every detail — tasks,
+      // reward, done note — rides here in the embed.
       .setDescription((q.lines || []).length
-        ? (q.lines || []).map((l, i) =>
+        ? (done ? `Quest complete ✓${note ? ` · ${note}` : ''}\n\n`
+            : `Reward: +${q.xp} XP\n\n`) +
+          (q.lines || []).map((l, i) =>
             `${done || q.items?.[i]?.done ? '✓' : `${i + 1}.`} ${l}`)
             .join('\n') +
           (!done && q.proofNote ? `\n\n${q.proofNote}` : '') +
           (!done ? goalsLine : '')
         : null)],
-    files: [{ attachment: questCardPng({ username: user.username,
-      quest: q.text, lines: q.lines, proofNote: q.proofNote,
-      xp: q.xp, rank: q.rank,
-      doneFlags: (q.items || []).map(i => !!i.done),
-      done, note, avatar }),
-      name: 'quest-card.png' }],
+    files: [{ attachment: questCardPng(), name: 'quest-card.png' }],
     ...(edit ? { components: [] } : {}),
   };
   });

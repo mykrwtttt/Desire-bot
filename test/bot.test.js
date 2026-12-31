@@ -289,7 +289,7 @@ test('plain welcome, DM guide, leave DM only, join button',()=>{
   assert.match(welcome,/attachment:\/\/welcome\.png/); // photo embed only
   assert.doesNotMatch(welcome,/footer:/); // no text repeating the card
   assert.doesNotMatch(welcome,/setTimeout|\.delete\(/);
-  assert.match(welcome,/memberCount: g\.memberCount/); // count on card
+  assert.doesNotMatch(welcome,/memberCount/); // no count on card (da final)
   assert.doesNotMatch(welcome,/you are member/);
 });
 
@@ -776,7 +776,10 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   assert.match(sendWelcome,/content: `\$\{member\}`/); // mention on top
   const cardSrc=readFileSync(new URL('../src/lib/playerCard.js',import.meta.url),'utf8');
   assert.match(cardSrc,/WELCOME_TEMPLATE_B64/);
-  assert.match(cardSrc,/'Member #'/);
+  // da final welcome (2026-12-31): big pfp circle + name bar
+  // only — no member number / @username overlays.
+  assert.doesNotMatch(cardSrc,/'Member #'/);
+  assert.doesNotMatch(sendWelcome,/memberCount/);
   const streakSrc=readFileSync(new URL('../src/lib/streak.js',import.meta.url),'utf8');
   assert.doesNotMatch(streakSrc,/started.*\$\{author\}/);
   const indexSrc=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
