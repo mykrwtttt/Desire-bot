@@ -35,7 +35,7 @@ export function hasLink(content = '') {
 
 export function checkContent(content, ownInviteCode = '', { channelKey = '' } = {}){
   const reasons=[]; if(!content) return reasons;
-  if(hasLink(content))
+  if(hasLink(content) && !['help','partner','resources','advice'].includes(channelKey))
     reasons.push('link not allowed');
   // Keyword gates keep ordinary chat off the heavier regexes.
   if(/nitro|robux|v-?bucks|crypto|bitcoin|ethereum|steam|giveaway|prize|reward/i.test(content)) {

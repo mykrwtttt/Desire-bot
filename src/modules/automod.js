@@ -47,6 +47,7 @@ function debugSummary() {
 // Schedule a delete without awaiting it. Returns immediately so the
 // message chain stops (flagged) while deletes run in parallel.
 function queueDelete(ctx, msg, reasons, { edited = false } = {}) {
+  ctx.automodDeletes?.mark(msg.id);
   const entry = {
     ctx, guild: msg.guild, guildId: msg.guild?.id || '',
     channelId: msg.channel.id, memberTag: msg.author.tag,
@@ -127,7 +128,12 @@ export default {
     const mentionCount = (msg.content.match(/<@[!&]?\d+>/g) || []).length;
     st.mentions = (st.mentions || []).filter(t => now - t < 60_000);
     for (let i = 0; i < mentionCount; i++) st.mentions.push(now);
-    const reasons = checkContent(msg.content, '');
+    const linkOkKeys = ['help', 'partner', 'resources', 'advice'];
+    const channelKey = linkOkKeys.find(k => {
+      const id = ctx.channelId?.(msg.guild, k);
+      return id && (id === msg.channel.id || id === msg.channel.parentId);
+    }) || '';
+    const reasons = checkContent(msg.content, '', { channelKey });
     if (st.mentions.length > 9 && mentionCount > 0 &&
         !reasons.some(r => r.startsWith('mention spam')))
       reasons.push('mention spam (repeated mentions)');
@@ -139,7 +145,7 @@ export default {
       /\.(png|jpe?g|webp|gif|mp4|mov|webm)$/i.test(a.name || ''));
     if (progId && msg.channel.id === progId && !hasMedia) {
       queueDelete(ctx, msg, ['progress is photo/video only']);
-      msg.author.send(`Sending messages in <#${progId}> is not allowed. That channel is only for proof photos and videos.`).catch(() => {});
+      msg.author.send('Sending messages in #progress is not allowed. That channel is only for proof photos and videos.').catch(() => {});
       return false;
     }
     if (isFlooding(st.times, now)) reasons.push('message flood');
