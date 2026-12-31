@@ -2,7 +2,7 @@ import { Events } from 'discord.js';
 import { FORUMS, HELPER_ROLE, SUPPORTER_BUMPS, isBumpSuccess } from '../lib/forum.js';
 import { missedJoins, mergeHelperCounts, mergeStreak, unseenBumps, streakFromDates } from '../lib/catchup.js';
 import { STREAK_EPOCH, migrateStreakEpoch, hasProgressPhoto } from '../lib/streak.js';
-import { syncAllRankRoles, syncRankRoleFor, grantAutoRoles } from '../lib/autorole.js';
+import { syncMemberRole, grantAutoRoles } from '../lib/autorole.js';
 import { isMeaningful } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
 import { DISBOARD_BOT_ID } from '../lib/moderation.js';
@@ -10,10 +10,10 @@ import { welcomeApi } from './welcome.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
 
-// Offline catch-up: work missed while the bot was offline is
-// reconciled when it comes back. Runs once on boot (after
-// bootsetup/supporter/forum/sticky have had their turn) from
-// server history: rank roles, helper counts/roles, DISBOARD
+// Offline catch-up: bot offline gaya, phir online aaya -> jo kaam miss
+// hua woh khud kar le. Runs once on boot (after bootsetup/levels/
+// supporter/forum/sticky have had their turn) and reconciles from
+// server history: @member, helper counts/roles, DISBOARD
 // bump supporter count, streaks, missed-join welcomes. Forum timers,
 // stickies already reconcile on boot in their own module
 // (forum sweep, sticky repost). Everything here
@@ -26,8 +26,8 @@ async function grantAnnounced(member, key, ctx, why) {
   const r = ctx.roleOf(member.guild, key);
   if (!r || member.roles.cache.has(r.id)) return false;
   if (!await member.roles.add(r, why).then(() => true).catch(() => false)) return false;
-  const news = ctx.channelOf(member.guild, 'news');
-  if (news?.isTextBased()) await news.send(cardPayload(ctx, {
+  const lvl = ctx.channelOf(member.guild, 'news');
+  if (lvl?.isTextBased()) await lvl.send(cardPayload(ctx, {
     allowedMentions: { parse: [], users: [member.id] }, content: `${member}`,
     title: 'role earned',
     desc: `${ctx.SEP}\n\n**${member.user.username}** earned the **${r.name}** role\n\n${ctx.SEP}\n\n» ${why}\n\nThank you for helping Desire grow.\n\n${ctx.SEP}` })).catch(() => {});
@@ -58,21 +58,16 @@ async function reconcile(ctx) {
     await guild.members.fetch().catch(() => {});
     const humans = [...guild.members.cache.values()].filter(m => !m.user.bot);
 
-    // 1. Rank roles: exactly one per human, matching XP (rank
-    // role is the base role; no member role anymore).
-    await step('rank roles', async () => {
-      const res = await syncAllRankRoles(humans,
-        (m) => db.users[m.id]?.xp || 0);
-      for (const e of res.errors.slice(0, 5)) errors.push(`rank sync ${e}`);
-      return res.fixed ? `rank role synced for ${res.fixed}` : null;
+    // 1. Autoroles: @member for everyone. Rank roles sync in game module.
+    await step('member roles', async () => {
+      const res = await syncMemberRole(humans, ctx.roleOf);
+      return res.granted ? `@member to ${res.granted}` : null;
     });
     // 2. Missed joins while offline: autorole + the same welcome.
     await step('missed joins', async () => {
       const missed = missedJoins(humans, db.catchup.lastSeenAt, db.catchup.welcomed);
       for (const m of missed) {
         await grantAutoRoles(m, ctx.roleOf);
-        // Returning member with XP: correct E to their real rank.
-        await syncRankRoleFor(m, db.users[m.id]?.xp || 0);
         await welcomeApi.send(m);
         db.catchup.welcomed = [...db.catchup.welcomed.slice(-499), m.id];
         await ctx.log(guild, 'member joined (catch-up)',
@@ -127,7 +122,7 @@ async function reconcile(ctx) {
       }
       return null;
     });
-    await step('mentor roles', async () => {
+    await step('helper roles', async () => {
       let granted = 0;
       for (const [id, scanned] of Object.entries(helperScan)) {
         const rec = ctx.user(id);
@@ -135,11 +130,11 @@ async function reconcile(ctx) {
         const member = guild.members.cache.get(id);
         if (!member) continue;
         for (const f of earned)
-          if (HELPER_ROLE[f] && await grantAnnounced(member, HELPER_ROLE[f], ctx,
+          if (await grantAnnounced(member, HELPER_ROLE[f], ctx,
             `${rec.forumHelp[f]} helpful replies in #${f}`)) granted++;
       }
       ctx.save();
-      return granted ? `${granted} mentor role(s) granted` : null;
+      return granted ? `${granted} helper role(s) granted` : null;
     });
     await step('streaks', async () => {
       let changed = 0;
@@ -208,7 +203,7 @@ export default {
   name: 'catchup',
   register(ctx) {
     ctx.client.once(Events.ClientReady, () => {
-      // After bootsetup/supporter/forum/sticky boot work.
+      // After bootsetup/levels/supporter/forum/sticky boot work.
       setTimeout(() => reconcile(ctx).catch(e => logger.error('catch-up', 'catch-up', e.message)), 40_000);
       // Heartbeat: while online, lastSeenAt keeps moving.
       setInterval(() => {

@@ -7,7 +7,7 @@ import { logger } from './lib/logger.js';
 // sustained chat can never starve persistence, and tmp+rename keeps the
 // file atomic (a crash mid-write leaves the old db intact).
 const FILE = process.env.DATA_FILE || 'data/db.json';
-const empty = () => ({ users: {}, sticky: {}, rules: {}, tickets: {}, warnings: {}, forums: {}, greeted: [], bumpMsgs: [] });
+const empty = () => ({ users: {}, sticky: {}, rules: {}, tickets: {}, warnings: {}, forums: {}, embeds: {}, guilds: {}, greeted: [], bumpMsgs: [] });
 let db = empty(), timer = null, dirtySince = 0, writing = false, redirty = false;
 const loadFile = (f) => {
   const parsed = JSON.parse(readFileSync(f, 'utf8'));
@@ -20,7 +20,7 @@ try {
   if (existsSync(FILE)) db = loadFile(FILE);
   // Daily feature removed: drop its saved state, keep everything else.
   delete db.lastDailyPost;
-  db.greeted ??= [];
+  db.embeds ??= {}; db.guilds ??= {}; db.greeted ??= [];
   // One bad record must never wipe the whole DB: drop only the
   // broken records, keep everyone else.
   if (!db.users || typeof db.users !== 'object' || Array.isArray(db.users))
@@ -34,7 +34,7 @@ try {
     // Prune fully-empty records (created by lookups): they only
     // slow the leaderboard and bloat the file.
     const g = rec.game || {};
-    if (!rec.xp && !g.goals?.length && !g.goal &&
+    if (!rec.xp && !g.goals?.length && !g.goal && !(g.coins > 0) &&
         !rec.progressStreak?.count && !rec.bumps && !rec.firstCommandSeen &&
         !Object.keys(rec.warnings || {}).length)
       delete db.users[id];
@@ -42,7 +42,7 @@ try {
 } catch (e) {
   // Corrupt main file: keep it aside for inspection and fall
   // back to the rolling backup instead of wiping every member's
-  // XP/quests by starting empty.
+  // XP/coins/quests by starting empty.
   logger.error('bot', 'db load failed, trying backup:', e.message);
   try { renameSync(FILE, FILE + '.corrupt-' + Date.now()); } catch {}
   try {

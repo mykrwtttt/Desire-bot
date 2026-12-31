@@ -1,7 +1,7 @@
 // Stateless boot: the Discord server is the source of truth, so moving
 // hosts (Actions -> HostMyBot, fresh disk, token only) loses nothing.
 // Rules/sticky messages are found by scanning channel history/pins,
-// supporter counts are rebuilt by scanning
+// levels seed from level roles, supporter counts are rebuilt by scanning
 // help/resources forums, open tickets are rediscovered from channels.
 // Local data is only needed for streak / warnings / exact XP.
 export function findOwnEmbed(messages, botId, titles) {

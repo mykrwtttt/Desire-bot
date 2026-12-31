@@ -6,14 +6,18 @@ import { BUMP_STICKY_B64, INTRO_STICKY_B64, PROGRESS_STICKY_B64,
 import { RESOURCES_BANNER_B64,
   PARTNER_BANNER_B64, CMDS_BANNER_B64 } from '../lib/cardAssetsBanners2.js';
 import { logger } from '../lib/logger.js';
-import { linkButton } from '../lib/ui.js';
+import { linkButton, PANEL_COLORS } from '../lib/ui.js';
 
 // Sticky embeds in #intro, #progress and #bump. Posted on boot,
-// after setup-on-boot has run) and reposted at
+// after setup-on-boot has had time to create/fix channels) and reposted at
 // the bottom as the channel moves. Old sticky is deleted, never duplicated:
 // tracked id in data + history scan for own sticky title on boot.
 // LOOP GUARD (solitary incident): ignore own/webhook/other-bot messages
 // except DISBOARD bump reply, plus per-channel cooldown.
+// Saved sticky text (data/config.json) from older Hinglish versions must
+// never override the English defaults.
+const HINGLISH = /\b(hai|karo|kar|rha|raha|wala|wali|subah|raat|aaj|kal|bhi|aur|tum|kuch|koi|roz|abhi|phir|chahiye|bina|saath|liye|gaya|gayi|mila|ni|bhai|dost|samajh|theek|accha|hota|hoti|karna|karke|sirf|kyunki|lekin|agar|yaha|waha|kabhi|hamesha)\b/i;
+const cleanText = (t) => (t && !HINGLISH.test(t) ? t : '');
 // Progress, bump and intro stickies are the photo card ONLY (da,
 // 2026-12-30): one image embed, no duplicate text above/under
 // it. The cards themselves carry every word; the bump card's
@@ -22,6 +26,10 @@ import { linkButton } from '../lib/ui.js';
 // reused on every sticky refresh; the message still edits/reposts
 // in place exactly like the other stickies, never duplicated.
 let progressBanner = null, bumpBanner = null, introBanner = null;
+const stickyCardPayload = (ctx, key, title, desc) => ({
+  allowedMentions: { parse: [] },
+  embeds: [ctx.embed(title, desc)],
+});
 // Progress card is da's finished image, sent as-is (2026-12-30).
 const progressBannerFile = () => ({
   attachment: progressBanner ??= Buffer.from(PROGRESS_STICKY_B64, 'base64'),
@@ -39,23 +47,23 @@ const TITLES = {
   progress: 'your daily progress',
 };
 // Channel/forum banners (da, 2026-12-30): embed image only, no
-// mention. Embed color is the one EMBED_COLOR everywhere
-// (da, 2026-12-31). Cmds is PINNED
+// mention, embed color matching its own picture. Cmds is PINNED
 // ON BOOT ONLY — never sticky-reposted. Forums cannot take a
 // sticky message, so the banner is a pinned, locked thread
 // created on boot only if missing. Chat/news banners were
 // removed as pointless (da, 2026-12-30): boot deletes the bot's
 // own old pinned banner messages there, nothing else.
 const BANNERS = {
-  cmds: { b64: CMDS_BANNER_B64, file: 'cmds-banner.webp' },
+  cmds: { b64: CMDS_BANNER_B64, file: 'cmds-banner.webp',
+    color: PANEL_COLORS.cmds },
   advice: { b64: ADVICE_BANNER_B64, file: 'advice-banner.webp',
-    thread: 'Ask for advice — start here' },
+    color: PANEL_COLORS.advice, thread: 'Ask for advice — start here' },
   help: { b64: HELP_FORUM_BANNER_B64, file: 'help-banner.webp',
-    thread: 'Need help? — start here' },
+    color: PANEL_COLORS.helpForum, thread: 'Need help? — start here' },
   resources: { b64: RESOURCES_BANNER_B64, file: 'resources-banner.webp',
-    thread: 'Resources — start here' },
+    color: PANEL_COLORS.resources, thread: 'Resources — start here' },
   partner: { b64: PARTNER_BANNER_B64, file: 'partner-banner.webp',
-    thread: 'Partners — start here' },
+    color: PANEL_COLORS.partner, thread: 'Partners — start here' },
 };
 // Retired banner files: only the bot's own pinned messages
 // carrying these are deleted on boot (chat/news cleanup).
@@ -64,7 +72,8 @@ const RETIRED_BANNERS = { chat: 'chat-banner.webp',
 const bannerPayload = (ctx, key) => ({
   allowedMentions: { parse: [] },
   embeds: [ctx.embed('', '', { author: false,
-    image: `attachment://${BANNERS[key].file}` })],
+    image: `attachment://${BANNERS[key].file}`,
+    color: BANNERS[key].color })],
   files: [{ attachment: Buffer.from(BANNERS[key].b64, 'base64'),
     name: BANNERS[key].file }],
 });
@@ -161,14 +170,14 @@ export default {
     return null;
   },
   payloadFor(channel) {
-    const { embed } = this.ctx;
+    const { config, SEP, embed } = this.ctx;
     const key = this.keyFor(channel);
     if (key === 'bump')
       // Photo embed only: a single image embed, no text above it,
       // plus the one clickable Top.gg vote button under it.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
-          image: 'attachment://bump-sticky.webp' })],
+          image: 'attachment://bump-sticky.webp', color: PANEL_COLORS.bump })],
         files: [bumpBannerFile()],
         components: this.ctx.buttons
           ? this.ctx.buttons([linkButton('Vote on Top.gg', TOPGG_VOTE_URL)])
@@ -177,13 +186,13 @@ export default {
       // Photo embed only: a single image embed, nothing else.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
-          image: 'attachment://intro-sticky.webp' })],
+          image: 'attachment://intro-sticky.webp', color: PANEL_COLORS.intro })],
         files: [introBannerFile()] };
     if (key === 'progress')
       // Photo embed only: a single image embed, nothing else.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
-          image: 'attachment://progress-sticky.webp' })],
+          image: 'attachment://progress-sticky.webp', color: PANEL_COLORS.progress })],
         files: [progressBannerFile()] };
     return null;
   },

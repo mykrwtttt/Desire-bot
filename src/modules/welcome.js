@@ -1,45 +1,67 @@
-import { Events } from 'discord.js';
+import { Events, PermissionFlagsBits } from 'discord.js';
 
-import { grantAutoRoles, syncRankRoleFor } from '../lib/autorole.js';
+import { grantAutoRoles } from '../lib/autorole.js';
 import { welcomeCardPng } from '../lib/playerCard.js';
+import { savedTemplate } from '../lib/embedBuilder.js';
+import { templatePayload } from './embedBuilder.js';
 import { cardPayload } from '../lib/cardReply.js';
+import { PANEL_COLORS } from '../lib/ui.js';
+import { rankForLevel } from '../lib/game.js';
+import { levelFromXp } from '../lib/xp.js';
 
-// Welcome (da, 2026-12-29 gamified): ONE channel message — mention
-// on top, welcome card below it, no repeated welcome text.
-// Never auto-deleted. Plus exactly ONE DM with the same card.
+// Welcome (da, 2026-12-29 gamified): ONE channel message — mention +
+// banner embed + quest buttons together, no repeated welcome text
+// (banner says "Congratulations on becoming a Player", embed says
+// welcome + first quest). Never auto-deleted.
+// Plus exactly ONE DM guide embed with the same banner.
 // Leave: DM embed only, never in #chat. Autorole + join/leave log.
 // No plain-text message beside the embed, no title emoji, no timestamp.
-let sendWelcomeFn;
+// Discord's own system join message is suppressed in bootsetup.
+// Admin /welcome-test and /leave-test simulate the same messages for the
+// invoker (or a chosen member) without roles or real join/leave logs.
+let sendWelcomeFn, sendLeaveFn, isAdminFn;
 // Catch-up module reuses the exact same welcome for missed joins.
 export const welcomeApi = { send: (member) => sendWelcomeFn?.(member) };
 export default {
   name: 'welcome',
   commands: [],
   register(ctx) {
-    const { client, config, SEP, roleOf, channelOf, log, isEnabled, getDb, save } = ctx;
+    const { client, config, embed, SEP, roleOf, channelOf, log, isEnabled, isOwner, getDb, save } = ctx;
     const welcomed = new Map(); // memberId -> ts, duplicate-event guard
     const joinTimes = []; // mass-join/raid flood guard
+    const mention = (guild, key) => {
+      const ch = channelOf(guild, key);
+      return ch ? `<#${ch.id}>` : `#${key}`;
+    };
+    const vars = (member) => ({ user: `<@${member.id}>`,
+      username: member.user.username, server: member.guild.name,
+      count: member.guild.memberCount,
+      streak: getDb().users?.[member.id]?.streak ?? 0 });
     async function sendWelcome(member) {
       const g = member.guild;
       const ch = channelOf(g, 'welcome') || channelOf(g, 'intro');
-      // da flow (2026-12-31): mention on top, WELCOME TO
-      // DESIRE card below it — big pfp circle, name bar only.
+      // da flow (2026-12-30): mention on top, his WELCOME TO
+      // DESIRE panel below it (pfp, name, Member #, @handle).
       let avatar = null;
       try {
-        const url = member.user.displayAvatarURL?.({ extension: 'png', size: 512 });
+        const url = member.user.displayAvatarURL?.({ extension: 'png', size: 256 });
         if (url) {
           const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
           if (res.ok) avatar = Buffer.from(await res.arrayBuffer());
         }
       } catch { /* placeholder initial on the card */ }
+      const rec = getDb().users?.[member.id];
+      const returning = !!(rec?.game?.goals?.length || rec?.xp > 0);
       const card = { attachment: welcomeCardPng(
-        { username: member.user.username, avatar }),
+        { username: member.user.username, avatar, returning,
+          memberCount: g.memberCount,
+          rank: rankForLevel(levelFromXp(rec?.xp || 0)) }),
         name: 'welcome.png' };
       // Photo embed only: mention on top, card below — no
       // footer/text repeating what the card already says.
       const payload = { content: `${member}`,
         embeds: [ctx.embed('', '', { author: false,
-          image: 'attachment://welcome.png' })],
+          image: 'attachment://welcome.png', color: PANEL_COLORS.welcome })],
         files: [card],
         allowedMentions: { parse: [], users: [member.id] } };
       if (ch?.isTextBased())
@@ -50,6 +72,12 @@ export default {
     }
 
     async function sendLeave(member) {
+      const saved = savedTemplate(getDb(), 'leave');
+      if (saved) {
+        await member.send(templatePayload(ctx, 'leave', saved, vars(member), member))
+          .catch(() => {});
+        return;
+      }
       // DM only — nothing is posted in #chat when someone leaves.
       await member.send(cardPayload(ctx, { title: 'See you again',
         desc: `${SEP}\n\nSad to see you go. The door stays open.\n\n` +
@@ -61,6 +89,9 @@ export default {
     }
 
     sendWelcomeFn = sendWelcome;
+    sendLeaveFn = sendLeave;
+    isAdminFn = (member) => !!member &&
+      (isOwner(member) || member.permissions.has(PermissionFlagsBits.Administrator));
 
     client.on(Events.GuildMemberAdd, async (member) => {
       if (!isEnabled('welcome') || member.user.bot || member.pending) return; // screening first
@@ -79,11 +110,8 @@ export default {
       save();
       for (const [id, ts] of welcomed) if (now - ts > 3_600_000) welcomed.delete(id);
       const auto = await grantAutoRoles(member, roleOf);
-      // Rank E is the base role; a returning member with XP gets
-      // corrected to their real rank + "[E Rank]" nickname now.
-      await syncRankRoleFor(member, getDb().users?.[member.id]?.xp || 0);
       if (auto.errors.length)
-        await log(member.guild, 'auto rank role failed',
+        await log(member.guild, 'auto member role failed',
           `» **Member:** ${member.user.tag} (${member.id})\n\n» ${auto.errors.join('\n\n» ')}`, 'join');
       // Raid/mass join: roles + log still happen, welcome cards
       // pause so the channel is not flooded.
@@ -102,10 +130,9 @@ export default {
         db.catchup.welcomed = [...db.catchup.welcomed.slice(-499), newM.id];
       save();
       const auto = await grantAutoRoles(newM, roleOf);
-      await syncRankRoleFor(newM, getDb().users?.[newM.id]?.xp || 0);
       await sendWelcome(newM);
       if (auto.errors.length)
-        await log(newM.guild, 'auto rank role failed',
+        await log(newM.guild, 'auto member role failed',
           `» **Member:** ${newM.user.tag} (${newM.id})\n\n» ${auto.errors.join('\n\n» ')}`, 'join');
       await log(newM.guild, 'member joined',
         `» **Member:** ${newM.user.tag} (${newM.id}) passed screening\n\n» **Members now:** ${newM.guild.memberCount}`, 'join');

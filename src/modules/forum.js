@@ -20,15 +20,15 @@ async function grantRole(member, key, ctx, why) {
   const r = ctx.roleOf(member.guild, key);
   if (!r || member.roles.cache.has(r.id)) return false;
   if (!await member.roles.add(r, why).then(() => true).catch(() => false)) return false;
-  const news = ctx.channelOf(member.guild, 'news');
-  if (news?.isTextBased()) await news.send(cardPayload(ctx, {
+  const lvl = ctx.channelOf(member.guild, 'news');
+  if (lvl?.isTextBased()) await lvl.send(cardPayload(ctx, {
     content: `${member}`, allowedMentions: userMentions([member.id]),
     title: 'role earned',
     desc: `${ctx.SEP}\n\n**${member.user.username}** earned the **${r.name}** role\n\n${ctx.SEP}\n\n» ${why}\n\nThank you for helping Desire grow.\n\n${ctx.SEP}` })).catch(() => {});
   await ctx.log(member.guild, 'role earned', `» **Member:** ${member.user.tag}\n\n» **Role:** ${r.name}\n\n» ${why}`, 'mod');
   return true;
 }
-// Shared by the timer sweep: posting the prompt
+// Shared by the timer sweep and staff force commands: posting the prompt
 // resets every lifecycle timer from now (7d no-reply close, 7d re-ask).
 async function ask(thread, ctx, forum) {
   const db = ctx.getDb(); db.forums ??= {};
@@ -83,7 +83,7 @@ async function pingPartnerWaiters(thread, ctx) {
     content: ping.map(id => `<@${id}>`).join(' '),
     allowedMentions: userMentions(ping),
     title: 'partner waitlist',
-    desc: `${ctx.SEP}\n\n» A new partner search just appeared here, and you were waiting for a match. Say hello and grow together.\n\n» Found someone already? Answer **No** when the bot checks in on your partner post and it stops mentioning you.\n\n${ctx.SEP}` }))
+    desc: `${ctx.SEP}\n\n» A new partner search just appeared here, and you were waiting for a match. Say hello and grow together.\n\n» Found someone already? Use \`/partner found\` and the bot stops mentioning you.\n\n${ctx.SEP}` }))
     .then(() => true).catch(() => false);
   if (sent) markPartnerWaitersPinged(db, ping);
   ctx.save();
@@ -130,7 +130,7 @@ async function sweep(ctx) {
         // offline when the post was made.
         if (f === 'partner' && thread.ownerId) {
           const owner = await guild.members.fetch(thread.ownerId).catch(() => null);
-          if (owner) await addLooking(owner, ctx, 'Posted in the partner forum');
+          if (owner) await addLooking(owner, ctx, 'Posted in #partner');
         }
       }
       // Catch-up: db lost but bot already asked -> restore stage from
@@ -207,7 +207,7 @@ export default {
       // other members' partner mentions can reach them too.
       if (forum === 'partner') {
         const owner = await thread.guild.members.fetch(thread.ownerId).catch(() => null);
-        if (owner) await addLooking(owner, ctx, 'Posted in the partner forum');
+        if (owner) await addLooking(owner, ctx, 'Posted in #partner');
         // Posting is opting in: waiters hear about this search,
         // and this searcher waits for the next one too.
         await pingPartnerWaiters(thread, ctx).catch(() => {});
@@ -235,7 +235,7 @@ export default {
     if (!dailyCap(rec, 'helpDay', istDateString(), 10)) return true;
     rec.lastHelpHash = hash;
     const { count, earned } = countContribution(rec, forum); ctx.save();
-    if (earned && msg.member && HELPER_ROLE[forum]) await grantRole(msg.member, HELPER_ROLE[forum], ctx, `${count} helpful replies in #${forum}`);
+    if (earned && msg.member) await grantRole(msg.member, HELPER_ROLE[forum], ctx, `${count} helpful replies in #${forum}`);
     return true;
   },
   async onButton(interaction, ctx) {
@@ -269,7 +269,7 @@ export default {
       await thread.send(cardPayload(ctx, {
         content: `<@${st.owner}>`, allowedMentions: userMentions([st.owner]),
         title: 'do you still need help?',
-        desc: `${ctx.SEP}\n\n» **Yes** — we will bring mentors here\n\n» **No** — we will check again in 7 days\n\n${ctx.SEP}`,
+        desc: `${ctx.SEP}\n\n» **Yes** — we will bring helpers here\n\n» **No** — we will check again in 7 days\n\n${ctx.SEP}`,
         components: buttons('need') })).catch(() => {});
       return true;
     }

@@ -3,8 +3,7 @@ export const FORUMS = ['help', 'resources', 'partner'];
 // Lifecycle prompts run in #help and #partner only. #resources is a library:
 // no resolved prompt, no helper mentions there.
 export const LIFECYCLE_FORUMS = ['help', 'partner'];
-// Resources has no role (da, 2026-12-31): it only counts toward supporter.
-export const HELPER_ROLE = { help: 'mentor', partner: 'partner-guide' };
+export const HELPER_ROLE = { help: 'help-helper', resources: 'resources-helper', partner: 'partner-helper' };
 export const HELPER_TARGET = 10;      // consistent contributions in one forum
 export const SUPPORTER_BUMPS = 5;     // DISBOARD bumps -> supporter role
 export const WAIT_MS = 7 * 24 * 60 * 60 * 1000;
@@ -52,7 +51,7 @@ export function dueAction(state, now) {
 }
 // Choice roles = onboarding picks (country, interests, goals...). Earned /
 // structural roles never count toward a match.
-const NON_CHOICE = /^(everyone|rank\s*(e|d|c|b|a|s|ss)|updates|supporter|mod|admin|owner|bump|lvl\s*\d+|level\s*\d+|mentor|partner guide|.*\bhelper\b.*|looking for (a )?partner|partner)$/i;
+const NON_CHOICE = /^(everyone|member|updates|supporter|mod|admin|owner|bump|lvl\s*\d+|level\s*\d+|.*\bhelper\b.*|looking for (a )?partner|partner)$/i;
 export function isChoiceRole(name) {
   return !!name && !NON_CHOICE.test(String(name).trim());
 }
@@ -73,8 +72,8 @@ export function rankMatches(members, ownerId, ownerRoles = [], n = 3) {
 export function pickHelpers(members, ownerId, ownerRoles = [], n = 3) {
   return rankMatches(members, ownerId, ownerRoles, n);
 }
-// One prompt definition shared by the timer sweep, so
-// wording/buttons/timers can never drift apart.
+// One prompt definition shared by the timer sweep, staff force commands and
+// test previews, so wording/buttons/timers can never drift apart.
 export function promptSpec(forum) {
   return forum === 'partner'
     ? { stage: 'partner', kind: 'partner', title: 'are you still looking for a partner?',
@@ -82,5 +81,13 @@ export function promptSpec(forum) {
         flow: '» **Yes** — looking-for-partner members are mentioned, online and best match first, offline only if nobody is online\n\n» **No** — looking-for-partner role removed, post closed\n\n» **No reply for 7 days** — post closes, role stays' }
     : { stage: 'resolved', kind: 'resolved', title: 'is your issue resolved?',
         lines: '» **Yes** — we close this post\n\n» **No** — tell us, and we will get help to you',
-        flow: '» **Yes** — post closes\n\n» **No** — bot asks if you still need help; **Yes** mentions 2–3 mentors, online and best match first, offline only if nobody is online; **No** waits 7 days and asks again\n\n» **No reply for 7 days** — post closes' };
+        flow: '» **Yes** — post closes\n\n» **No** — bot asks if you still need help; **Yes** mentions 2–3 helpers, online and best match first, offline only if nobody is online; **No** waits 7 days and asks again\n\n» **No reply for 7 days** — post closes' };
+}
+// Staff force target check. Returns an error line, or null when forceable.
+export function forceTargetError(forum, target) {
+  if (!target?.isThread) return `Run this inside a #${forum} post, or pick one with the thread option.`;
+  if (target.parentForum !== forum) return `That post is not in #${forum}.`;
+  if (target.archived) return 'That post is archived. Reopen it first.';
+  if (target.locked) return 'That post is locked. Unlock it first.';
+  return null;
 }

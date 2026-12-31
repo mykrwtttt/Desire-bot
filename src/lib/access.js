@@ -1,17 +1,14 @@
 // Central command access + cooldown + mention policy.
 //
-// Exactly 11 slash commands (da, 2026-12-31 simplification): 6 member,
-// 3 staff (merged warn/ban/timeout), 2 admin (xp, quest-change).
-// Slash only — there is no prefix. One table drives slash visibility
-// (default_member_permissions in commands.js) and the handler-side gate
-// in index.js. Discord's default_member_permissions only controls
-// visibility; canUseCommand() is the real gate and runs again for every
-// invocation.
+// One table drives slash visibility checks in tests, handler-side gates in
+// index.js, prefix gates, and the audit table. Discord's
+// default_member_permissions only controls visibility; canUseCommand() is
+// the real gate and runs again for every slash/context/prefix invocation.
 //
 // Cooldowns are in-memory by design: a restart clears them. That is safe
-// here because durable limits (ticket 10 min / 3 per day, forum
-// lifecycle timers) live in the store/server state, while these
-// cooldowns only stop command/mention spam bursts.
+// here because durable limits (ticket 10 min / 3 per day, partner role
+// state, forum lifecycle timers) live in the store/server state, while
+// these cooldowns only stop command/mention spam bursts.
 export const NO_MENTIONS = Object.freeze({ parse: [] });
 export const userMentions = (ids) => ({ parse: [], users: [...new Set(ids.filter(Boolean))] });
 export const withNoMentions = (payload) => {
@@ -23,15 +20,19 @@ export const withNoMentions = (payload) => {
 // default_member_permissions format. Handler checks use the same bits via
 // member.permissions.has(BigInt(bit)) / discord.js PermissionFlagsBits.
 export const PERM = {
+  KickMembers: '2',
   BanMembers: '4',
   Administrator: '8',
+  ManageChannels: '16',
+  ManageGuild: '32',
+  ManageMessages: '8192',
   ModerateMembers: '1099511627776',
 };
 
 // tier: member = any guild member; staff = mod/admin role or Administrator
 // or guild owner, plus the matching Discord permission below; admin =
 // Administrator, admin role, or guild owner.
-// cooldown: seconds per user (see cooldownKey for target/subcommand scoping).
+// cooldown: seconds per user (see cooldownKey for target/group scoping).
 // mentions: who the bot may ping as a result; 'none' means parse: [].
 const M = (cooldown, mentions = 'none', extra = {}) =>
   ({ tier: 'member', cooldown, mentions, ...extra });
@@ -42,23 +43,42 @@ const A = (cooldown, mentions = 'none', extra = {}) =>
 
 export const COMMAND_ACCESS = {
   // Member commands.
-  quest: M(10),
-  profile: M(20, 'none', { target: true }),
+  ping: M(10),
+  help: M(10),
+  stats: M(15),
+  profile: M(20, 'none', { target: true, subcommand: true }),
   leaderboard: M(30),
   streak: M(20, 'none', { target: true, subcommand: true }),
-  help: M(10),
+  partner: M(300, 'none', { group: 'partner' }), // toggle: looking/found share it
+  supporter: M(20),
+  quest: M(10, 'none', { subcommand: true }),
+  'quest-list': M(10, 'none', { subcommand: true }),
+  coins: M(10, 'none', { subcommand: true }),
+  guild: M(15, 'none', { subcommand: true }),
   report: M(60, 'ticket owner only; staff see ticket channel', { group: 'report' }),
+  translate: M(10, 'none', { group: 'translate' }),
+  'Translate to English': M(10, 'none', { group: 'translate' }),
 
-  // Staff / mod commands, merged with subcommands. Cooldowns are
-  // anti-double-click, keyed by subcommand + target so urgent work on a
-  // different target (or the reverse action) never waits.
-  warn: S(PERM.ModerateMembers, 5, 'warned user by DM only', { target: true, subcommand: true }),
-  ban: S(PERM.BanMembers, 5, 'none', { target: true, subcommand: true }),
-  timeout: S(PERM.ModerateMembers, 5, 'none', { target: true, subcommand: true }),
+  // Staff / mod commands. Cooldowns are anti-double-click, keyed by
+  // target/channel where urgent work on a different target must not wait.
+  purge: S(PERM.ManageMessages, 10, 'none', { channel: true }),
+  ban: S(PERM.BanMembers, 5, 'none', { target: true }),
+  kick: S(PERM.KickMembers, 5, 'none', { target: true }),
+  timeout: S(PERM.ModerateMembers, 5, 'none', { target: true }),
+  untimeout: S(PERM.ModerateMembers, 5, 'none', { target: true }),
+  warn: S(PERM.ModerateMembers, 5, 'warned user by DM only', { target: true }),
+  warnings: S(PERM.ManageMessages, 10, 'none', { target: true, subcommand: true }),
+  slowmode: S(PERM.ManageChannels, 5, 'none', { channel: true }),
+  lock: S(PERM.ManageChannels, 5, 'none', { channel: true }),
+  unlock: S(PERM.ManageChannels, 5, 'none', { channel: true }),
+  announce: S(PERM.ManageMessages, 30, '@updates role only when ping:updates is chosen'),
 
   // Admin / owner commands.
-  xp: A(5, 'none', { target: true, subcommand: true }),
-  'quest-change': A(10, 'none', { target: true }),
+  xp: A(5, 'none', { target: true }),
+  setlevel: A(5, 'none', { target: true }),
+  level: A(5, 'none', { target: true, subcommand: true }),
+  'quest-test': A(5),
+  embed: S(PERM.ManageGuild, 10, 'none'), // Mimu-style builder, staff + Manage Server
 };
 
 export const accessFor = (command) => COMMAND_ACCESS[command] || null;
@@ -71,8 +91,9 @@ const hasPerm = (member, bit) => {
 // member: guild member (or null). isOwner/isStaff/hasAdminRole come from
 // ctx so role-name resolution stays in one place. A matching Discord
 // permission alone is NOT enough for staff commands: the member must also
-// be staff (mod/admin role, Administrator, or owner). Admin/owner bypass
-// the matching-permission check for staff commands.
+// be staff (mod/admin role, Administrator, or owner). That closes the old
+// prefix hole where the mod role alone could ban / lock / slowmode even
+// though the role does not carry BanMembers / ManageChannels.
 export function canUseCommand(command, member, { isOwner, isStaff, hasAdminRole } = {}) {
   const access = accessFor(command);
   if (!access || !member) return false;
@@ -94,8 +115,8 @@ export function denialText(command) {
 }
 
 // Cooldown key: user + group/command (+ subcommand, target, channel as
-// the table says), so merged subcommands and different targets do not
-// share one cooldown.
+// the table says). Partner looking/found share a
+// group key so alternating commands cannot dodge the cooldown.
 export function cooldownKey(command, { userId, targetId, channelId, subcommand } = {}) {
   const access = accessFor(command) || {};
   const parts = [access.group || command, userId || 'unknown'];

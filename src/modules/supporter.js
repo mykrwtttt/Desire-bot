@@ -1,15 +1,18 @@
 import { Events } from 'discord.js';
 import { bumpSupporter, supporterProgress } from '../lib/supporter.js';
+import { progressBar } from '../lib/ui.js';
 import { mergeSupporterCounts } from '../lib/stateless.js';
 import { isMeaningful, contentHash, dailyCap, threadCap, ageGate } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
+import { cardPayload } from '../lib/cardReply.js';
+import { emptyState, PANEL_COLORS } from '../lib/ui.js';
 import { supporterCardPng } from '../lib/playerCard.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 const threadCounts = new Map();
 
-// Supporter auto-role: 50 help contributions + 3 resources posts.
-// Checked on activity AND on boot for everyone.
+// Supporter auto-role: 50 help contributions + 3 resources posts (targets
+// changeable via /setup). Checked on activity AND on boot for everyone.
 // Never removes a manually granted supporter role.
 const targetOf = (ctx) => ({ helpMessages: ctx.config.supporterHelpTarget, learnPosts: ctx.config.supporterLearnTarget });
 // "30 Dec 2026" in IST, for the panel's Supporter-since line.
@@ -24,7 +27,7 @@ async function supporterPayload(ctx, member, rec, result = null) {
     allowedMentions: { parse: [], users: [member.id] },
     content: `${member}`,
     embeds: [ctx.embed('', '', { author: false,
-      image: 'attachment://supporter.png',
+      image: 'attachment://supporter.png', color: PANEL_COLORS.supporter,
       ...(result ? { footer:
         `Help contributions: ${result.help} · Resources shared: ${result.learn}` }
         : {}) })],
@@ -49,9 +52,9 @@ async function maybeGrant(member, rec, result, ctx, announce = true) {
     .then(() => true).catch(() => false)) return false;
   rec.supporterGranted = true;
   rec.supporterSince ??= istDateString(); ctx.save();
-  const news = ctx.channelOf(member.guild, 'news');
-  if (announce && news?.isTextBased())
-    await news.send(await supporterPayload(ctx, member, rec, result))
+  const lvl = ctx.channelOf(member.guild, 'news');
+  if (announce && lvl?.isTextBased())
+    await lvl.send(await supporterPayload(ctx, member, rec, result))
       .catch(() => {});
   await ctx.log(member.guild, 'supporter earned',
     `» **Member:** ${member.user.tag}\n\n» **Help:** ${result.help} · **Resources:** ${result.learn}`, 'mod');
@@ -59,7 +62,7 @@ async function maybeGrant(member, rec, result, ctx, announce = true) {
 }
 export default {
   name: 'supporter',
-  commands: [], // automatic only — no /supporter command (da, 2026-12-31)
+  commands: ['supporter'],
   register(ctx) {
     ctx.client.once(Events.ClientReady, (c) => {
       setTimeout(async () => {
@@ -137,5 +140,32 @@ export default {
     }
     if (kind === 'help') return; // asking for help is not a help contribution
     await maybeGrant(member, rec, bumpSupporter(rec, kind, targetOf(ctx)), ctx); ctx.save();
+  },
+  async onCommand(interaction, ctx) {
+    const rec = ctx.user(interaction.user.id);
+    const p = supporterProgress(rec, targetOf(ctx));
+    if (p.done) {
+      await interaction.deferReply({ flags: 64 }).catch(() => {});
+      return interaction.editReply(
+        await supporterPayload(ctx, interaction.member, rec, p));
+    }
+    return interaction.reply(cardPayload(ctx, { flags: 64,
+      title: 'supporter progress',
+      lines: [`Help ${Math.min(p.help, p.helpTarget)} / ${p.helpTarget}`,
+        `Resources ${Math.min(p.learn, p.learnTarget)} / ${p.learnTarget}`,
+        p.done ? 'Target complete — the supporter role is yours'
+               : 'Complete both targets = supporter role, automatic'],
+      desc: (!p.help && !p.learn && !p.done
+          ? emptyState('No supporter progress yet.',
+              'help someone in #help or share a resource — progress counts automatically.') + '\n\n'
+          : '') +
+        `${ctx.SEP}\n\n**Help** ${progressBar(p.help, p.helpTarget)} ${Math.min(p.help, p.helpTarget)}/${p.helpTarget}\n\n` +
+        `**Resources** ${progressBar(p.learn, p.learnTarget)} ${Math.min(p.learn, p.learnTarget)}/${p.learnTarget}\n\n${ctx.SEP}\n\n` +
+        (p.done ? '» target complete — the supporter role is yours'
+                : '» complete both targets = supporter role, automatic') +
+        `\n\n${ctx.SEP}`, 
+      components: ctx.buttons && ctx.channelButtons
+        ? ctx.buttons(ctx.channelButtons(interaction.guild,
+            [['Help others', 'help'], ['Share resources', 'resources'], ['Bump server', 'bump']])) : [] }));
   },
 };

@@ -1,11 +1,12 @@
 import { Events, EmbedBuilder } from 'discord.js';
-import { EMBED_COLOR } from '../lib/ui.js';
 import { normalizeKey as norm } from '../lib/shared.js';
+import { PANEL_COLORS } from '../lib/ui.js';
+import { levelProgress } from '../lib/xp.js';
 import { rankUpCardPng } from '../lib/playerCard.js';
 import { logger } from '../lib/logger.js';
 
 // Ranks channel (da, 2026-12-30): ONLY rank-up announcements live
-// here, for rank upgrades only. No pinned info
+// here, like the lvl channel but for rank upgrades. No pinned info
 // card — on boot the bot deletes its own old Ranks card if present
 // and never posts it again. Member messages and rank-up
 // announcements are never touched.
@@ -21,15 +22,20 @@ export function findRanksChannel(guild, ctx) {
 }
 
 // Filled rank-up template photo for a user (avatar fetched live).
+// The XP bar is LEVEL progress (into this level / level span), so
+// the fill and the score stay readable on the card.
 export async function rankUpCardFor(user,
-  { oldRank = '', rank } = {}) {
+  { oldRank = '', rank, level = 0, xp = 0 } = {}) {
+  const prog = levelProgress(xp);
   let avatar = null;
   try {
     const url = user.displayAvatarURL({ extension: 'png', size: 256 });
     const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
     if (res.ok) avatar = Buffer.from(await res.arrayBuffer());
   } catch { /* empty circle stays */ }
-  return rankUpCardPng({ username: user.username, oldRank, rank, avatar });
+  return rankUpCardPng({ username: user.username, level, oldRank,
+    rank, xp: prog.intoLevel, xpNext: prog.intoLevel + prog.neededForNext,
+    avatar });
 }
 
 // Rank upgrade announcement: @user mention on top, then ONE
@@ -41,7 +47,7 @@ export async function announceRankUp(guild, ctx, user, data = {}) {
   const card = await rankUpCardFor(user, data);
   return ch.send({ content: `<@${user.id}>`,
     allowedMentions: { parse: [], users: [user.id] },
-    embeds: [new EmbedBuilder().setColor(EMBED_COLOR)
+    embeds: [new EmbedBuilder().setColor(PANEL_COLORS.rankUp)
       .setImage('attachment://rank-up.png')],
     files: [{ attachment: card, name: 'rank-up.png' }] }).catch(() => null);
 }

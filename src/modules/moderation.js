@@ -1,44 +1,62 @@
 import { PermissionFlagsBits } from 'discord.js';
-import { parseDuration, MAX_TIMEOUT_MS } from '../lib/moderation.js';
+import {
+  PREFIX, parseDuration, MAX_TIMEOUT_MS,
+  purgeBatches, PURGE_MAX, PURGE_OLD_INDIVIDUAL_CAP,
+} from '../lib/moderation.js';
 import { helpPage, helpComponents, parseHelpCustomId, resolveHelpPress } from '../lib/help.js';
 import { addWarning, warningsToShow, clearWarnings } from '../lib/warnings.js';
-import { NO_MENTIONS, denialText, withNoMentions } from '../lib/access.js';
-import { UI_BUTTONS, actionButton } from '../lib/ui.js';
-import { helpCardPng } from '../lib/playerCard.js';
+import { announceTargetError } from '../lib/announce.js';
+import { NO_MENTIONS, denialText, cooldownText, withNoMentions } from '../lib/access.js';
+import { UI_BUTTONS, actionButton, linkButton, PANEL_COLORS } from '../lib/ui.js';
+import { helpCardPng, statsCardPng } from '../lib/playerCard.js';
+import { ensureGame } from '../lib/game.js';
+import { levelFromXp } from '../lib/xp.js';
+import { effectiveStreak } from '../lib/streak.js';
+import { istDateString } from '../lib/social.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
+import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
 
-// Moderation + /help, slash only (da, 2026-12-31 simplification):
-// merged /warn give|show|clear, /ban ban|unban, /timeout set|remove.
-// Staff role AND the matching Discord permission; admin/owner bypass.
-// Every action is logged once to #mod-logs.
+// Moderation + utility, slash AND prefix (!). Hardcoded Desire behaviour:
+// mod/admin role OR the matching Discord permission; guild owner bypasses.
+// Every action is logged once to #mod-logs. Music prefix commands live in music.js.
 const P = PermissionFlagsBits;
 const NEED = {
-  warn: P.ModerateMembers,
-  ban: P.BanMembers,
-  timeout: P.ModerateMembers,
+  purge: P.ManageMessages, ban: P.BanMembers, kick: P.KickMembers,
+  timeout: P.ModerateMembers, untimeout: P.ModerateMembers, warn: P.ModerateMembers,
+  slowmode: P.ManageChannels, lock: P.ManageChannels, unlock: P.ManageChannels,
+  warnings: P.ManageMessages, announce: P.ManageMessages,
 };
+const MOD_COMMANDS = Object.keys(NEED);
 
 // Paginated /help visibility: admin sees Admin page, staff sees Staff
 // page, members never see either (overview included).
-const helpTier = (ctx, member) =>
+const helpLevel = (ctx, member) =>
   ctx.isAdmin?.(member) ? 2 : ctx.isStaff?.(member) ? 1 : 0;
 
 async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), edit = false) {
-  const tier = helpTier(ctx, member);
-  const view = helpPage(tier, page, (key) => ctx.chanMention ? ctx.chanMention(guild, key) : `the ${key} channel`);
-  // Overview = da's HELP card + category selector only
-  // (2026-12-31): no explanation text anywhere in /help.
+  const level = helpLevel(ctx, member);
+  const view = helpPage(level, page);
+  const quickSpecs = view.overview
+    ? [actionButton(UI_BUTTONS.map, 'Server map'),
+       actionButton(UI_BUTTONS.guide, 'Guide'),
+       ...(ctx.channelButtons ? ctx.channelButtons(guild,
+         [['Find a partner', 'partner'], ['Get help', 'help']]) : [])]
+    : (ctx.channelButtons && view.links.length
+        ? ctx.channelButtons(guild, view.links) : []);
+  // Overview = da's HELP panel (2026-12-30): embed image only,
+  // 5 main commands on the panel; category menu below still
+  // opens the full text pages. Other pages stay embed-only text.
   if (view.overview) return {
     ...(edit ? { attachments: [] } : {}),
-    embeds: [ctx.embed('', view.description, { author: false,
-      image: 'attachment://help.png',
+    embeds: [ctx.embed('', '', { author: false,
+      image: 'attachment://help.png', color: PANEL_COLORS.help,
       footer: view.footer })],
     files: [{ attachment: await withRenderSlot(async () => helpCardPng({})),
       name: 'help.png' }],
     components: ctx.buttons
       ? ctx.buttons(...helpComponents({
-          ownerId: member.id, tier, page: view.page, issuedAt }))
+          ownerId: member.id, level, page: view.page, issuedAt, quickSpecs }))
       : [],
     allowedMentions: NO_MENTIONS,
   };
@@ -48,7 +66,7 @@ async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), 
       { footer: view.footer })],
     components: ctx.buttons
       ? ctx.buttons(...helpComponents({
-          ownerId: member.id, tier, page: view.page, issuedAt }))
+          ownerId: member.id, level, page: view.page, issuedAt, quickSpecs }))
       : [],
     allowedMentions: NO_MENTIONS,
   };
@@ -57,7 +75,7 @@ async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), 
 function allowed(ctx, member, cmd) {
   if (!member) return false;
   // Central gate: staff role AND matching Discord permission (admin/owner
-  // bypass). Mod role alone does not ban/timeout without the permission.
+  // bypass). Mod role alone no longer bans/locks without the permission.
   if (ctx.canUse) return ctx.canUse(cmd, member);
   if (ctx.isOwner(member)) return true;
   const need = NEED[cmd];
@@ -78,28 +96,83 @@ function targetProblem(ctx, actor, target, action) {
   return null;
 }
 
+async function doPurge(ctx, channel, amount, filter) {
+  // filter: null (all) | { userId } | { bots: true }
+  let deleted = 0, oldDeleted = 0, scanned = 0;
+  const cutoff = Date.now() - 14 * 86400e3;
+  for (const batchSize of purgeBatches(amount)) {
+    const fetched = await channel.messages.fetch({ limit: 100 }).catch(() => null);
+    if (!fetched?.size) break;
+    // Never purge pinned messages (sticky/entrance/rules).
+    let msgs = [...fetched.values()].filter(m => !m.pinned);
+    scanned += msgs.length;
+    if (filter?.userId) msgs = msgs.filter(m => m.author.id === filter.userId);
+    if (filter?.bots) msgs = msgs.filter(m => m.author.bot);
+    msgs = msgs.slice(0, batchSize);
+    if (!msgs.length) break;
+    const fresh = msgs.filter(m => m.createdTimestamp > cutoff);
+    const old = msgs.filter(m => m.createdTimestamp <= cutoff);
+    for (const m of msgs) ctx.purgeDeletes?.mark(m.id);
+    if (fresh.length === 1) {
+      if (await fresh[0].delete().then(() => true).catch(() => false)) deleted += 1;
+    }
+    else if (fresh.length > 1) {
+      const res = await channel.bulkDelete(fresh, true).catch(() => null);
+      deleted += res?.size ?? 0;
+    }
+    // Older than 14 days: Discord bulk-delete refuses them; delete
+    // individually up to a cap so one purge can't run forever.
+    for (const m of old) {
+      if (oldDeleted >= PURGE_OLD_INDIVIDUAL_CAP) break;
+      if (await m.delete().then(() => true).catch(() => false)) { deleted += 1; oldDeleted += 1; }
+    }
+    if (fetched.size < 100) break;
+    if (!filter && msgs.length < batchSize) break;
+  }
+  return { deleted, oldDeleted, scanned };
+}
+
 export default {
   name: 'moderation',
-  commands: ['help', 'warn', 'ban', 'timeout'],
+  commands: ['help', 'stats', ...MOD_COMMANDS],
 
-  async run(cmd, sub, a, env, ctx) {
-    const { guild, member, reply } = env;
+  // Shared core: slash and prefix both build `a` (args) + `reply`.
+  async run(cmd, a, env, ctx) {
+    const { guild, member, channel, reply } = env;
     const log = (title, desc) => ctx.log(guild, title, desc, 'mod');
-    const ok = (title, desc) => reply(cardPayload(ctx, { title, desc }));
+    const ok = (title, desc, opts, extra = {}) =>
+      reply(cardPayload(ctx, { title, desc, ...extra }), opts);
     const err = (desc) => reply(cardPayload(ctx,
       { title: 'not allowed', desc }));
     if (cmd === 'help')
       return reply(await helpPayload(ctx, guild, member));
+    if (cmd === 'stats') {
+      // YOUR STATS panel (da, 2026-12-30): the member's own
+      // level/XP/coins/streak/quests. Bot uptime/memory stats
+      // no longer show here.
+      const rec = ctx.user(member.id);
+      const g = ensureGame(rec);
+      return reply({
+        allowedMentions: { parse: [] },
+        embeds: [ctx.embed('', '', { author: false,
+          image: 'attachment://stats.png', color: PANEL_COLORS.stats })],
+        files: [{ attachment: await withRenderSlot(async () =>
+            statsCardPng({ level: levelFromXp(rec.xp || 0),
+              xp: rec.xp || 0, coins: g.coins || 0,
+              streak: effectiveStreak(rec.progressStreak || {},
+                istDateString()),
+              questsDone: g.questsDone || 0 })),
+          name: 'stats.png' }],
+      });
+    }
     if (!allowed(ctx, member, cmd))
       return err(denialText(cmd));
-    const reason = String(a.reason || 'no reason given').slice(0, 450);
 
-    // Warning history works by user id, member or not.
-    if (cmd === 'warn' && (sub === 'show' || sub === 'clear')) {
+    if (cmd === 'warnings') {
       const targetUser = a.targetUser;
       if (!targetUser) return err('user not found');
       const db = ctx.getDb();
-      if (sub === 'clear') {
+      if (a.subcommand === 'clear') {
         const cleared = clearWarnings(db, targetUser.id);
         ctx.save();
         await log('warnings cleared',
@@ -120,30 +193,108 @@ export default {
         `Total warnings: **${total}**\n\n${ctx.SEP}\n\n${lines.join('\n\n')}` +
         (hidden ? `\n\n» ${hidden} older warning(s) not shown.` : ''));
     }
-
-    // Unban works for a user who is not in the server, so there is no
-    // member/hierarchy check — just self/bot/owner guards by id.
-    if (cmd === 'ban' && sub === 'unban') {
-      const targetUser = a.targetUser;
-      if (!targetUser) return err('user not found');
-      if (targetUser.id === member.id) return err('you cannot unban yourself');
-      if (targetUser.id === ctx.client.user.id) return err('not me, please');
-      const unbanned = await guild.members.unban(targetUser.id,
-        `${reason} — by ${member.user.tag}`).catch(() => null);
-      if (!unbanned)
-        return err(`**${targetUser.tag}** is not banned, or I could not unban them.`);
-      await log('unban', `» **Member:** ${targetUser.tag} (${targetUser.id})\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
-      return ok('unbanned', `**${targetUser.tag}** has been unbanned.\n\n» Reason: ${reason}`);
+    if (cmd === 'announce') {
+      const target = a.announceChannel || ctx.channelOf(guild, 'news');
+      const ping = a.ping || 'none';
+      const updatesRole = ping === 'updates' ? ctx.roleOf(guild, 'updates') : null;
+      const me = guild.members.me;
+      const perms = target?.permissionsFor?.(me);
+      const problem = announceTargetError({
+        guildId: guild.id,
+        targetGuildId: target?.guildId || target?.guild?.id,
+        isText: !!target?.isTextBased?.(),
+        canSend: !!perms?.has?.(P.SendMessages),
+        canEmbed: !!perms?.has?.(P.EmbedLinks),
+        ping,
+        hasUpdatesRole: !!updatesRole,
+      });
+      if (problem) return err(problem);
+      const message = String(a.message || '').trim()
+        .replace(/@everyone|@here/g, '@\u200beveryone')
+        .replace(updatesRole ? new RegExp(`<@&${updatesRole.id}>`, 'g') : /$^/, '@updates');
+      if (!message) return err('Give the announcement message first.');
+      const sent = await target.send({
+        content: ping === 'updates' ? `<@&${updatesRole.id}>` : undefined,
+        embeds: [ctx.embed('announcement', message)],
+        allowedMentions: ping === 'updates' ? { parse: [], roles: [updatesRole.id] } : { parse: [] },
+      }).catch(() => null);
+      if (!sent) return err('I could not post there. Check my permissions in that channel.');
+      await log('announcement',
+        `» **By:** ${member.user.tag}\n\n» **Channel:** <#${target.id}> · ping: ${ping}\n\n» ${message.slice(0, 300)}`);
+      return ok('announcement posted',
+        `Posted in <#${target.id}>${ping === 'updates' ? ' with an @updates ping' : ''}.\n\n[Jump to announcement](${sent.url})`,
+        undefined,
+        { components: ctx.buttons ? ctx.buttons([linkButton('Jump to announcement', sent.url)]) : [] });
     }
-
-    // Remaining actions target a current member.
+    if (cmd === 'purge') {
+      const amount = Math.min(PURGE_MAX, Math.max(1, a.amount || 0));
+      const filter = a.userId ? { userId: a.userId } : a.bots ? { bots: true } : null;
+      const r = await doPurge(ctx, channel, amount, filter);
+      await log('purge',
+        `» **By:** ${member.user.tag}\n\n» **Channel:** <#${channel.id}>\n\n` +
+        `» **Cleared:** ${r.deleted} messages` +
+        (filter?.bots ? ' (bots only)' : filter?.userId ? ' (one member only)' : '') +
+        (r.oldDeleted ? `\n\n» ${r.oldDeleted} old (14d+) deleted individually` : ''));
+      return ok('purge done', `**${r.deleted} messages** cleared in <#${channel.id}>` +
+        (r.oldDeleted >= PURGE_OLD_INDIVIDUAL_CAP
+          ? `\n\nMessages older than 14 days are deleted one by one, up to ${PURGE_OLD_INDIVIDUAL_CAP} per run. Run it again for more.` : ''),
+        { autoDeleteSec: 5 });
+    }
+    if (cmd === 'slowmode') {
+      const sec = Math.max(0, Math.min(21600, a.seconds ?? 0));
+      await channel.setRateLimitPerUser(sec, `slowmode by ${member.user.tag}`);
+      await log('slowmode', `» **By:** ${member.user.tag}\n\n» **Channel:** <#${channel.id}>\n\n» **Slowmode:** ${sec}s`);
+      return ok('slowmode', sec ? `**${sec}s** slowmode set in <#${channel.id}>.` : `Slowmode turned off in <#${channel.id}>.`);
+    }
+    if (cmd === 'lock' || cmd === 'unlock') {
+      const readOnly = ['rules', 'news', 'ranks'].some(k => channel.id === ctx.channelId(guild, k));
+      if (readOnly || channel.permissionOverwrites.cache.get(guild.roles.everyone.id)?.deny.has('ViewChannel'))
+        return err('That channel is read-only or staff-only — lock/unlock does not apply there.');
+      const everyone = guild.roles.everyone;
+      await channel.permissionOverwrites.edit(everyone, cmd === 'lock'
+        ? { SendMessages: false, CreatePublicThreads: false, SendMessagesInThreads: false }
+        // Unlock restores neutral (inherit), never force-grants
+        // send in a channel that was read-only by design.
+        : { SendMessages: null, CreatePublicThreads: null, SendMessagesInThreads: null },
+        { reason: `${cmd} by ${member.user.tag}` });
+      await log(cmd, `» **By:** ${member.user.tag}\n\n» **Channel:** <#${channel.id}>`);
+      return ok(cmd === 'lock' ? 'channel locked' : 'channel unlocked', `<#${channel.id}> is now ${cmd === 'lock' ? 'locked' : 'unlocked'}.`);
+    }
+    // user-target actions
     const target = a.targetMember;
-    const action = cmd === 'warn' ? 'warn' : cmd === 'ban' ? 'ban'
-      : sub === 'remove' ? 'remove a timeout from' : 'timeout';
-    const problem = targetProblem(ctx, member, target, action);
+    const problem = targetProblem(ctx, member, target, cmd);
     if (problem) return err(problem);
-
-    if (cmd === 'warn') { // give
+    const reason = String(a.reason || 'no reason given').slice(0, 450);
+    if (cmd === 'ban') {
+      if (!target.bannable && !ctx.isOwner(member)) return err('I cannot ban them (role/permission).');
+      await target.ban({ reason: `${reason} — by ${member.user.tag}`,
+        deleteMessageSeconds: Math.min(7, a.deleteDays || 0) * 86400 });
+      await log('ban', `» **Member:** ${target.user.tag} (${target.id})\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
+      return ok('banned', `**${target.user.tag}** has been banned.\n\n» Reason: ${reason}${dmOk ? '' : '\n\n» Their DMs were closed, so they were not notified.'}`);
+    }
+    if (cmd === 'kick') {
+      if (!target.kickable && !ctx.isOwner(member)) return err('I cannot kick them (role/permission).');
+      const dmOk = await target.send(cardPayload(ctx, { title: 'removed from Desire',
+        desc: `» Reason: ${reason}\n\nYou can join again from the invite link if you have it.` }))
+        .then(() => true).catch(() => false);
+      await target.kick(`${reason} — by ${member.user.tag}`);
+      await log('kick', `» **Member:** ${target.user.tag} (${target.id})\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
+      return ok('kicked', `**${target.user.tag}** has been kicked.\n\n» Reason: ${reason}${dmOk ? '' : '\n\n» Their DMs were closed, so they were not notified.'}`);
+    }
+    if (cmd === 'timeout') {
+      const ms = parseDuration(a.duration);
+      if (!ms) return err('Give the duration like this: `10m`, `1h`, `7d`.');
+      if (ms > MAX_TIMEOUT_MS) return err('Timeout can be at most 28 days.');
+      await target.timeout(ms, `${reason} — by ${member.user.tag}`);
+      await log('timeout', `» **Member:** ${target.user.tag}\n\n» **Duration:** ${a.duration}\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
+      return ok('timeout', `**${target.user.tag}** timed out for **${a.duration}**.\n\n» Reason: ${reason}`);
+    }
+    if (cmd === 'untimeout') {
+      await target.timeout(null, `untimeout by ${member.user.tag}`);
+      await log('untimeout', `» **Member:** ${target.user.tag}\n\n» **By:** ${member.user.tag}`);
+      return ok('timeout removed', `Timeout removed for **${target.user.tag}**.`);
+    }
+    if (cmd === 'warn') {
       const count = addWarning(ctx.getDb(), target.id,
         { by: member.id, reason, at: Date.now() });
       ctx.save();
@@ -153,31 +304,6 @@ export default {
       await log('warn', `» **Member:** ${target.user.tag}\n\n» **Warning:** #${count}\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
       return ok('warning', `**${target.user.tag}** warned · total **${count}**\n\n» Reason: ${reason}${dmOk ? '' : '\n\n» Their DMs are closed, so they did not see this warning. It is saved on their record.'}`);
     }
-    if (cmd === 'ban') { // ban
-      if (!target.bannable && !ctx.isOwner(member)) return err('I cannot ban them (role/permission).');
-      // DM attempt first — after the ban there is no way to reach them.
-      const dmOk = await target.send(cardPayload(ctx, { title: 'banned from Desire',
-        desc: `» Reason: ${reason}` }))
-        .then(() => true).catch(() => false);
-      await target.ban({ reason: `${reason} — by ${member.user.tag}`,
-        deleteMessageSeconds: Math.min(7, Math.max(0, a.deleteDays || 0)) * 86400 });
-      await log('ban', `» **Member:** ${target.user.tag} (${target.id})\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
-      return ok('banned', `**${target.user.tag}** has been banned.\n\n» Reason: ${reason}${dmOk ? '' : '\n\n» Their DMs were closed, so they were not notified.'}`);
-    }
-    if (cmd === 'timeout' && sub === 'set') {
-      const ms = parseDuration(a.duration);
-      if (!ms) return err('Give the duration like this: `10m`, `1h`, `7d`.');
-      if (ms > MAX_TIMEOUT_MS) return err('Timeout can be at most 28 days.');
-      await target.timeout(ms, `${reason} — by ${member.user.tag}`);
-      await log('timeout', `» **Member:** ${target.user.tag}\n\n» **Duration:** ${a.duration}\n\n» **By:** ${member.user.tag}\n\n» **Reason:** ${reason}`);
-      return ok('timeout', `**${target.user.tag}** timed out for **${a.duration}**.\n\n» Reason: ${reason}`);
-    }
-    if (cmd === 'timeout' && sub === 'remove') {
-      await target.timeout(null, `timeout removed by ${member.user.tag}`);
-      await log('timeout removed', `» **Member:** ${target.user.tag}\n\n» **By:** ${member.user.tag}`);
-      return ok('timeout removed', `Timeout removed for **${target.user.tag}**.`);
-    }
-    return err('Unknown command.');
   },
 
   // Paginated /help buttons + page menu. Only the invoker can browse;
@@ -187,7 +313,7 @@ export default {
     if (!state) return false;
     const resolved = resolveHelpPress(state, {
       userId: interaction.user.id,
-      currentTier: helpTier(ctx, interaction.member),
+      currentLevel: helpLevel(ctx, interaction.member),
       selectValue: interaction.values?.[0] || null,
     });
     if (resolved.error === 'not-yours') {
@@ -212,27 +338,83 @@ export default {
   async onCommand(interaction, ctx) {
     const cmd = interaction.commandName;
     const o = interaction.options;
-    const sub = o.getSubcommand?.(false) || null;
-    // Instant defer first — member fetch / card render happen after, so
-    // the reply never waits on them. Help and warning history are private.
-    const ephemeral = cmd === 'help' ||
-      (cmd === 'warn' && (sub === 'show' || sub === 'clear'));
-    await interaction.deferReply(ephemeral ? { flags: 64 } : {}).catch(() => {});
     const targetUser = o.getUser?.('user');
     const a = {
-      targetUser,
-      targetMember: targetUser
-        ? await interaction.guild.members.fetch(targetUser.id).catch(() => null)
-        : null,
-      reason: o.getString?.('reason'),
-      duration: o.getString?.('duration'),
-      deleteDays: o.getInteger?.('delete-days'),
+      amount: o.getInteger?.('amount'), bots: o.getBoolean?.('bots'),
+      userId: targetUser?.id, targetUser,
+      targetMember: targetUser ? await interaction.guild.members.fetch(targetUser.id).catch(() => null) : null,
+      reason: o.getString?.('reason'), duration: o.getString?.('duration'),
+      deleteDays: o.getInteger?.('delete-days'), seconds: o.getInteger?.('seconds'),
+      subcommand: o.getSubcommand?.(false) || null,
+      message: o.getString?.('message'), ping: o.getString?.('ping'),
+      announceChannel: o.getChannel?.('channel') || null,
     };
-    const reply = async (content) => {
+    const ephemeral = ['help', 'stats', 'warnings', 'announce'].includes(cmd);
+    await interaction.deferReply(ephemeral ? { flags: 64 } : {}).catch(() => {});
+    const reply = async (content, opts = {}) => {
       const payload = typeof content === 'string' ? { content } : content;
-      return interaction.editReply(withNoMentions(payload)).catch(() => null);
+      const msg = await interaction.editReply(withNoMentions(payload)).catch(() => null);
+      if (opts.autoDeleteSec && msg) setTimeout(() => msg.delete().catch(() => {}), opts.autoDeleteSec * 1000);
+      return msg;
     };
-    await this.run(cmd, sub, a,
-      { guild: interaction.guild, member: interaction.member, reply }, ctx);
+    await this.run(cmd, a, { guild: interaction.guild, member: interaction.member, channel: interaction.channel, reply }, ctx);
+  },
+
+  // Prefix: !purge 100 · !purge bots 100 · !purge @user 100 · !ban @user reason
+  // !kick @user · !timeout @user 1h reason · !untimeout @user · !warn @user reason
+  // !slowmode 5 · !lock · !unlock · !ping · !stats · !help
+  async onMessage(msg, ctx) {
+    if (!msg.content.startsWith(PREFIX)) return true;
+    if (!msg.guild || msg.guild.id !== ctx.config.guildId) return true;
+    const parts = msg.content.slice(PREFIX.length).trim().split(/\s+/);
+    const cmd = (parts.shift() || '').toLowerCase();
+    if (cmd === 'ping') {
+      const wait = ctx.checkCooldown?.('ping', { userId: msg.author.id }) || 0;
+      if (!wait) await msg.reply(cardPayload(ctx, { title: 'pong',
+        desc: `» Latency: **${Math.max(0, ctx.client.ws.ping)}ms**`,
+        allowedMentions: { parse: [], repliedUser: false } })).catch(() => {});
+      return false;
+    }
+    if (!this.commands.includes(cmd)) return true; // music/other prefix handlers
+    const mentioned = msg.mentions.members?.first() || null;
+    const nums = parts.filter(p => /^\d+$/.test(p)).map(Number);
+    const rest = parts.filter(p => !/^<@!?\d+>$/.test(p));
+    const a = { targetMember: mentioned, userId: mentioned?.id };
+    if (cmd === 'purge') {
+      a.bots = parts.includes('bots');
+      a.amount = nums[0] || 100;
+    }
+    if (cmd === 'slowmode') a.seconds = nums[0] ?? 0;
+    if (cmd === 'timeout') {
+      a.duration = rest.find(p => parseDuration(p) && /\d/.test(p));
+      a.reason = rest.filter(p => p !== a.duration && !/^\d+$/.test(p)).join(' ');
+    }
+    if (['ban', 'kick', 'warn'].includes(cmd)) a.reason = rest.join(' ');
+    const reply = async (content, opts = {}) => {
+      const payload = withNoMentions(typeof content === 'string' ? { content } : content);
+      const sent = await msg.channel.send(payload).catch(() => null);
+      if (opts.autoDeleteSec && sent) setTimeout(() => sent.delete().catch(() => {}), opts.autoDeleteSec * 1000);
+      return sent;
+    };
+    // Same permission + cooldown gates as slash. Permission first so a
+    // denied member never burns (or probes) the cooldown.
+    if (cmd !== 'help' && cmd !== 'stats' && !allowed(ctx, msg.member, cmd)) {
+      await reply(cardPayload(ctx, { title: 'staff only', desc: denialText(cmd) })).catch(() => {});
+      return false;
+    }
+    const wait = ctx.checkCooldown?.(cmd, { userId: msg.author.id,
+      targetId: mentioned?.id, channelId: msg.channel.id }) || 0;
+    if (wait) {
+      await reply(cardPayload(ctx, { title: 'slow down', desc: cooldownText(cmd, wait) })).catch(() => {});
+      return false;
+    }
+    if (cmd === 'purge') await msg.delete().catch(() => {}); // after gates only
+    try {
+      await this.run(cmd, a, { guild: msg.guild, member: msg.member, channel: msg.channel, reply }, ctx);
+    } catch (e) {
+      logger.error('moderation-prefix', 'moderation prefix', e.message);
+      await reply(cardPayload(ctx, { title: 'error', desc: 'Something went wrong, please check permissions.' })).catch(() => {});
+    }
+    return false;
   },
 };

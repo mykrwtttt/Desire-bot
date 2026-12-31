@@ -86,15 +86,16 @@ export function hasProgressPhoto(msgOrAttachments) {
   return list.some(isProgressPhoto);
 }
 export const streakFlame = (n) => n >= 30 ? '🔥🔥🔥' : n >= 7 ? '🔥🔥' : '🔥';
-// Streak confirmation is shown only in the progress channel, ONCE
-// per day per member (da, 2026-12-31): the first counted photo of
-// the day gets the card, later photos that day stay silent. The
-// mark lives in the DB record, so a bot restart cannot repost it.
-export const STREAK_NOTE_DELETE_MS = 30 * 60_000; // auto-delete after 30 min
+// Streak confirmation is shown only in #progress. The first progress photo
+// of the day confirms the streak. Only #progress counts. One
+// repeat progress post the same day gets the already-counted note; further
+// posts stay silent so the channel does not fill with bot replies.
 export function streakNoticeKind(rec = {}, today, inProgress) {
   if (!inProgress) return null;
   const notice = rec.streakNotice?.date === today ? rec.streakNotice : null;
-  return notice?.started ? null : 'started';
+  if (!notice?.started) return 'started';
+  if (!notice?.already) return 'already';
+  return null;
 }
 export function markStreakNotice(rec, today, kind) {
   const notice = rec.streakNotice?.date === today

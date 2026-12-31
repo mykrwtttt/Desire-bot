@@ -9,7 +9,7 @@ export function buttonKey({ customId = '', userId = '', messageId = '', channelI
   if (id.startsWith('forum:')) return { key: `forum:${channelId}`, cooldownMs: 5_000 };
   if (id === 'ticket_claim' || id === 'ticket_close')
     return { key: `ticket:${channelId}`, cooldownMs: 5_000 };
-  // Quick buttons (profile/streak/leaderboard), rules map/guide:
+  // Quick buttons (profile/rank/supporter/level-up), rules map/guide:
   // one press per user per message, alternating buttons cannot spam replies.
   return { key: `ui:${messageId || channelId}:${userId}`, cooldownMs: 3_000 };
 }
