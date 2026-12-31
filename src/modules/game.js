@@ -212,14 +212,15 @@ async function questPayload(user, q, { done = false, note = '',
       // Card is photo-only (da final): every detail — tasks,
       // reward, done note — rides here in the embed.
       // da final format: numbered tasks first, divider, then
-      // "**+{xp} XP** — post proof in <#progress>". No locked-
-      // goals line. Done keeps its completion line on top.
+      // the +XP line with the plain-words how-it-works note
+      // (da, 2026-12-31). No locked-goals line. Done keeps its
+      // completion line on top.
       .setDescription((q.lines || []).length
         ? (done ? `Quest complete ✓${note ? ` · ${note}` : ''}\n\n` : '') +
           (q.lines || []).map((l, i) =>
             `${done || q.items?.[i]?.done ? '✓' : `${i + 1}.`} ${mentionify(l)}`)
             .join('\n') +
-          (!done ? `\n\n${ctx?.SEP || '━'.repeat(12)}\n\n**+${q.xp} XP** — post proof in ${ctx?.chanMention ? ctx.chanMention(guild, 'progress') : 'the progress channel'}`
+          (!done ? `\n\n${ctx?.SEP || '━'.repeat(12)}\n\n**+${q.xp} XP** — do each task, then post one proof photo for each photo task in ${ctx?.chanMention ? ctx.chanMention(guild, 'progress') : 'the progress channel'}. If the photo matches the task, it ticks and you get XP. Help and focus tasks tick by themselves. Finish every task for the bonus.`
             : '')
         : null)],
     files: [{ attachment: questCardPng(), name: 'quest-card.png' }],
