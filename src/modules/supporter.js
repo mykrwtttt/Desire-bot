@@ -50,9 +50,9 @@ async function maybeGrant(member, rec, result, ctx, announce = true) {
     .then(() => true).catch(() => false)) return false;
   rec.supporterGranted = true;
   rec.supporterSince ??= istDateString(); ctx.save();
-  const lvl = ctx.channelOf(member.guild, 'news');
-  if (announce && lvl?.isTextBased())
-    await lvl.send(await supporterPayload(ctx, member, rec, result))
+  const news = ctx.channelOf(member.guild, 'news');
+  if (announce && news?.isTextBased())
+    await news.send(await supporterPayload(ctx, member, rec, result))
       .catch(() => {});
   await ctx.log(member.guild, 'supporter earned',
     `» **Member:** ${member.user.tag}\n\n» **Help:** ${result.help} · **Resources:** ${result.learn}`, 'mod');

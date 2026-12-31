@@ -57,7 +57,7 @@ test('proof EXIF: clearly old photo is stale, fresh/unknown count', () => {
 });
 
 test('perceptual hash catches re-upload, not a different photo', () => {
-  const a = hunterCardPng({ username: 'alpha', level: 5, rank: 'D' });
+  const a = hunterCardPng({ username: 'alpha', rank: 'D', xp: 1200, xpNext: 7030 });
   const b = questCardPng({ username: 'beta', lines: ['Study maths'] });
   const ha = perceptualHash(a), hb = perceptualHash(b);
   assert.ok(ha && hb);
@@ -193,7 +193,7 @@ test('empty state shape and card text without tofu boxes', () => {
 
 test('cards: Hindi name, SS rank, not-started, 8-task height', () => {
   for (const png of [
-    hunterCardPng({ username: 'नमस्ते दुनिया', level: 90, rank: 'SS',
+    hunterCardPng({ username: 'नमस्ते दुनिया', rank: 'SS',
       goals: ['study', 'workout'], questsDone: 12 }),
     hunterCardPng({ username: 'newmember', notStarted: true }),
     questCardPng({ username: 'नमस्ते', rank: 'SS',

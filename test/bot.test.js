@@ -1,14 +1,22 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {xpForLevel,levelFromXp,levelProgress,xpGain,canGainXp} from '../src/lib/xp.js';
+import {xpGain,canGainXp} from '../src/lib/xp.js';
+import {rankForXp,rankProgress,RANKS} from '../src/lib/game.js';
 import {checkContent,isFlooding,hasLink} from '../src/lib/automod.js';
 import {nextStreak,istDateString} from '../src/lib/social.js';
 import {bumpSupporter,supporterProgress} from '../src/lib/supporter.js';
 
-test('xp curve',()=>{
-  assert.equal(xpForLevel(0),0); assert.equal(xpForLevel(1),100);
-  assert.equal(levelFromXp(0),0); assert.equal(levelFromXp(100),1);
-  assert.equal(levelProgress(100).neededForNext,155);
+test('rank direct from XP, no levels (da)',()=>{
+  assert.deepEqual(RANKS,[[0,'E'],[1150,'D'],[7030,'C'],[33925,'B'],
+    [126825,'A'],[386080,'S'],[1192550,'SS']]);
+  assert.equal(rankForXp(0),'E'); assert.equal(rankForXp(1149),'E');
+  assert.equal(rankForXp(1150),'D'); assert.equal(rankForXp(7030),'C');
+  assert.equal(rankForXp(1192550),'SS'); assert.equal(rankForXp(99999999),'SS');
+  const p=rankProgress(1200);
+  assert.equal(p.rank,'D'); assert.equal(p.nextRank,'C');
+  assert.equal(p.neededForNext,7030-1200); assert.equal(p.nextAt,7030);
+  assert.equal(rankProgress(1192550).neededForNext,0);
+  assert.equal(rankProgress(1192550).pct,100);
   assert.ok(xpGain(()=>0)===15 && xpGain(()=>0.999)===25);
   assert.ok(canGainXp(0,60_000) && !canGainXp(1_000,30_000));
 });
@@ -241,7 +249,7 @@ test('forum roles + lifecycle', () => {
   assert.equal(dueAction({stage:'new',forum:'help',askedAt:0},FIRST_PROMPT_MS-1),null);
   assert.equal(dueAction({stage:'new',forum:'help',askedAt:0},FIRST_PROMPT_MS),'ask-resolved');
   assert.equal(dueAction({stage:'new',forum:'partner',askedAt:0},FIRST_PROMPT_MS),'ask-partner');
-  // choice roles only: country/interests count, level/member/helper do not
+  // choice roles only: country/interests count, lvl/member/helper do not
   assert.equal(isChoiceRole('india'),true); assert.equal(isChoiceRole('lvl 10'),false);
   assert.equal(isChoiceRole('member'),false); assert.equal(isChoiceRole('help helper'),false);
   const ownerRoles=['india','study','member','lvl 10','looking for partner'];
@@ -293,7 +301,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     assert.match(map,new RegExp(`<#${ch}>`));
   assert.doesNotMatch(map,/bot-logs|mod-logs|storage|#learn|#pic|<#guild>/); // no staff, no old names, no guild channel
   const guide=guideText(mention,'---');
-  for(const f of ['features & commands','what posting earns you','roles & ranks','Partner','Ranks','Rank E','SS** at 85'])
+  for(const f of ['features & commands','what posting earns you','roles & ranks','Partner','Ranks','Rank E','SS** at 1,192,550'])
     assert.match(guide,new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
   for(const c of ['help, partner, bump and mentions','After 2 days, the bot asks if it is resolved','mentions 2–3 helpers, online first, best match first','No reply for 7 days — the post closes','selected looking for a partner in onboarding','your role is removed and the post closes','the post closes, but your role stays','Bump 5 times and the bot gives you supporter','Vote on Top.gg'])
     assert.ok(guide.includes(c),c);
@@ -307,13 +315,13 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     assert.equal(guide.includes(c),false,c+' gone from guide');
   for(const r of ['@help helper','@resources helper','@partner helper','@supporter','@looking for partner','5 successful bumps','10 helpful replies'])
     assert.ok(guide.includes(r),r);
-  // da trim: no level-role / member-role explanation in the guide.
+  // da trim: no member-role explanation in the guide.
   assert.doesNotMatch(guide,/@lvl|@member/);
   for(const ch of ['progress','help','resources','partner','advice','bump','chat','intro','cmds','quest','ranks'])
     assert.match(guide,new RegExp(`<#${ch}>`));
   // Quest system explained in full in the guide (da, 2026-12-30) —
   // the morning guide embed in #quest is gone, this is its home.
-  for(const c of ['daily quest — how Desire works','study, workout, business, coding, reading, habits, language, art','Those picks help us make your daily tasks','they stay locked','staff can change them for you',"today's quest",'Every morning','More goals = more tasks','Total load matches your rank','SS** about 6 hours in total','no proof, no XP','+50 XP','-20 XP','15–25 XP','level you up only **once a day**','Chat gives no XP','completion bonus'])
+  for(const c of ['daily quest — how Desire works','study, workout, business, coding, reading, habits, language, art','Those picks help us make your daily tasks','they stay locked','staff can change them for you',"today's quest",'Every morning','More goals = more tasks','Total load matches your rank','SS** about 6 hours in total','no proof, no XP','+50 XP','-20 XP','15–25 XP','progress XP pays only **once a day**','Chat gives no XP','completion bonus'])
     assert.ok(guide.includes(c),c);
   assert.doesNotMatch(guide,/coins|prestige/i); // XP only
   // Trimmed guide: every split chunk still fits Discord's 4096
@@ -355,7 +363,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
 });
 
 test('rank roles only: no lvl reward roles (da)',()=>{
-  const lv=readFileSync(new URL('../src/modules/levels.js',import.meta.url),'utf8');
+  const lv=readFileSync(new URL('../src/modules/xp.js',import.meta.url),'utf8');
   assert.doesNotMatch(lv,/syncRewardRoles|lvl5|lvl10/);
   const bs=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
   assert.doesNotMatch(bs,/rank role cleanup|\.delete\(/); // boot deletes nothing
@@ -562,13 +570,13 @@ test('profile plain + merged /warn give/show/clear',async()=>{
     u2:{xp:100},u3:{xp:300}}};
   const d=profileData(db,'u1',{today:'2027-01-10',
     held:{supporter:true,lookingPartner:true,helpers:['help-helper','partner-helper']}});
-  assert.equal(d.level,2); assert.equal(d.rank,1); assert.equal(d.total,3);
+  assert.equal(d.hunterRank,'E'); assert.equal(d.nextRank,'D'); assert.equal(d.xpToNextRank,850); assert.equal(d.rank,1); assert.equal(d.total,3);
   assert.equal(d.streak,2); assert.equal(d.bestStreak,4);
   assert.equal(d.supporter.isSupporter,true); assert.equal(d.bumps,5);
   assert.deepEqual(d.helpers,['help helper','partner helper']);
   assert.equal(d.lookingForPartner,true);
   const none=profileData(db,'ghost',{today:'2026-12-29'});
-  assert.equal(none.hasData,false); assert.equal(none.level,0);
+  assert.equal(none.hasData,false); assert.equal(none.hunterRank,'E');
   assert.equal(none.streak,0); assert.equal(none.supporter.isSupporter,false);
   assert.equal(db.users.ghost,undefined); // lookup creates nothing
 
@@ -922,7 +930,7 @@ test('preserved surfaces: entrance wording, bump sticky, progress photo sticky',
 
 import {HELP_PAGES,helpPagesFor,helpPage,helpComponents,helpCustomId,parseHelpCustomId,resolveHelpPress,HELP_TTL_MS} from '../src/lib/help.js';
 test('paginated help: pages, visibility, buttons, invoker-only, expiry',()=>{
-  // Page order/count per visibility level.
+  // Page order/count per visibility tier.
   assert.deepEqual(helpPagesFor(0).map(p=>p.id),
     ['overview','member']);
   assert.deepEqual(helpPagesFor(1).map(p=>p.id),
@@ -949,28 +957,28 @@ test('paginated help: pages, visibility, buttons, invoker-only, expiry',()=>{
   assert.match(helpPage(2,3).description,/\/xp reset-all/);
   assert.match(helpPage(2,3).description,/\/quest-change/);
   // Prev/Home disabled on first page, Next disabled on last.
-  const first=helpComponents({ownerId:'111',level:0,page:0,issuedAt:1000});
+  const first=helpComponents({ownerId:'111',tier:0,page:0,issuedAt:1000});
   assert.equal(first[0][0].kind,'select');
   assert.deepEqual(first[0][0].options.map(o=>o.value),helpPagesFor(0).map(p=>p.id));
   assert.equal(first[0][0].options[0].default,true);
   assert.deepEqual(first[1].map(b=>[b.label,b.disabled]),
     [['Previous',true],['Home',true],['Next',false]]);
-  const last=helpComponents({ownerId:'111',level:2,page:3,issuedAt:1000});
+  const last=helpComponents({ownerId:'111',tier:2,page:3,issuedAt:1000});
   assert.deepEqual(last[1].map(b=>[b.label,b.disabled]),
     [['Previous',false],['Home',false],['Next',true]]);
   // Press resolution: next/prev/home/select, clamped at both ends.
   const st=(action,page=0,ownerId='111',issuedAt=1000)=>
-    parseHelpCustomId(helpCustomId({ownerId,level:0,page,issuedAt,action}));
-  assert.equal(resolveHelpPress(st('next'),{userId:'111',currentLevel:0,now:2000}).page,1);
-  assert.equal(resolveHelpPress(st('prev'),{userId:'111',currentLevel:0,now:2000}).page,0);
-  assert.equal(resolveHelpPress(st('home',1),{userId:'111',currentLevel:0,now:2000}).page,0);
-  assert.equal(resolveHelpPress(st('select'),{userId:'111',currentLevel:0,selectValue:'member',now:2000}).page,1);
-  assert.equal(resolveHelpPress(st('next',1),{userId:'111',currentLevel:0,now:2000}).page,1);
+    parseHelpCustomId(helpCustomId({ownerId,tier:0,page,issuedAt,action}));
+  assert.equal(resolveHelpPress(st('next'),{userId:'111',currentTier:0,now:2000}).page,1);
+  assert.equal(resolveHelpPress(st('prev'),{userId:'111',currentTier:0,now:2000}).page,0);
+  assert.equal(resolveHelpPress(st('home',1),{userId:'111',currentTier:0,now:2000}).page,0);
+  assert.equal(resolveHelpPress(st('select'),{userId:'111',currentTier:0,selectValue:'member',now:2000}).page,1);
+  assert.equal(resolveHelpPress(st('next',1),{userId:'111',currentTier:0,now:2000}).page,1);
   // Invoker-only, expiry, garbage state, demoted staff cannot keep browsing.
-  assert.equal(resolveHelpPress(st('next'),{userId:'222',currentLevel:0,now:2000}).error,'not-yours');
-  assert.equal(resolveHelpPress(st('next',0,'111',1000),{userId:'111',currentLevel:0,now:1000+HELP_TTL_MS+1}).error,'expired');
+  assert.equal(resolveHelpPress(st('next'),{userId:'222',currentTier:0,now:2000}).error,'not-yours');
+  assert.equal(resolveHelpPress(st('next',0,'111',1000),{userId:'111',currentTier:0,now:1000+HELP_TTL_MS+1}).error,'expired');
   assert.equal(resolveHelpPress(parseHelpCustomId('help:v1:bad'),{userId:'111',now:2000}).error,'expired');
-  assert.equal(resolveHelpPress(st('select',2),{userId:'111',currentLevel:0,selectValue:'staff',now:2000}).error,'expired');
+  assert.equal(resolveHelpPress(st('select',2),{userId:'111',currentTier:0,selectValue:'staff',now:2000}).error,'expired');
   // Footer renders through the shared embed builder, still no timestamp.
   const e=buildEmbed(helpPage(0,0).title,helpPage(0,0).description,{footer:helpPage(0,0).footer});
   assert.equal(e.data.footer.text,'1 of 2 • Desire');
@@ -1018,13 +1026,13 @@ test('paginated help module: invoker-only buttons edit same message',async()=>{
 });
 test('no meta/instruction wording in user-visible bot text',async()=>{
   const banned=/clean pages?|visually clean|clean showcase|showcase|like other bots|user asked|as requested|pagination|paginated|one clean|browse|this menu|help menu|announcement embed|welcome embed|leave embed|in one card|say hello properly|ask properly/i;
-  // Every help category at every visibility level, incl. select labels.
-  for(const level of [0,1,2]) for(let i=0;i<helpPagesFor(level).length;i++){
-    const v=helpPage(level,i);
+  // Every help category at every visibility tier, incl. select labels.
+  for(const tier of [0,1,2]) for(let i=0;i<helpPagesFor(tier).length;i++){
+    const v=helpPage(tier,i);
     assert.doesNotMatch(`${v.title}\n${v.description}\n${v.footer}`,banned,v.id);
     assert.doesNotMatch(v.description,/\bpages?\b/i,v.id);
   }
-  const comps=helpComponents({ownerId:'111',level:2,page:0,issuedAt:1000});
+  const comps=helpComponents({ownerId:'111',tier:2,page:0,issuedAt:1000});
   assert.equal(comps[0][0].placeholder,'Choose a category');
   assert.doesNotMatch(JSON.stringify(comps),banned);
   assert.match(helpPage(0,0).description,/Welcome to Desire/);
@@ -1305,7 +1313,7 @@ test('streak card: panel image inside embed everywhere (da)',()=>{
 import {rankUpCardPng} from '../src/lib/playerCard.js';
 import {announceRankUp} from '../src/modules/ranks.js';
 test('rank-up card + announcement: mention, filled template photo',async()=>{
-  const png=rankUpCardPng({username:'mykrwt',level:5,oldRank:'E',rank:'D',xp:240,xpNext:5880});
+  const png=rankUpCardPng({username:'mykrwt',oldRank:'E',rank:'D'});
   assert.deepEqual([...png.subarray(0,8)],[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
   assert.equal(png.readUInt32BE(16),1600);
   assert.equal(png.readUInt32BE(20),800); // rank-up panel
@@ -1317,20 +1325,20 @@ test('rank-up card + announcement: mention, filled template photo',async()=>{
   const user={id:'u1',username:'mykrwt',
     displayAvatarURL:()=>'https://invalid.example/avatar.png'};
   const msg=await announceRankUp(guild,ctx,user,
-    {oldRank:'E',rank:'D',level:5,xp:1390});
+    {oldRank:'E',rank:'D'});
   assert.equal(msg.id,'m1');
   assert.equal(sent.content,'<@u1>'); // mention only, photo below
   assert.deepEqual(sent.allowedMentions,{parse:[],users:['u1']});
   assert.equal(sent.files[0].name,'rank-up.png');
   assert.ok(Buffer.isBuffer(sent.files[0].attachment));
   // Triggers wired: progress XP, quest reward, admin XP.
-  for(const f of ['src/modules/levels.js','src/modules/game.js']){
+  for(const f of ['src/modules/xp.js','src/modules/game.js']){
     const src=readFileSync(new URL('../'+f,import.meta.url),'utf8');
     assert.match(src,/announceRankUp/,f);
   }
 });
 
-import {resetAllLevels} from '../src/modules/levels.js';
+import {resetAllXp} from '../src/modules/xp.js';
 test('xp reset-all: XP 0, Rank E, nickname sync',async()=>{
   const roles={};
   const rankRoles=['E','D','C','B','A','S','SS'].map(r=>({id:'rank'+r,name:'rank '+r}));
@@ -1355,7 +1363,7 @@ test('xp reset-all: XP 0, Rank E, nickname sync',async()=>{
   const ctx={getDb:()=>db,save:()=>{},log:async()=>{},
     roleOf:(g,k)=>roles[k]||null,
     user:(id)=>db.users[id]??={xp:0}};
-  const r=await resetAllLevels(guild,ctx,'da#1');
+  const r=await resetAllXp(guild,ctx,'da#1');
   assert.equal(r.members,2);
   assert.equal(db.users.u1.xp,0); assert.equal(db.users.u2.xp,0);
   assert.equal(db.users.ghost.xp,0);
@@ -1435,4 +1443,24 @@ test('member text uses clickable channel mentions, never plain #name',()=>{
   assert.deepEqual(bad,[]);
 });
 function requireFs(){ return {readdirSync:(...a)=>fsReaddirSync(...a)}; }
+test('no levels anywhere member-facing: rank direct from XP (da)',()=>{
+  const {readdirSync}=requireFs();
+  const walk=(dir)=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>
+    e.isDirectory()?walk(new URL(e.name+'/',dir))
+      :/\.js$/.test(e.name)&&!/cardAssets/.test(e.name)?[new URL(e.name,dir)]:[]);
+  const bad=[];
+  // Internal non-member uses allowed: log severity (logger.js),
+  // zlib level (streakCard.js), old lvl-role filter (forum.js).
+  const allow=/lib\/(logger|streakCard|forum)\.js$/;
+  for(const f of walk(new URL('../src/',import.meta.url))){
+    if(allow.test(f.pathname)) continue;
+    const lines=readFileSync(f,'utf8').split('\n')
+      .filter(l=>!/^\s*\/\//.test(l));
+    for(const l of lines)
+      if(/\b(level|levels|lvl|levelled|levelling)\b|levelFromXp|rankForLevel|xpForLevel|levelProgress/i.test(l))
+        bad.push(`${f.pathname.split('/src/')[1]}: ${l.trim().slice(0,90)}`);
+  }
+  assert.deepEqual(bad,[]);
+});
+
 import {readdirSync as fsReaddirSync} from 'node:fs';

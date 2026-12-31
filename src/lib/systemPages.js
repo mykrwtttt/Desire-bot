@@ -2,9 +2,8 @@
 // arrows below. Shop/guild pages removed 2026-12-31 (da).
 import { leaderboardCardPng } from './playerCard.js';
 import { actionButton, PANEL_COLORS } from './ui.js';
-import { rankForLevel, rankLabel } from './game.js';
+import { rankForXp, rankLabel } from './game.js';
 import { withRenderSlot } from './renderQueue.js';
-import { levelFromXp } from './xp.js';
 
 export const LB_PAGE_SIZE = 5; // leaderboard panel rows 1-5
 export const pageCount = (n, size = LB_PAGE_SIZE) =>
@@ -33,12 +32,11 @@ export async function leaderboardPayload(ctx, db, userId, page = 0) {
   const rows = await Promise.all(slice.map(async (x) => {
     const u = ctx.client.users.cache.get(x.uid)
       || await ctx.client.users.fetch(x.uid).catch(() => null);
-    const level = levelFromXp(x.xp);
-    const rank = rankForLevel(level);
+    const rank = rankForXp(x.xp);
     const name = u ? u.username : 'member';
     return { name: x.uid === ownerId
         ? `${name} [${rankLabel(rank)} Rank]` : name,
-      level, xp: x.xp };
+      rank, xp: x.xp };
   }));
   const pos = sorted.findIndex(x => x.uid === userId) + 1;
   const pages = pageCount(sorted.length, LB_PAGE_SIZE);

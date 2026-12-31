@@ -1,5 +1,5 @@
 // Paginated /help — pure page/state helpers (no discord.js).
-// Visibility levels: 0 member, 1 staff, 2 admin. Staff/admin pages are
+// Visibility tiers: 0 member, 1 staff, 2 admin. Staff/admin pages are
 // never included in a member's page list, overview included.
 import { SEP, bullets, polishedBody, section } from './ui.js';
 
@@ -7,20 +7,20 @@ export const HELP_TTL_MS = 15 * 60_000;
 
 const cmd = (name, use) => `**\`${name}\`** — ${use}`;
 
-// Page definitions. `level` is the minimum visibility level.
+// Page definitions. `tier` is the minimum visibility tier.
 // Exactly the 11 commands: 6 member, 3 staff, 2 admin.
 export const HELP_PAGES = [
   {
-    id: 'overview', title: 'Overview', level: 0, emoji: '🧭',
+    id: 'overview', title: 'Overview', tier: 0, emoji: '🧭',
     intro: 'Welcome to Desire.\n\nChoose a category below to see its commands.',
     overview: true,
   },
   {
-    id: 'member', title: 'Member', level: 0, emoji: '⭐',
+    id: 'member', title: 'Member', tier: 0, emoji: '⭐',
     intro: 'Your quest, profile and place in Desire.',
     lines: [
       cmd('/quest', "today's quest list, built from the goals you chose in onboarding"),
-      cmd('/profile [user]', 'hunter card: rank, level, streak'),
+      cmd('/profile [user]', 'hunter card: rank, XP, streak'),
       cmd('/leaderboard', 'top members by XP'),
       cmd('/streak show [user]', 'your progress streak'),
       cmd('/streak leaderboard', 'top progress streaks'),
@@ -31,7 +31,7 @@ export const HELP_PAGES = [
     links: [['Post progress', 'progress'], ['Get help', 'help'], ['Free resources', 'resources']],
   },
   {
-    id: 'staff', title: 'Staff', level: 1, emoji: '🛡️',
+    id: 'staff', title: 'Staff', tier: 1, emoji: '🛡️',
     intro: 'Staff tools. Each command also needs its matching Discord permission.',
     lines: [
       cmd('/warn give <user> [reason]', 'warn a member, they get a DM'),
@@ -45,19 +45,19 @@ export const HELP_PAGES = [
     note: 'Every action logs once to {mod-logs}.',
   },
   {
-    id: 'admin', title: 'Admin', level: 2, emoji: '👑',
+    id: 'admin', title: 'Admin', tier: 2, emoji: '👑',
     intro: 'Admin and owner only.',
     lines: [
       cmd('/xp add|remove|set <user> <amount>', "change a member's XP, rank role + nickname sync"),
-      cmd('/xp reset-all confirm:true', 'reset everyone to level 0 / Rank E, roles + nicknames sync'),
+      cmd('/xp reset-all confirm:true', 'reset everyone to 0 XP / Rank E, roles + nicknames sync'),
       cmd('/quest-change <user>', "change a member's quest goals (their onboarding roles change with it)"),
     ],
     note: 'XP changes sync rank roles and nicknames automatically. Members cannot change their own quest goals — staff do it with /quest-change. /xp and /quest-change live in {cmds}.',
   },
 ];
 
-export const helpPagesFor = (level = 0) =>
-  HELP_PAGES.filter(p => p.level <= Math.max(0, Math.min(2, level | 0)));
+export const helpPagesFor = (tier = 0) =>
+  HELP_PAGES.filter(p => p.tier <= Math.max(0, Math.min(2, tier | 0)));
 
 export const clampPage = (pages, page) =>
   Math.max(0, Math.min(pages.length - 1, page | 0));
@@ -65,8 +65,8 @@ export const clampPage = (pages, page) =>
 // Render one page: { title, description, footer, page, total, id, links }
 // mention(key) -> clickable '<#id>' (da: blue, never plain #name).
 // Default (tests/no guild): plain words, never a dead #link.
-export function helpPage(level = 0, page = 0, mention = (key) => `the ${key} channel`) {
-  const pages = helpPagesFor(level);
+export function helpPage(tier = 0, page = 0, mention = (key) => `the ${key} channel`) {
+  const pages = helpPagesFor(tier);
   const index = clampPage(pages, page);
   const p = pages[index];
   const sections = [p.intro];
@@ -91,29 +91,29 @@ export function helpPage(level = 0, page = 0, mention = (key) => `the ${key} cha
 }
 
 // --- Pagination state, encoded in the customId so it survives restarts.
-// help:v1:<ownerId>:<level>:<page>:<issuedAtBase36>:<action>
+// help:v1:<ownerId>:<tier>:<page>:<issuedAtBase36>:<action>
 // action: prev | next | home | select (select carries target in values)
-export const helpCustomId = ({ ownerId, level = 0, page = 0, issuedAt = Date.now(), action }) =>
-  `help:v1:${ownerId}:${level}:${page}:${issuedAt.toString(36)}:${action}`;
+export const helpCustomId = ({ ownerId, tier = 0, page = 0, issuedAt = Date.now(), action }) =>
+  `help:v1:${ownerId}:${tier}:${page}:${issuedAt.toString(36)}:${action}`;
 
 export function parseHelpCustomId(customId) {
   const m = String(customId || '').match(/^help:v1:(\d+):([0-2]):(\d+):([0-9a-z]+):(prev|next|home|select)$/);
   if (!m) return null;
   return {
-    ownerId: m[1], level: Number(m[2]), page: Number(m[3]),
+    ownerId: m[1], tier: Number(m[2]), page: Number(m[3]),
     issuedAt: parseInt(m[4], 36), action: m[5],
   };
 }
 
 
 // Resolve a button/select press to the next page, or a clean error.
-// currentLevel is recomputed live so a demoted member can never keep
+// currentTier is recomputed live so a demoted member can never keep
 // browsing staff pages from an old message.
-export function resolveHelpPress(state, { userId, currentLevel = 0, selectValue = null, now = Date.now() } = {}) {
+export function resolveHelpPress(state, { userId, currentTier = 0, selectValue = null, now = Date.now() } = {}) {
   if (!state) return { error: 'expired' };
   if (state.ownerId !== String(userId)) return { error: 'not-yours' };
   if (!state.issuedAt || now - state.issuedAt > HELP_TTL_MS) return { error: 'expired' };
-  const pages = helpPagesFor(currentLevel);
+  const pages = helpPagesFor(currentTier);
   let page = clampPage(pages, state.page);
   if (state.action === 'prev') page = clampPage(pages, page - 1);
   else if (state.action === 'next') page = clampPage(pages, page + 1);
@@ -123,15 +123,15 @@ export function resolveHelpPress(state, { userId, currentLevel = 0, selectValue 
     if (target < 0) return { error: 'expired' };
     page = target;
   }
-  return { page, level: currentLevel, issuedAt: state.issuedAt };
+  return { page, tier: currentTier, issuedAt: state.issuedAt };
 }
 
 // Button/select specs for one page. quickSpecs are extra row specs
 // (overview map/guide/help, category links) built by the module.
-export function helpComponents({ ownerId, level = 0, page = 0, issuedAt = Date.now(), quickSpecs = [] }) {
-  const pages = helpPagesFor(level);
+export function helpComponents({ ownerId, tier = 0, page = 0, issuedAt = Date.now(), quickSpecs = [] }) {
+  const pages = helpPagesFor(tier);
   const index = clampPage(pages, page);
-  const id = (action) => helpCustomId({ ownerId, level, page: index, issuedAt, action });
+  const id = (action) => helpCustomId({ ownerId, tier, page: index, issuedAt, action });
   const rows = [
     [{
       kind: 'select',

@@ -21,12 +21,12 @@ const NEED = {
 
 // Paginated /help visibility: admin sees Admin page, staff sees Staff
 // page, members never see either (overview included).
-const helpLevel = (ctx, member) =>
+const helpTier = (ctx, member) =>
   ctx.isAdmin?.(member) ? 2 : ctx.isStaff?.(member) ? 1 : 0;
 
 async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), edit = false) {
-  const level = helpLevel(ctx, member);
-  const view = helpPage(level, page, (key) => ctx.chanMention ? ctx.chanMention(guild, key) : `the ${key} channel`);
+  const tier = helpTier(ctx, member);
+  const view = helpPage(tier, page, (key) => ctx.chanMention ? ctx.chanMention(guild, key) : `the ${key} channel`);
   const quickSpecs = view.overview
     ? [actionButton(UI_BUTTONS.map, 'Server map'),
        actionButton(UI_BUTTONS.guide, 'Guide'),
@@ -46,7 +46,7 @@ async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), 
       name: 'help.png' }],
     components: ctx.buttons
       ? ctx.buttons(...helpComponents({
-          ownerId: member.id, level, page: view.page, issuedAt, quickSpecs }))
+          ownerId: member.id, tier, page: view.page, issuedAt, quickSpecs }))
       : [],
     allowedMentions: NO_MENTIONS,
   };
@@ -56,7 +56,7 @@ async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), 
       { footer: view.footer })],
     components: ctx.buttons
       ? ctx.buttons(...helpComponents({
-          ownerId: member.id, level, page: view.page, issuedAt, quickSpecs }))
+          ownerId: member.id, tier, page: view.page, issuedAt, quickSpecs }))
       : [],
     allowedMentions: NO_MENTIONS,
   };
@@ -195,7 +195,7 @@ export default {
     if (!state) return false;
     const resolved = resolveHelpPress(state, {
       userId: interaction.user.id,
-      currentLevel: helpLevel(ctx, interaction.member),
+      currentTier: helpTier(ctx, interaction.member),
       selectValue: interaction.values?.[0] || null,
     });
     if (resolved.error === 'not-yours') {

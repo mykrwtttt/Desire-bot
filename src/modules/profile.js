@@ -1,16 +1,15 @@
 import { fetchAvatar } from '../lib/shared.js';
 import { profileData, HELPER_ROLE_KEYS } from '../lib/profile.js';
 import { UI_BUTTONS, actionButton, PANEL_COLORS } from '../lib/ui.js';
-import { levelProgress } from '../lib/xp.js';
 import { effectiveStreak, effectiveBest } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
-import { rankForLevel, rankLabel, activeGoals } from '../lib/game.js';
+import { rankProgress, rankLabel, activeGoals } from '../lib/game.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { hunterCardPng, streakFrameCardPng } from '../lib/playerCard.js';
 import { leaderboardPayload } from '../lib/systemPages.js';
 import { cardPayload } from '../lib/cardReply.js';
 
-// /profile [user] — plain hunter card only (rank/level/XP/streak,
+// /profile [user] — plain hunter card only (rank/XP/streak,
 // locked goals, quests done). No edit/shop/perks (removed
 // 2026-12-31, da). Profile/leaderboard/streak buttons are handled
 // here too: ephemeral replies, no mentions.
@@ -37,16 +36,16 @@ async function renderProfileInner(interaction, ctx, target) {
   const rec = ctx.getDb().users[target.id] || {};
   const game = rec.game || {};
   const avatar = await fetchAvatar(target);
-  const prog = levelProgress(d.xp);
+  const prog = rankProgress(d.xp);
   const goals = activeGoals(rec);
   const notStarted = !d.xp && !d.streak && !(game.questsDone > 0) &&
     !goals.length;
-  const png = hunterCardPng({ username: target.username, level: d.level,
-    rank: rankLabel(rankForLevel(d.level)), streak: d.streak,
-    xp: prog.intoLevel, xpNext: prog.intoLevel + prog.neededForNext,
+  const png = hunterCardPng({ username: target.username,
+    rank: rankLabel(prog.rank), streak: d.streak,
+    xp: prog.xp, xpNext: prog.nextAt, pct: prog.pct,
     avatar, goals, questsDone: game.questsDone || 0, notStarted });
   // Photo card only: the hunter card already carries
-  // name/rank/level/streak/XP/goals/quests done.
+  // name/rank/streak/XP/goals/quests done.
   return { files: [{ attachment: png, name: 'hunter-card.png' }],
     embeds: [] };
 }

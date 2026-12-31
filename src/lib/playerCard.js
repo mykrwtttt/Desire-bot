@@ -127,14 +127,15 @@ function widthAt(ctx, str, size) {
 }
 
 // avatar: optional Buffer of the player's profile picture.
-// Rank/level/XP/streak on the template bars; locked goals and
-// quests done in the empty space under the photo. (The template
-// still prints a "GUILD:" label in its bottom bar — artwork is
-// da's and untouched, so that bar is left blank until he gives
-// a new panel.)
-export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
-  xp = 0, xpNext = 500, avatar = null, goals = [], questsDone = 0,
-  notStarted = false } = {}) {
+// Rank/XP/streak on the template bars; locked goals and quests
+// done in the empty space under the photo. No levels (da,
+// 2026-12-31): the template still prints "LEVEL" and "GUILD:"
+// labels — artwork is da's and untouched, so those boxes are
+// left blank until he gives a new panel. The XP bar shows total
+// XP toward the next rank threshold.
+export function hunterCardPng({ username, rank = 'E', streak = 0,
+  xp = 0, xpNext = 1150, pct: pctIn = null, avatar = null,
+  goals = [], questsDone = 0, notStarted = false } = {}) {
   setup();
   const W = 1160, H = 544, S = W / 2320;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
@@ -154,8 +155,7 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
   text(ctx, name, 862 * S, 345 * S,
     fit(ctx, name, 1240 * S, 112 * S));
   const num = (v) => Number(v || 0).toLocaleString('en-US');
-  text(ctx, num(level), 1012 * S, 532 * S,
-    fit(ctx, num(level), 260 * S, 58 * S));
+  // LEVEL box stays blank: printed label, no levels anymore.
   const rankText = clean(rank, 6);
   text(ctx, rankText, 1318 * S, 522 * S,
     fit(ctx, rankText, 110 * S, 52 * S), { color: '#aae1ff' });
@@ -167,7 +167,8 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
   ctx.font = `${streakSize}px DesireBold, QuestBody, DesireSans`;
   text(ctx, 'days', (1792 + ctx.measureText(streakText).width / S + 14) * S,
     532 * S, 42 * S, { bold: false, color: '#e6f0ff' });
-  const pct = xpNext > 0 ? Math.max(0, Math.min(100, Math.round(xp / xpNext * 100))) : 0;
+  const pct = pctIn !== null ? Math.max(0, Math.min(100, Math.round(pctIn)))
+    : xpNext > 0 ? Math.max(0, Math.min(100, Math.round(xp / xpNext * 100))) : 0;
   const xpText = num(xp), xpNextText = `/ ${num(xpNext)}`;
   const xpSize = fit(ctx, `${xpText} ${xpNextText}`, 820 * S, 52 * S);
   text(ctx, xpText, 952 * S, 668 * S, xpSize);
@@ -288,8 +289,8 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
 }
 
 // Rank up panel: name bar, Rank [old] -> [new] boxes.
-export function rankUpCardPng({ username, level = 0, oldRank = '',
-  rank = 'E', xp = 0, xpNext = 1000, avatar = null } = {}) {
+export function rankUpCardPng({ username, oldRank = '',
+  rank = 'E', avatar = null } = {}) {
   const { put, done } = panelStage('rankUp');
   put(clean(username, 32), 1065, 472, 670, 44);
   put(clean(oldRank || rank, 8), 965, 595, 190, 44);
@@ -312,13 +313,13 @@ export function streakFrameCardPng({ username, count = 0, best = 0,
 }
 
 // Leaderboard panel: rows 1-5 of the current page, name left,
-// level + XP right.
+// rank + XP right.
 export function leaderboardCardPng({ rows = [] } = {}) {
   const { put, done } = panelStage('leaderboard');
   const rowsY = [333, 428, 523, 618, 710];
   rows.slice(0, 5).forEach((r, i) => {
     put(clean(r.name, 36), 790, rowsY[i], 380, 34, 'left');
-    put(`Lv ${r.level} · ${Number(r.xp || 0).toLocaleString('en-US')} XP`,
+    put(`Rank ${r.rank || 'E'} · ${Number(r.xp || 0).toLocaleString('en-US')} XP`,
       1440, rowsY[i], 270, 30, 'right', '#cbb98f');
   });
   if (!rows.length) put('No XP yet', 790, rowsY[0], 380, 34, 'left');

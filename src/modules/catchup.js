@@ -26,8 +26,8 @@ async function grantAnnounced(member, key, ctx, why) {
   const r = ctx.roleOf(member.guild, key);
   if (!r || member.roles.cache.has(r.id)) return false;
   if (!await member.roles.add(r, why).then(() => true).catch(() => false)) return false;
-  const lvl = ctx.channelOf(member.guild, 'news');
-  if (lvl?.isTextBased()) await lvl.send(cardPayload(ctx, {
+  const news = ctx.channelOf(member.guild, 'news');
+  if (news?.isTextBased()) await news.send(cardPayload(ctx, {
     allowedMentions: { parse: [], users: [member.id] }, content: `${member}`,
     title: 'role earned',
     desc: `${ctx.SEP}\n\n**${member.user.username}** earned the **${r.name}** role\n\n${ctx.SEP}\n\n» ${why}\n\nThank you for helping Desire grow.\n\n${ctx.SEP}` })).catch(() => {});

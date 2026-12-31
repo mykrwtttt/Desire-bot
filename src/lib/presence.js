@@ -18,7 +18,7 @@ export const STATUS_ROTATION = [
   'your daily quest is waiting · /quest',
   'Day 1 streak starts with a progress photo',
   'no proof, no XP',
-  'build your streak · level up together',
+  'build your streak · rank up together',
   'silent focus · study together',
   'stuck? ask for help',
   'small steps every day',

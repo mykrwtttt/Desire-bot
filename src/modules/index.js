@@ -5,7 +5,7 @@
 import welcome from './welcome.js';
 import automod from './automod.js';
 import supporter from './supporter.js';
-import levels from './levels.js';
+import xp from './xp.js';
 import sticky from './sticky.js';
 import tickets from './tickets.js';
 import bootsetup from './bootsetup.js';
@@ -20,6 +20,6 @@ import game from './game.js';
 
 // Order matters for onMessage: automod first (can stop the chain by
 // returning false when it deletes), sticky last.
-export const MODULES = [bootsetup, rules, ranks, welcome, automod, moderation, supporter, levels, streak, sticky, tickets, forum, catchup, profile, game];
+export const MODULES = [bootsetup, rules, ranks, welcome, automod, moderation, supporter, xp, streak, sticky, tickets, forum, catchup, profile, game];
 export const enabledModules = (disabled = []) =>
   MODULES.filter(m => ['bootsetup'].includes(m.name) || !disabled.includes(m.name));
