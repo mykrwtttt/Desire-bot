@@ -14,10 +14,6 @@ import { linkButton, PANEL_COLORS } from '../lib/ui.js';
 // tracked id in data + history scan for own sticky title on boot.
 // LOOP GUARD (solitary incident): ignore own/webhook/other-bot messages
 // except DISBOARD bump reply, plus per-channel cooldown.
-// Saved sticky text (data/config.json) from older Hinglish versions must
-// never override the English defaults.
-const HINGLISH = /\b(hai|karo|kar|rha|raha|wala|wali|subah|raat|aaj|kal|bhi|aur|tum|kuch|koi|roz|abhi|phir|chahiye|bina|saath|liye|gaya|gayi|mila|ni|bhai|dost|samajh|theek|accha|hota|hoti|karna|karke|sirf|kyunki|lekin|agar|yaha|waha|kabhi|hamesha)\b/i;
-const cleanText = (t) => (t && !HINGLISH.test(t) ? t : '');
 // Progress, bump and intro stickies are the photo card ONLY (da,
 // 2026-12-30): one image embed, no duplicate text above/under
 // it. The cards themselves carry every word; the bump card's
@@ -26,10 +22,6 @@ const cleanText = (t) => (t && !HINGLISH.test(t) ? t : '');
 // reused on every sticky refresh; the message still edits/reposts
 // in place exactly like the other stickies, never duplicated.
 let progressBanner = null, bumpBanner = null, introBanner = null;
-const stickyCardPayload = (ctx, key, title, desc) => ({
-  allowedMentions: { parse: [] },
-  embeds: [ctx.embed(title, desc)],
-});
 // Progress card is da's finished image, sent as-is (2026-12-30).
 const progressBannerFile = () => ({
   attachment: progressBanner ??= Buffer.from(PROGRESS_STICKY_B64, 'base64'),
@@ -170,7 +162,7 @@ export default {
     return null;
   },
   payloadFor(channel) {
-    const { config, SEP, embed } = this.ctx;
+    const { embed } = this.ctx;
     const key = this.keyFor(channel);
     if (key === 'bump')
       // Photo embed only: a single image embed, no text above it,

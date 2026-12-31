@@ -1,14 +1,15 @@
 // Audit partials bundle (da, 2026-12-30): workarounds for the
 // 22 partial points — proof freshness/phash, alt age gates,
-// midnight grace, SS prestige display, partner waitlist, health
-// detection, render cap, Hindi card text, empty states.
+// midnight grace, partner waitlist, health detection, render
+// cap, Hindi card text, empty states. Updated for the
+// 2026-12-31 simplification: no prestige/coins, plain /profile.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { jpegExifDate, proofFreshness, perceptualHash,
   phashDistance, nearDuplicateProof } from '../src/lib/proofPhoto.js';
 import { ageGate } from '../src/lib/anticheat.js';
 import { graceDateFor, prevDayStr } from '../src/lib/social.js';
-import { rankLabel, prestigeSuffix, nicknameWithRank, ensureQuests,
+import { rankLabel, nicknameWithRank, ensureQuests,
   completeQuest, applyPenalty, refundGracePenalty } from '../src/lib/game.js';
 import { addToPartnerWaitlist, partnerWaitersToPing,
   markPartnerWaitersPinged, prunePartnerWaitlist,
@@ -88,7 +89,7 @@ test('midnight grace window is 00:00-02:00 IST for yesterday', () => {
 });
 
 test('grace completion refunds the charged penalty day once', () => {
-  const rec = { xp: 100, game: { goals: ['study'], coins: 0 } };
+  const rec = { xp: 100, game: { goals: ['study'] } };
   ensureQuests(rec, 'u', '2026-12-29');
   delete rec.game.quests[0].noPenalty; // established member, not first day
   const pen = applyPenalty(rec, '2026-12-30');
@@ -103,15 +104,13 @@ test('grace completion refunds the charged penalty day once', () => {
     'never twice');
 });
 
-test('SS prestige shows as SS★ in label and nickname', () => {
-  assert.equal(rankLabel('SS', 2), 'SS★2');
-  assert.equal(rankLabel('SS', 0), 'SS');
-  assert.equal(rankLabel('A', 2), 'A');
-  assert.equal(prestigeSuffix('A', 2), ' · ★2');
-  assert.equal(prestigeSuffix('SS', 2), '');
-  const nick = nicknameWithRank('a'.repeat(40), 'SS', 12);
+test('SS rank shows plain in label and nickname (no prestige)', () => {
+  assert.equal(rankLabel('SS'), 'SS');
+  assert.equal(rankLabel('A'), 'A');
+  const nick = nicknameWithRank('a'.repeat(40), 'SS');
   assert.ok(nick.length <= 32);
-  assert.ok(nick.endsWith('[SS★12 Rank]'));
+  assert.ok(nick.endsWith('[SS Rank]'));
+  assert.doesNotMatch(nick, /★/);
 });
 
 test('partner waitlist: cap, cooldown, expiry, removal', () => {
@@ -184,42 +183,46 @@ test('render semaphore caps concurrency, queue still completes', async () => {
 });
 
 test('empty state shape and card text without tofu boxes', () => {
-  const text = emptyState('No guilds yet.', '`/guild create` starts one.');
-  assert.match(text, /\*\*No guilds yet\.\*\*/);
-  assert.match(text, /» Next step: `\/guild create`/);
+  const text = emptyState('No streak yet.', 'Post a proof photo in #progress.');
+  assert.match(text, /\*\*No streak yet\.\*\*/);
+  assert.match(text, /» Next step: Post a proof photo in #progress\./);
   assert.equal(cardDisplayText('da 🔥🔥'), 'da');
   assert.equal(cardDisplayText('SS★2 ✓'), 'SS★2 ✓');
   assert.equal(cardDisplayText('नमस्ते'), 'नमस्ते');
 });
 
-test('cards: Hindi name, SS prestige, not-started, 8-task height', () => {
+test('cards: Hindi name, SS rank, not-started, 8-task height', () => {
   for (const png of [
-    hunterCardPng({ username: 'नमस्ते दुनिया', level: 90, rank: 'SS★2',
-      prestige: 2, coins: 500 }),
+    hunterCardPng({ username: 'नमस्ते दुनिया', level: 90, rank: 'SS',
+      goals: ['study', 'fitness'], questsDone: 12 }),
     hunterCardPng({ username: 'newmember', notStarted: true }),
-    questCardPng({ username: 'नमस्ते', rank: 'SS★2',
+    questCardPng({ username: 'नमस्ते', rank: 'SS',
       lines: Array.from({ length: 8 }, (_, i) =>
         `Task ${i + 1}: do the work properly and post proof`),
       proofNote: 'Note: post a proof photo in ·progress for each task',
-      xp: 90, coins: 40 }),
+      xp: 90 }),
   ]) assert.equal(png.subarray(1, 4).toString(), 'PNG');
 });
 
-test('profile show: rank text beside card, not-started next step', async () => {
-  const db = { users: { u1: { xp: 0, game: { coins: 0, card: {} } } },
-    guilds: {} };
+test('profile: plain optional-user hunter card, photo only', async () => {
+  const db = { users: { u1: { xp: 0, game: {} } } };
   const ctx = { getDb: () => db, save: () => {},
     user: (id) => (db.users[id] ??= { xp: 0 }),
     config: { supporterHelpTarget: 50, supporterLearnTarget: 3 },
     embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
     buttons: (...r) => r, roleOf: () => null, SEP: '---',
     channelOf: (g, key) => ({ id: key }) };
+  // Plain /profile: no subcommand, optional user defaults to self.
+  assert.deepEqual(profileModule.commands, ['profile']);
   let out = null;
   await profileModule.onCommand({ commandName: 'profile',
     user: { id: 'u1', username: 'da' },
     guild: { members: { cache: new Map(), fetch: async () => null } },
-    options: { getSubcommand: () => 'show', getUser: () => null },
+    options: { getUser: () => null },
+    deferReply: async () => {},
+    editReply: async (p) => { out = p; },
     reply: async (p) => { out = p; } }, ctx);
   assert.equal(out.files[0].name, 'hunter-card.png');
   assert.deepEqual(out.embeds, [], 'photo only, no duplicate embed');
+  assert.deepEqual(out.allowedMentions, { parse: [] });
 });

@@ -8,10 +8,8 @@ export const RULES_BUTTONS = { map: 'rules:map', guide: 'rules:guide', ticket: '
 const PURPOSE = {
   entrance: 'start here — rules, server map and guide',
   quest: 'your daily quest list lands here with your name',
-  guild: 'guild invites land here — make a group with friends and level up together',
   news: 'server updates',
   intro: 'introduce yourself — name, goal, current problem',
-  lvl: 'level ups land here',
   ranks: 'rank upgrades announced here, with your rank-up card',
   bump: 'bump the server and help Desire grow',
   chat: 'talk here — daily goals, wins, random thoughts',
@@ -61,12 +59,11 @@ export function splitEmbedText(text, SEP, limit = 3800) {
 export function guideText(mention, SEP) {
   return `${SEP}\n\n` +
     `**daily quest — how Desire works**\n\n` +
-    `⚔️ **Start:** first time, \`/quest\` in ${mention('cmds')} — tap as many goals as you like (the card stays open, tap again to remove one), then **Start quest** and today's quest arrives right away. After that, \`/quest\` shows today's list any time, and \`/quest-list\` changes your goals — new picks start from the **next quest that has not started yet** — a list already started never changes.\n\n` +
-    `🌅 **Every morning** your one quest card lands in ${mention('quest')} with your name. **More goals picked = more tasks** (4 up to 8) — a body task, tasks from your picked goals, and one server task; each task gets shorter as the list grows, so the day stays doable. Total load matches your rank — **E** is about 1.5 hours across the whole list, higher ranks ask more, **SS** about 6 hours in total — and tasks rotate, so you do not get the same task day after day.\n\n` +
-    `📸 **Proof:** post a proof photo in ${mention('progress')} for each task — **no proof, no XP**. Add a caption naming the task (like "study") and that exact task ticks off. Each finished task pays part of the reward right away, and finishing the whole list pays a completion bonus — **+50 XP and +20 coins** in total for a 4-task list, more for longer lists. Miss the whole list: **-20 XP** once, no shame — doing even one task avoids it, and a new list comes tomorrow. The quest day resets at **midnight IST** (India time), with a **2-hour grace window**: proof posted before 2 AM IST still counts for the previous day's unfinished list.\n\n` +
+    `⚔️ **Start:** your goals come from the choices you made when you joined, and they stay locked so your quest stays steady. \`/quest\` in ${mention('cmds')} shows today's quest any time. If your goals truly need to change, open a ticket with \`/report\` and staff can change them for you.\n\n` +
+    `🌅 **Every morning** your one quest card lands in ${mention('quest')} with your name. **More goals = more tasks** (4 up to 8) — a body task, tasks from your goals, and one server task; each task gets shorter as the list grows, so the day stays doable. Total load matches your rank — **E** is about 1.5 hours across the whole list, higher ranks ask more, **SS** about 6 hours in total — and tasks rotate, so you do not get the same task day after day.\n\n` +
+    `📸 **Proof:** post a proof photo in ${mention('progress')} for each task — **no proof, no XP**. Add a caption naming the task (like "study") and that exact task ticks off. Each finished task pays part of the reward right away, and finishing the whole list pays a completion bonus — **+50 XP** in total for a 4-task list, more for longer lists. Miss the whole list: **-20 XP** once, no shame — doing even one task avoids it, and a new list comes tomorrow. The quest day resets at **midnight IST** (India time), with a **2-hour grace window**: proof posted before 2 AM IST still counts for the previous day's unfinished list.\n\n` +
     `⭐ **Progress XP:** a progress photo earns **15–25 XP** and counts for your streak, but progress photos can level you up only **once a day** — after that they give no XP until tomorrow (your streak still counts, and quest XP still pays). Chat gives no XP.\n\n` +
-    `🪙 **Coins:** quest tasks and completion bonus, bump +10, vote +15. You start with 50 coins. Spend them in \`/coins shop\` on hunter-card perks — bio, title, colour, ring, photo and prestige stars. Bought once, editing is free with \`/profile edit\`; see your card any time with \`/profile show\`.\n\n` +
-    `🏰 **Guild:** \`/guild create\` — make a group with friends and level up together.\n\n` +
+    `🪪 **Hunter card:** \`/profile\` in ${mention('cmds')} shows your rank, level, streak and XP. \`/leaderboard\` shows the top members by XP, and \`/streak\` shows your progress streak.\n\n` +
     `${SEP}\n\n` +
     `**help, partner, bump and mentions**\n\n` +
     `🆘 **Help**\n\n` +
@@ -78,7 +75,7 @@ export function guideText(mention, SEP) {
     `🤝 **Partner**\n\n` +
     `Post in ${mention('partner')} and you get the **@looking for partner** role. After 2 days, the bot asks if you are still looking.\n\n` +
     `**Yes** — it mentions people who selected looking for a partner in onboarding, online first, best match first. Nobody matching? You join the **partner waitlist** and get mentioned when a new partner search appears. **No** — your role is removed and the post closes.\n\n` +
-    `Found one sooner? Use \`/partner found\` — role off, post closed. No reply for 7 days — the post closes, but your role stays.\n\n` +
+    `Found one sooner? When the bot checks in on your post, answer **No** — role off, post closed. No reply for 7 days — the post closes, but your role stays.\n\n` +
     `${SEP}\n\n` +
     `🤍 **Bump and supporter**\n\n` +
     `Use \`/bump\` in ${mention('bump')}. Bump 5 times and the bot gives you supporter.\n\n` +
@@ -86,15 +83,10 @@ export function guideText(mention, SEP) {
     `${SEP}\n\n` +
     `**features & commands**\n\n` +
     `Slash commands live in ${mention('cmds')}.\n\n` +
-    `⚔️ \`/quest\` — today's quest list (first time: pick as many goals as you like, then Start quest). \`/quest-list\` — change your goals; new picks start from the next quest that has not started.\n\n` +
-    `🪪 \`/profile show [user]\` — hunter card: rank, level, streak, coins, guild. \`/profile edit\` — edit the card perks you bought, free.\n\n` +
-    `🪙 \`/coins balance\` — your coins. \`/coins shop\` — card perks to buy. \`/coins buy\` — buy a perk.\n\n` +
-    `🏰 \`/guild create\` · \`/guild join\` · \`/guild leave\` · \`/guild info\` · \`/guild invite\` — group with friends, level up together.\n\n` +
-    `🏆 \`/leaderboard\` — top members by XP. \`/streak show [user]\` — progress streak. \`/streak leaderboard\` — top streaks.\n\n` +
-    `🤝 \`/partner looking\` · \`/partner found\` — accountability partner role on/off. \`/supporter\` — your supporter progress.\n\n` +
-    `🆘 \`/report\` — private support ticket. 🌐 \`/translate\` — translate text to English (only you see it), or right-click a message → Apps → **Translate to English**.\n\n` +
-    `🧭 \`/help\` — all commands. \`/ping\` · \`/stats\` — bot latency and stats.\n\n` +
-    `🎧 Music is paused for now: \`/play\` · \`/skip\` · \`/stop\` · \`/pause\` · \`/resume\` · \`/queue\` · \`/volume\` · \`/nowplaying\` · \`/loop\` · \`/shuffle\`.\n\n` +
+    `⚔️ \`/quest\` — today's quest, built from the goals you chose when you joined.\n\n` +
+    `🪪 \`/profile\` — your hunter card: rank, level, streak and XP.\n\n` +
+    `🏆 \`/leaderboard\` — top members by XP. \`/streak\` — your progress streak.\n\n` +
+    `🆘 \`/report\` — private support ticket. 🧭 \`/help\` — all commands.\n\n` +
     `${SEP}\n\n` +
     `**what posting earns you**\n\n` +
     `📸 ${mention('progress')} — post a progress photo: that day counts for your **streak**, and you earn XP. Text-only posts do not count for the streak.\n\n` +
@@ -106,7 +98,7 @@ export function guideText(mention, SEP) {
     `${SEP}\n\n` +
     `**roles & ranks**\n\n` +
     `🛟 **Helper roles** — @help helper, @resources helper and @partner helper for 10 real contributions in that forum. Helpers get mentioned when someone still needs help.\n\n` +
-    `💛 **@supporter** — 5 successful bumps in ${mention('bump')}, or 50 help replies plus 3 resource posts. Check progress with \`/supporter\`.\n\n` +
-    `⭐ **Ranks** — everyone starts at **Rank E**. XP from progress photos and quest rewards raises your level, and your rank rises with it: **D** at level 5, **C** at 12, **B** at 23, **A** at 38, **S** at 57, **SS** at 85. **SS** is the top rank; your level keeps rising after it, and prestige stars show as **SS★** beside it. Level rises with XP, hunter rank rises at set levels, and leaderboard # is your position, not your hunter rank. Your rank shows on your hunter card and in your nickname, rank ups are announced in ${mention('ranks')} with your rank-up card.\n\n` +
+    `💛 **@supporter** — 5 successful bumps in ${mention('bump')}, or 50 help replies plus 3 resource posts. The role is given automatically when you reach it.\n\n` +
+    `⭐ **Ranks** — everyone starts at **Rank E**. XP from progress photos and quest rewards raises your level, and your rank rises with it: **D** at level 5, **C** at 12, **B** at 23, **A** at 38, **S** at 57, **SS** at 85. **SS** is the top rank; your level keeps rising after it. Level rises with XP, hunter rank rises at set levels, and leaderboard # is your position, not your hunter rank. Your rank shows on your hunter card and in your nickname, rank ups are announced in ${mention('ranks')} with your rank-up card.\n\n` +
     `${SEP}\n\nGet a little better every day.`;
 }

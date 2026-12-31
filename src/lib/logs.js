@@ -15,18 +15,15 @@ export const OBSOLETE_CHANNELS = ['logs', 'report'];
 // are moderation: mod-logs with the deleted content snippet, and the
 // ordinary message-delete log is suppressed for that same message.
 export const LOG_ROUTES = {
-  ban: 'mod', unban: 'mod', kick: 'mod', timeout: 'mod', untimeout: 'mod',
-  warn: 'mod', 'warnings cleared': 'mod', purge: 'mod', slowmode: 'mod',
-  lock: 'mod', unlock: 'mod', announcement: 'mod', 'automod flag': 'mod',
+  ban: 'mod', unban: 'mod', timeout: 'mod', 'timeout removed': 'mod',
+  warn: 'mod', 'warnings cleared': 'mod', 'automod flag': 'mod',
   'ticket opened': 'mod', 'ticket claimed': 'mod', 'ticket closed': 'mod',
-  'XP changed by admin': 'mod', 'role earned': 'mod', 'supporter earned': 'mod',
+  'XP changed by admin': 'mod', 'quest goals changed': 'mod', 'role earned': 'mod', 'supporter earned': 'mod',
   'message deleted': 'message', 'message edited': 'message',
   'member joined': 'join', 'member left': 'join',
   'member joined (catch-up)': 'join', 'auto member role failed': 'join',
   'voice joined': 'voice', 'voice left': 'voice', 'voice moved': 'voice',
   'Desire bot setup': 'bot', 'offline catch-up': 'bot', 'command error': 'bot',
-  'level role sync failed': 'bot', 'levels seeded from roles': 'bot',
-  'forum prompt forced': 'bot', 'welcome test': 'bot', 'leave test': 'bot',
   'obsolete channels removed': 'bot', 'transcript failed': 'bot',
 };
 export const routeFor = (event) => LOG_ROUTES[event] || 'bot';

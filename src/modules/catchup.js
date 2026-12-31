@@ -10,9 +10,9 @@ import { welcomeApi } from './welcome.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
 
-// Offline catch-up: bot offline gaya, phir online aaya -> jo kaam miss
-// hua woh khud kar le. Runs once on boot (after bootsetup/levels/
-// supporter/forum/sticky have had their turn) and reconciles from
+// Offline catch-up: work missed while the bot was offline is
+// reconciled when it comes back. Runs once on boot (after
+// bootsetup/supporter/forum/sticky have had their turn) from
 // server history: @member, helper counts/roles, DISBOARD
 // bump supporter count, streaks, missed-join welcomes. Forum timers,
 // stickies already reconcile on boot in their own module
@@ -203,7 +203,7 @@ export default {
   name: 'catchup',
   register(ctx) {
     ctx.client.once(Events.ClientReady, () => {
-      // After bootsetup/levels/supporter/forum/sticky boot work.
+      // After bootsetup/supporter/forum/sticky boot work.
       setTimeout(() => reconcile(ctx).catch(e => logger.error('catch-up', 'catch-up', e.message)), 40_000);
       // Heartbeat: while online, lastSeenAt keeps moving.
       setInterval(() => {

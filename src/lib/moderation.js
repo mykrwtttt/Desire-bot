@@ -1,7 +1,6 @@
-// Pure helpers for moderation/utility commands + sticky loop guard.
+// Pure helpers for moderation commands + sticky loop guard.
 // No discord.js import here so tests stay light.
 
-export const PREFIX = '!';
 // DISBOARD app/bot id — the only other bot whose messages may trigger a
 // sticky repost (its bump reply in #bump). Every other bot/webhook is
 // ignored, so two sticky bots can never loop each other.
@@ -31,20 +30,3 @@ export function parseDuration(input) {
   return ms > 0 ? ms : null;
 }
 export const MAX_TIMEOUT_MS = 28 * 86400e3; // Discord timeout cap
-
-export function formatUptime(sec) {
-  sec = Math.floor(sec);
-  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600),
-    m = Math.floor(sec % 3600 / 60), s = sec % 60;
-  return [d && `${d}d`, h && `${h}h`, m && `${m}m`, `${s}s`].filter(Boolean).join(' ');
-}
-
-// Purge plan: how many fetch batches of 100 for `amount` (cap 1000).
-export const PURGE_MAX = 1000;
-export const PURGE_OLD_INDIVIDUAL_CAP = 100; // >14d messages deleted one-by-one, capped
-export function purgeBatches(amount) {
-  const n = Math.max(0, Math.min(PURGE_MAX, Math.floor(amount) || 0));
-  const batches = [];
-  for (let left = n; left > 0; left -= 100) batches.push(Math.min(100, left));
-  return batches;
-}

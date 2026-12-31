@@ -28,7 +28,7 @@ async function grantRole(member, key, ctx, why) {
   await ctx.log(member.guild, 'role earned', `» **Member:** ${member.user.tag}\n\n» **Role:** ${r.name}\n\n» ${why}`, 'mod');
   return true;
 }
-// Shared by the timer sweep and staff force commands: posting the prompt
+// Shared by the timer sweep: posting the prompt
 // resets every lifecycle timer from now (7d no-reply close, 7d re-ask).
 async function ask(thread, ctx, forum) {
   const db = ctx.getDb(); db.forums ??= {};
@@ -83,7 +83,7 @@ async function pingPartnerWaiters(thread, ctx) {
     content: ping.map(id => `<@${id}>`).join(' '),
     allowedMentions: userMentions(ping),
     title: 'partner waitlist',
-    desc: `${ctx.SEP}\n\n» A new partner search just appeared here, and you were waiting for a match. Say hello and grow together.\n\n» Found someone already? Use \`/partner found\` and the bot stops mentioning you.\n\n${ctx.SEP}` }))
+    desc: `${ctx.SEP}\n\n» A new partner search just appeared here, and you were waiting for a match. Say hello and grow together.\n\n» Found someone already? Answer **No** when the bot checks in on your partner post and it stops mentioning you.\n\n${ctx.SEP}` }))
     .then(() => true).catch(() => false);
   if (sent) markPartnerWaitersPinged(db, ping);
   ctx.save();

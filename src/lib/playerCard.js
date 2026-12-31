@@ -1,31 +1,26 @@
 // Desire cards: da's /profile hunter card (kept, da loves it),
 // his specialized panels (text only in the space he left), the
-// purple-frame guide/profile-edit cards, welcome + guild invite.
+// purple-frame info card and the welcome card. Coin/shop/guild/
+// stats/profile-edit cards were removed 2026-12-31 (da); their
+// panel artwork files stay untouched, just unrendered.
 import { createCanvas, Image, GlobalFonts } from '@napi-rs/canvas';
 import { HUNTER_TEMPLATE_B64, QUEST_FRAME_B64,
   FONT_BOLD_B64, FONT_REG_B64, QUEST_FONT_DISPLAY_B64,
   QUEST_FONT_BODY_B64, FONT_DEVANAGARI_B64,
-  FONT_DEVANAGARI_BOLD_B64, GUILD_INVITE_PANEL_B64,
-  WELCOME_TEMPLATE_B64, GUILD_MEMBERS_PANEL_B64 } from './cardAssetsCore.js';
+  FONT_DEVANAGARI_BOLD_B64,
+  WELCOME_TEMPLATE_B64 } from './cardAssetsCore.js';
 import { QUEST_PANEL_B64, RANKUP_PANEL_B64,
-  STREAK_PANEL_B64, SHOP_PANEL_B64,
-  GUILD_INFO_PANEL_B64 } from './cardAssetsPanels.js';
-import { TOP_GUILDS_PANEL_B64,
-  LEADERBOARD_PANEL_B64, SUPPORTER_PANEL_B64, HELP_PANEL_B64,
-  STATS_PANEL_B64 } from './cardAssetsPanels2.js';
-import { QUEST_LIST_PANEL_B64, COINS_PANEL_B64 } from './cardAssetsBanners2.js';
+  STREAK_PANEL_B64 } from './cardAssetsPanels.js';
+import { LEADERBOARD_PANEL_B64, SUPPORTER_PANEL_B64,
+  HELP_PANEL_B64 } from './cardAssetsPanels2.js';
 
 let ready = false, template = null, questFrame = null, welcomeTemplate = null;
 // Panels decode lazily on first use (da cleanup): boot does not
 // hold every panel image in RAM, only the ones actually rendered.
 const PANEL_B64 = () => ({ quest: QUEST_PANEL_B64, rankUp: RANKUP_PANEL_B64,
-  streak: STREAK_PANEL_B64, shop: SHOP_PANEL_B64,
-  guildInfo: GUILD_INFO_PANEL_B64, topGuilds: TOP_GUILDS_PANEL_B64,
+  streak: STREAK_PANEL_B64,
   leaderboard: LEADERBOARD_PANEL_B64, supporter: SUPPORTER_PANEL_B64,
-  help: HELP_PANEL_B64, stats: STATS_PANEL_B64,
-  questList: QUEST_LIST_PANEL_B64, coins: COINS_PANEL_B64,
-  guildInvite: GUILD_INVITE_PANEL_B64,
-  guildMembers: GUILD_MEMBERS_PANEL_B64 });
+  help: HELP_PANEL_B64 });
 const panelCache = new Map();
 function panelImage(key) {
   if (!panelCache.has(key)) {
@@ -67,8 +62,8 @@ const png = (cv) => {
 };
 // Pictographs the card fonts cannot draw would render as tofu
 // boxes (audit 139), so they are stripped from card text only.
-// ★ and ✓ stay: the card fonts have them and prestige/ticks
-// need them. The embed text beside the card keeps the full name.
+// ★ and ✓ stay: the card fonts have them and quest ticks need
+// them. The embed text beside the card keeps the full name.
 export const cardDisplayText = (v) => [...String(v ?? '')]
   .filter(ch => {
     const c = ch.codePointAt(0);
@@ -131,28 +126,22 @@ function widthAt(ctx, str, size) {
   return ctx.measureText(str).width;
 }
 
-const hexOf = (v) => v === undefined || v === null ? null
-  : `#${(Number(v) >>> 0).toString(16).padStart(6, '0').slice(-6)}`;
-
 // avatar: optional Buffer of the player's profile picture.
-// Shop perks (da, 2026-12-30) all render here: bio line under the
-// photo, title beside the name, colour = accent (name/title/bio/
-// XP bar), photo replaces the avatar in the circle, ring = glowing
-// ring around the circle in the chosen colour.
+// Rank/level/XP/streak on the template bars; locked goals and
+// quests done in the empty space under the photo. (The template
+// still prints a "GUILD:" label in its bottom bar — artwork is
+// da's and untouched, so that bar is left blank until he gives
+// a new panel.)
 export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
-  xp = 0, xpNext = 500, coins = 0, guild = '', avatar = null,
-  bio = '', title = '', colour = null, photo = null, ring = null,
-  prestige = 0, notStarted = false } = {}) {
+  xp = 0, xpNext = 500, avatar = null, goals = [], questsDone = 0,
+  notStarted = false } = {}) {
   setup();
   const W = 1160, H = 544, S = W / 2320;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
   ctx.drawImage(template, 0, 0, W, H);
-  const accent = hexOf(colour);
-  const ringColour = hexOf(ring);
-  const pic = photo || avatar;
-  if (pic) {
+  if (avatar) {
     try {
-      const img = new Image(); img.src = pic;
+      const img = new Image(); img.src = avatar;
       const side = Math.min(img.width, img.height);
       ctx.save();
       ctx.beginPath(); ctx.arc(400 * S, 470 * S, 235 * S, 0, Math.PI * 2); ctx.clip();
@@ -161,41 +150,15 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
       ctx.restore();
     } catch { /* silhouette stays */ }
   }
-  if (ringColour) {
-    ctx.save();
-    ctx.shadowColor = ringColour; ctx.shadowBlur = 34 * S;
-    ctx.beginPath(); ctx.arc(400 * S, 470 * S, 252 * S, 0, Math.PI * 2);
-    ctx.strokeStyle = ringColour; ctx.lineWidth = 13 * S; ctx.stroke();
-    ctx.restore();
-    ctx.beginPath(); ctx.arc(400 * S, 470 * S, 240 * S, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3 * S; ctx.stroke();
-  }
   const name = clean(username, 24);
-  let titleText = title ? clean(title, 40) : '';
-  // Safe row: name left, title right, 48 units of air between.
-  const nameSize = fit(ctx, name, (titleText ? 700 : 1240) * S, 112 * S);
-  text(ctx, name, 862 * S, 345 * S, nameSize,
-    accent ? { color: accent, glowColor: accent } : {});
-  if (titleText) {
-    const room = (2140 - 862 - 48) * S - widthAt(ctx, name, nameSize);
-    while (titleText.length > 4 &&
-        widthAt(ctx, titleText, 40 * S) > room)
-      titleText = titleText.slice(0, -2).trimEnd() + '…';
-    ctx.textAlign = 'right';
-    text(ctx, titleText, 2140 * S, 345 * S,
-      fit(ctx, titleText, Math.max(room, 120 * S), 52 * S),
-      { color: accent || '#aae1ff', glowColor: accent || 'rgba(60,160,255,0.9)' });
-    ctx.textAlign = 'left';
-  }
+  text(ctx, name, 862 * S, 345 * S,
+    fit(ctx, name, 1240 * S, 112 * S));
   const num = (v) => Number(v || 0).toLocaleString('en-US');
   text(ctx, num(level), 1012 * S, 532 * S,
     fit(ctx, num(level), 260 * S, 58 * S));
-  // Rank may be an SS prestige label (SS★2): the hexagon holds
-  // the base rank only, the full label sits beside it, fitted.
   const rankText = clean(rank, 6);
-  const rankBase = rankText.replace(/★.*$/, '');
-  text(ctx, rankBase, 1318 * S, 522 * S,
-    fit(ctx, rankBase, 110 * S, 52 * S), { color: '#aae1ff' });
+  text(ctx, rankText, 1318 * S, 522 * S,
+    fit(ctx, rankText, 110 * S, 52 * S), { color: '#aae1ff' });
   text(ctx, rankText, 1438 * S, 532 * S,
     fit(ctx, rankText, 185 * S, 58 * S));
   const streakText = num(streak);
@@ -215,33 +178,13 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
   text(ctx, `${pct}%`, 1935 * S, 662 * S, 38 * S, { bold: false, color: '#96b4dc', glow: false });
   if (pct > 0) {
     const bw = 1080 * S * pct / 100;
-    ctx.fillStyle = accent || 'rgba(30,130,255,0.95)';
+    ctx.fillStyle = 'rgba(30,130,255,0.95)';
     ctx.beginPath(); ctx.roundRect(868 * S, 700 * S, bw, 48 * S, 10 * S); ctx.fill();
   }
-  text(ctx, clean(guild || 'No guild yet', 24), 1115 * S, 912 * S,
-    fit(ctx, clean(guild || 'No guild yet', 24), 590 * S, 48 * S));
-  // Bio + coins under the photo circle (empty template space):
-  // bio wrapped to two centered lines, coins below it.
-  const bioText = cardDisplayText(bio).slice(0, 120);
+  // Under the photo circle (empty template space), centered:
+  // locked goals, then quests done.
   ctx.textAlign = 'center';
-  if (bioText) {
-    ctx.font = `${44 * S}px DesireSans, DesireDevanagari`;
-    // Break a single huge word: it would otherwise run off
-    // both sides of the card at fixed font size.
-    const words = bioText.split(' ').flatMap(w =>
-      w.length > 22 ? w.match(/.{1,22}/g) : [w]), lines = [];
-    let line = '';
-    for (const w of words) {
-      if (line && ctx.measureText(`${line} ${w}`).width > 520 * S) {
-        lines.push(line); line = w;
-      } else line = line ? `${line} ${w}` : w;
-    }
-    if (line) lines.push(line);
-    lines.slice(0, 2).forEach((l, i) =>
-      text(ctx, i === 1 && lines.length > 2 ? `${l}…` : l,
-        400 * S, (838 + i * 56) * S, 44 * S,
-        { bold: false, color: accent || '#cfe6ff', glow: false }));
-  } else if (notStarted) {
+  if (notStarted) {
     // Inactive zero card (audit 78): say plainly that nothing
     // has started and give the one next step, instead of bare
     // zeros that look like a broken profile.
@@ -249,12 +192,29 @@ export function hunterCardPng({ username, level = 0, rank = 'E', streak = 0,
       { color: '#f5d0fe', glowColor: 'rgba(168,85,247,0.9)' });
     text(ctx, 'Run /quest in #cmds to begin', 400 * S, 900 * S, 38 * S,
       { bold: false, color: '#cfe6ff', glow: false });
+  } else {
+    const labels = (goals || []).map(g =>
+      g[0].toUpperCase() + g.slice(1));
+    const goalLines = [];
+    let line = 'Goals:';
+    for (const label of labels.length ? labels : ['not set yet']) {
+      const next = line === 'Goals:' ? `Goals: ${label}` : `${line} · ${label}`;
+      if (widthAt(ctx, next, 40 * S) > 540 * S && line !== 'Goals:') {
+        goalLines.push(line); line = label;
+      } else line = next;
+    }
+    goalLines.push(line);
+    goalLines.slice(0, 2).forEach((l, i) => {
+      const shown = i === 1 && goalLines.length > 2 ? `${l} …` : l;
+      text(ctx, shown, 400 * S, (842 + i * 52) * S,
+        fit(ctx, shown, 540 * S, 40 * S),
+        { bold: false, color: '#cfe6ff', glow: false });
+    });
+    const doneText = `${num(questsDone)} quest${questsDone === 1 ? '' : 's'} done`;
+    text(ctx, doneText, 400 * S, 972 * S,
+      fit(ctx, doneText, 540 * S, 44 * S),
+      { color: '#f5d0fe', glowColor: 'rgba(168,85,247,0.9)' });
   }
-  const coinText = `🪙 ${num(coins)} coins` +
-    (prestige > 0 ? `  ·  ★${prestige}` : '');
-  text(ctx, coinText, 400 * S, 972 * S,
-    fit(ctx, coinText, 540 * S, 48 * S),
-    { color: '#f5d0fe', glowColor: 'rgba(168,85,247,0.9)' });
   ctx.textAlign = 'left';
   return png(cv);
 }
@@ -295,7 +255,7 @@ function panelStage(key) {
 // task clauses (full task text rides in the embed description —
 // the bar cannot hold 8 full tasks legibly), Reward bar = payout.
 export function questCardPng({ username, quest = '', lines = [], xp = 50,
-  coins = 20, rank = 'E', done = false, avatar = null,
+  rank = 'E', done = false, avatar = null,
   note = '', proofNote = '', doneFlags = [] } = {}) {
   const { put, done: finish } = panelStage('quest');
   const raw = clean(quest, 400);
@@ -318,10 +278,11 @@ export function questCardPng({ username, quest = '', lines = [], xp = 50,
     put(note ? clean(note, 80) : `All ${list.length} tasks done ✓`,
       1140, 532, 545, 30);
   } else {
-    // da: tasks don't fit the bar — point to the command instead.
-    put('Use /quest-list to see', 1140, 532, 545, 30);
+    // Tasks don't fit the bar — the full list rides in the
+    // embed above; /quest shows it again any time.
+    put('Use /quest to see tasks', 1140, 532, 545, 30);
   }
-  put(`+${xp} XP · +${coins} coins${proofNote && !done ? ' · no proof, no XP' : ''}`,
+  put(`+${xp} XP${proofNote && !done ? ' · no proof, no XP' : ''}`,
     1180, 628, 500, 28);
   return finish();
 }
@@ -347,65 +308,6 @@ export function streakFrameCardPng({ username, count = 0, best = 0,
   put(String(day), 1228, 428, 330, 96, 'right');
   put(clean(username, 32), 1090, 558, 660, 42);
   put(`${bestDay} day${bestDay === 1 ? '' : 's'}`, 1147, 690, 400, 38);
-  return done();
-}
-
-// Shop panel: rows as printed (1, 3, 4) — item name left on the
-// line, price/OWNED right. Page items only; buy buttons below
-// the embed keep every item buyable.
-export function shopFrameCardPng({ coins = 0, items = [], owned = [] } = {}) {
-  const { put, done } = panelStage('shop');
-  const rowsY = [430, 520, 610];
-  items.slice(0, 3).forEach((item, i) => {
-    const y = rowsY[i];
-    const isOwned = owned.includes(item.id);
-    const price = isOwned ? 'OWNED ✓'
-      : `${Number(item.price).toLocaleString('en-US')} coins`;
-    put(clean(item.name, 34), 800, y, 390, 34, 'left');
-    put(price, 1395, y, 210, 32, 'right',
-      isOwned ? '#cbb98f' : PANEL_CREAM);
-  });
-  return done();
-}
-
-// Guild info panel: Guild / Leader / Members / Level lines.
-export function guildInfoCardPng({ name = 'Guild', leader = '',
-  members = 0, level = 0, xp = 0 } = {}) {
-  const { put, done } = panelStage('guildInfo');
-  put(clean(name, 40), 1115, 442, 520, 38);
-  put(clean(leader || 'member', 32), 1115, 529, 520, 36);
-  put(String(members), 1115, 615, 520, 36);
-  put(`${level} · ${Number(xp).toLocaleString('en-US')} XP`,
-    1115, 695, 520, 36);
-  return done();
-}
-
-// Top guilds panel: rows 1-5, guild name left, XP right.
-export function topGuildsCardPng({ rows = [] } = {}) {
-  const { put, done } = panelStage('topGuilds');
-  const rowsY = [423, 490, 556, 623, 690];
-  rows.slice(0, 5).forEach((r, i) => {
-    put(clean(r.name, 40), 790, rowsY[i], 400, 34, 'left');
-    put(`${Number(r.xp || 0).toLocaleString('en-US')} XP`,
-      1420, rowsY[i], 220, 32, 'right', '#cbb98f');
-  });
-  if (!rows.length) put('No guilds yet', 790, rowsY[0], 400, 34, 'left');
-  return done();
-}
-
-// Guild members panel (da, 2026-12-30): guild name in the big
-// bar, members on rows 1-5 (guild max is 5; rows 6-8 stay
-// empty), leader marked, rank + level right.
-export function guildMembersCardPng({ name = 'Guild', rows = [] } = {}) {
-  const { put, done } = panelStage('guildMembers');
-  put(clean(name, 40), 1077, 374, 680, 40);
-  const rowsY = [423, 470, 516, 562, 608];
-  rows.slice(0, 5).forEach((r, i) => {
-    put(clean(r.name, 32) + (r.leader ? ' — Leader' : ''),
-      795, rowsY[i], 400, 28, 'left');
-    put(`${r.rank} Rank · Level ${r.level}`,
-      1400, rowsY[i], 230, 26, 'right', '#cbb98f');
-  });
   return done();
 }
 
@@ -436,10 +338,10 @@ export function supporterCardPng({ username, since = '' } = {}) {
 // help stays behind the category menu under the embed.
 export const HELP_PANEL_COMMANDS = [
   'quest — today\'s quest list',
-  'profile show — your hunter card',
-  'streak show — your progress streak',
-  'guild — your group, top guilds',
-  'coins shop — spend coins on perks',
+  'profile — your hunter card',
+  'leaderboard — top members by XP',
+  'streak — your progress streak',
+  'help — all commands',
 ];
 export function helpCardPng({ commands = HELP_PANEL_COMMANDS } = {}) {
   const { put, done } = panelStage('help');
@@ -449,23 +351,8 @@ export function helpCardPng({ commands = HELP_PANEL_COMMANDS } = {}) {
   return done();
 }
 
-// Your-stats panel: Level / XP / Coins / Streak / Quests done.
-export function statsCardPng({ level = 0, xp = 0, coins = 0,
-  streak = 0, questsDone = 0 } = {}) {
-  const { put, done } = panelStage('stats');
-  const rowsY = [425, 492, 558, 625, 692];
-  const vals = [String(level),
-    Number(xp).toLocaleString('en-US'),
-    Number(coins).toLocaleString('en-US'),
-    `${streak} day${streak === 1 ? '' : 's'}`,
-    String(questsDone)];
-  vals.forEach((v, i) => put(v, 1120, rowsY[i], 520, 36));
-  return done();
-}
-
-// Shared purple-frame stage for the quest-options and progress
-// sticky cards (da, 2026-12-30): same frame art, slice-stretched
-// like the quest card, same centered panel and fonts.
+// Shared purple-frame stage for the info card: same frame art,
+// slice-stretched, same centered panel and fonts.
 function frameStage(W, H) {
   setup();
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
@@ -520,71 +407,7 @@ function frameStage(W, H) {
     div.addColorStop(1, 'rgba(192,132,252,0)');
     ctx.fillStyle = div; ctx.fillRect(cx - 110, y, 220, 2);
   };
-  // Round pfp, exactly top-center, overlapping the top neon bar —
-  // identical treatment to the daily quest card.
-  const pfp = (username, avatar) => {
-    const pfpY = 188, pfpR = 84;
-    ctx.save();
-    ctx.shadowColor = purple; ctx.shadowBlur = 34;
-    ctx.beginPath(); ctx.arc(cx, pfpY, pfpR + 7, 0, Math.PI * 2);
-    ctx.fillStyle = '#160733'; ctx.fill();
-    ctx.restore();
-    let drew = false;
-    if (avatar) {
-      try {
-        const img = new Image(); img.src = avatar;
-        const side = Math.min(img.width, img.height);
-        ctx.save();
-        ctx.beginPath(); ctx.arc(cx, pfpY, pfpR, 0, Math.PI * 2); ctx.clip();
-        ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2,
-          side, side, cx - pfpR, pfpY - pfpR, pfpR * 2, pfpR * 2);
-        ctx.restore();
-        drew = true;
-      } catch { /* placeholder below */ }
-    }
-    if (!drew) {
-      const grad = ctx.createLinearGradient(cx - pfpR, pfpY - pfpR,
-        cx + pfpR, pfpY + pfpR);
-      grad.addColorStop(0, '#7c3aed'); grad.addColorStop(1, '#2e1065');
-      ctx.beginPath(); ctx.arc(cx, pfpY, pfpR, 0, Math.PI * 2);
-      ctx.fillStyle = grad; ctx.fill();
-      center(String(username || 'm').trim()[0]?.toUpperCase() || 'M', pfpY + 2, 80,
-        { font: DISPLAY, color: '#f5f3ff' });
-    }
-    ctx.beginPath(); ctx.arc(cx, pfpY, pfpR + 4, 0, Math.PI * 2);
-    ctx.strokeStyle = '#c084fc'; ctx.lineWidth = 7;
-    ctx.shadowColor = purple; ctx.shadowBlur = 22; ctx.stroke();
-    ctx.shadowBlur = 0;
-    ctx.beginPath(); ctx.arc(cx, pfpY, pfpR - 2, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(245,243,255,0.85)'; ctx.lineWidth = 3; ctx.stroke();
-  };
-  return { cv, ctx, cx, purple, DISPLAY, BODY, center, divider, pfp };
-}
-
-// Quest options card (da, 2026-12-30): every goal choice in the
-// purple frame — every selected goal lit up with a tick, the
-// rest muted — with the real goal buttons under the embed to
-// toggle them one by one. Everything sits inside the panel with
-// margin on all sides.
-export function questOptionsCardPng({ username, goal = null,
-  selected = null, firstTime = false, goals = [],
-  rank = 'E', avatar = null } = {}) {
-  // QUEST LIST panel (da, 2026-12-30): 8 printed lines, two
-  // columns of goal names = all 16 goals, selected ticked and
-  // bright, rest muted. Select buttons below stay as they were.
-  const picked = new Set(selected || (goal ? [goal] : []));
-  const { put, done } = panelStage('questList');
-  const labelOf = (id) => id ? id[0].toUpperCase() + id.slice(1) : '';
-  const rowsY = [387, 437, 486, 534, 582, 630, 678, 726];
-  goals.slice(0, 16).forEach((b, i) => {
-    const id = typeof b === 'string' ? b : b.id;
-    const label = typeof b === 'string' ? labelOf(b) : b.label;
-    const isPicked = picked.has(id);
-    put(isPicked ? `✓ ${label}` : label,
-      i % 2 ? 1055 : 720, rowsY[Math.floor(i / 2)], 315, 28, 'left',
-      isPicked ? PANEL_CREAM : '#9a8f7a');
-  });
-  return done();
+  return { cv, ctx, cx, purple, DISPLAY, BODY, center, divider };
 }
 
 export const cardTextLines = (desc, max = 6) => String(desc || '')
@@ -632,76 +455,11 @@ export function infoCardPng({ title = 'Desire', lines = [],
   return png(cv);
 }
 
-// Profile edit card (da flow, 2026-12-30): purple frame, pfp,
-// owned perks as lit pills (nothing bought = plain message), the
-// edit buttons sit under the embed. Everything inside the panel.
-export function profileEditCardPng({ username, avatar = null,
-  owned = [], coins = 0 } = {}) {
-  const W = 1600, H = 900;
-  const { cv, ctx, cx, purple, DISPLAY, BODY, center, divider, pfp } =
-    frameStage(W, H);
-  pfp(username, avatar);
-  center('PROFILE EDIT', 356, 56,
-    { font: DISPLAY, color: '#faf5ff', glow: true, spacing: 6 });
-  center(clean(username, 20), 402, 30, { color: '#d8b4fe' });
-  divider(430);
-  if (!owned.length) {
-    center('You have bought nothing you can edit yet.', 512, 38,
-      { color: '#ffffff' });
-    center('Buy a card perk in /coins shop, then edit it here for free.', 568, 30,
-      { color: '#c4b5fd' });
-    center(`Your coins: ${Number(coins).toLocaleString('en-US')}`, 646, 32,
-      { font: DISPLAY, color: '#f5d0fe', glow: true });
-  } else {
-    center('Tap a button below to edit it. Editing is free.', 472, 30,
-      { color: '#e9d5ff' });
-    const cols = Math.min(owned.length, 3), pillW = 340, pillH = 66,
-      gapX = 26, gapY = 22;
-    const rows = Math.ceil(owned.length / cols);
-    const y0 = 566 - ((rows - 1) * (pillH + gapY)) / 2;
-    owned.slice(0, 6).forEach((perk, i) => {
-      const inRow = Math.min(cols, owned.length - Math.floor(i / cols) * cols);
-      const rowW = inRow * pillW + (inRow - 1) * gapX;
-      const x = cx - rowW / 2 + (i % cols) * (pillW + gapX);
-      const y = y0 + Math.floor(i / cols) * (pillH + gapY);
-      ctx.beginPath(); ctx.roundRect(x, y, pillW, pillH, pillH / 2);
-      ctx.fillStyle = 'rgba(124,58,237,0.80)';
-      ctx.shadowColor = purple; ctx.shadowBlur = 20;
-      ctx.fill(); ctx.shadowBlur = 0;
-      ctx.strokeStyle = '#e9d5ff'; ctx.lineWidth = 3; ctx.stroke();
-      const pillLabel = `✓ ${perk.name || perk}`;
-      let pillFont = 30;
-      ctx.font = `${pillFont}px ${DISPLAY}`;
-      while (ctx.measureText(pillLabel).width > pillW - 32 && pillFont > 18) {
-        pillFont -= 2; ctx.font = `${pillFont}px ${DISPLAY}`;
-      }
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(pillLabel, x + pillW / 2, y + pillH / 2 + 1);
-      recordTextBox(ctx, pillLabel, x + pillW / 2, y + pillH / 2 + 1, pillFont, 'center');
-      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    });
-    center(`Your coins: ${Number(coins).toLocaleString('en-US')}`, 716, 30,
-      { font: DISPLAY, color: '#f5d0fe', glow: true });
-  }
-  return png(cv);
-}
-
-// Coins panel (da, 2026-12-30): amount big in the top bar,
-// earned-today value in the bottom box. Image untouched.
-export function coinsCardPng({ username, coins = 0, earnedToday = 0,
-    avatar = null } = {}) {
-  const { put, done } = panelStage('coins');
-  put(Number(coins).toLocaleString('en-US'), 1068, 444, 620, 64);
-  put(`+${Number(earnedToday).toLocaleString('en-US')}`, 1181, 686, 400, 38);
-  return done();
-}
-
 // Welcome card (da template 1455x727, 2026-12-30): member pfp
 // clipped in the circle, username centered in the top bar,
 // member count after "Member #", @username in the bottom bar.
 // Template bars are AI-drawn, so clean bars are redrawn on an
-// exact grid over the placeholders (same as guild invite) and
+// exact grid over the placeholders and
 // every detail is centered in OUR bars — alignment exact by
 // construction. One font family; long/Hindi names shrink to fit.
 export function welcomeCardPng(input) {
@@ -748,17 +506,4 @@ export function welcomeCardPng(input) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   return png(cv);
-}
-
-// Guild invite panel (da, 2026-12-30): JOIN OUR GUILD, guild
-// name centered in the big bar, Leader/Members/Level values on
-// their lines. Image untouched, text only in the spaces.
-export function guildInviteCardPng({ guildName = '', leaderName = '',
-  members = 0, level = 0 } = {}) {
-  const { put, done } = panelStage('guildInvite');
-  put(clean(guildName, 40), 1095, 478, 680, 46);
-  put(clean(leaderName || 'member', 32), 1200, 560, 500, 36);
-  put(String(members), 1200, 632, 500, 36);
-  put(String(level), 1200, 702, 500, 36);
-  return done();
 }

@@ -8,6 +8,7 @@ export const HELP_TTL_MS = 15 * 60_000;
 const cmd = (name, use) => `**\`${name}\`** — ${use}`;
 
 // Page definitions. `level` is the minimum visibility level.
+// Exactly the 11 commands: 6 member, 3 staff, 2 admin.
 export const HELP_PAGES = [
   {
     id: 'overview', title: 'Overview', level: 0, emoji: '🧭',
@@ -16,82 +17,42 @@ export const HELP_PAGES = [
   },
   {
     id: 'member', title: 'Member', level: 0, emoji: '⭐',
-    intro: 'Your level, profile and place in Desire.',
+    intro: 'Your quest, profile and place in Desire.',
     lines: [
-      cmd('/profile show [user]', 'hunter card: rank, level, streak, coins, guild'),
-      cmd('/profile edit', 'edit the card perks you bought (free)'),
-      cmd('/quest', 'today\'s quest list (first time: pick your goals)'),
-      cmd('/quest-list', 'quest options: pick your goals for tomorrow'),
-      cmd('/coins shop', 'spend coins on card perks'),
-      cmd('/guild create', 'make a group with friends'),
+      cmd('/quest', "today's quest list, built from the goals you chose in onboarding"),
+      cmd('/profile [user]', 'hunter card: rank, level, streak'),
       cmd('/leaderboard', 'top members by XP'),
-      cmd('/supporter', 'your supporter progress'),
-    ],
-    note: 'Game commands live in #cmds: quest, quest-list, profile, coins, guild.',
-  },
-  {
-    id: 'progress', title: 'Progress & Partner', level: 0, emoji: '🔥',
-    intro: 'Show up daily, and find someone to grow with.',
-    lines: [
       cmd('/streak show [user]', 'your progress streak'),
       cmd('/streak leaderboard', 'top progress streaks'),
-      cmd('/partner looking', 'turn the looking-for-partner role on'),
-      cmd('/partner found', 'role off, and your partner posts close'),
-    ],
-    note: 'Only a photo in #progress on consecutive days counts for streak — text messages do not count. Partner commands have a 5 minute cooldown.',
-    links: [['Post progress', 'progress'], ['Find a partner', 'partner']],
-  },
-  {
-    id: 'support', title: 'Support & Tickets', level: 0, emoji: '🆘',
-    intro: 'Need help? Post in #help or open a private ticket.',
-    lines: [
+      cmd('/help', 'show this help'),
       cmd('/report [reason]', 'open a private support ticket'),
     ],
-    note: 'For advice and second opinions, post in #advice. For study and life problems, post in #help. Free guides and courses live in #resources.\n\nLinks are not allowed in Desire and are removed.\n\nInside a ticket, do not ping staff — support will reach out as fast as they can. Tickets: 10 minute gap, max 3 per day.',
-    links: [['Get advice', 'advice'], ['Get help', 'help'], ['Free resources', 'resources']],
-  },
-  {
-    id: 'utility', title: 'Translate & Utility', level: 0, emoji: '🌐',
-    intro: 'Small tools, only you see the reply.',
-    lines: [
-      cmd('/translate <text>', 'translate to English'),
-      cmd('Right-click a message → Apps → Translate to English', 'translate that message'),
-      cmd('/ping', 'bot latency'),
-      cmd('/stats', 'your level, XP, coins, streak and quests done'),
-      cmd('/help', 'show this help'),
-    ],
-    note: 'Prefix also works for utility: `!ping`, `!stats`, `!help`.',
+    note: 'Your quest goals come from your onboarding choices and are locked — only staff can change them. Do the quest, post proof photos in #progress, gain XP. Only a photo in #progress on consecutive days counts for streak — text messages do not count.\n\n/quest and /profile live in #cmds. The rest work anywhere.\n\nFor advice, post in #advice. For study and life problems, post in #help. Free guides and courses live in #resources. Links are not allowed in Desire and are removed.\n\nInside a ticket, do not ping staff — support will reach out as fast as they can. Tickets: 10 minute gap, max 3 per day.',
+    links: [['Post progress', 'progress'], ['Get help', 'help'], ['Free resources', 'resources']],
   },
   {
     id: 'staff', title: 'Staff', level: 1, emoji: '🛡️',
     intro: 'Staff tools. Each command also needs its matching Discord permission.',
     lines: [
-      cmd('/purge <amount> [user] [bots]', 'clear messages, max 1000'),
-      cmd('/ban <user> [reason] [delete-days]', 'ban a member'),
-      cmd('/kick <user> [reason]', 'kick a member'),
-      cmd('/timeout <user> <duration> [reason]', 'timeout — 10m, 1h, 7d'),
-      cmd('/untimeout <user>', 'remove a timeout'),
-      cmd('/warn <user> [reason]', 'warn a member, they get a DM'),
-      cmd('/warnings show|clear <user>', 'warning history'),
-      cmd('/announce <message> [channel] [ping]', 'post an announcement, default #news'),
-      cmd('/embed type:welcome|leave|greet', 'edit that message with live preview, then save'),
-      cmd('/slowmode <seconds> · /lock · /unlock', 'channel controls'),
+      cmd('/warn give <user> [reason]', 'warn a member, they get a DM'),
+      cmd('/warn show <user>', 'warning history'),
+      cmd('/warn clear <user>', 'clear all warnings for a member'),
+      cmd('/ban ban <user> [reason] [delete-days]', 'ban a member'),
+      cmd('/ban unban <user> [reason]', 'unban a user, even if they are not in the server'),
+      cmd('/timeout set <user> <duration> [reason]', 'timeout — 10m, 1h, 7d'),
+      cmd('/timeout remove <user>', 'remove a timeout'),
     ],
-    note: 'Prefix works too: `!purge 100`, `!ban @user reason`, `!timeout @user 1h`, `!lock`. Every action logs once to #mod-logs.',
+    note: 'Every action logs once to #mod-logs.',
   },
   {
     id: 'admin', title: 'Admin', level: 2, emoji: '👑',
     intro: 'Admin and owner only.',
     lines: [
-      cmd('/level set|add|remove <user> <levels>', 'set/add/remove levels, roles + nickname sync'),
-      cmd('/level reset <user>', 'reset one member to level 0 / Rank E'),
-      cmd('/level reset-all confirm:true', 'reset everyone to level 0 / Rank E, roles + nicknames sync'),
-      cmd('/level test [user] [rank] [post]', 'test the rank-up card, no XP/role change'),
-      cmd('/quest-test', 'preview the quest card, no XP/coins or quest change'),
-      cmd('/xp add|remove|set <user> <amount>', 'change a member\'s XP, level roles sync'),
-      cmd('/setlevel <user> <level>', 'set a member\'s level directly'),
+      cmd('/xp add|remove|set <user> <amount>', "change a member's XP, rank role + nickname sync"),
+      cmd('/xp reset-all confirm:true', 'reset everyone to level 0 / Rank E, roles + nicknames sync'),
+      cmd('/quest-change <user>', "change a member's quest goals (their onboarding roles change with it)"),
     ],
-    note: 'XP changes sync rank roles and nicknames automatically.',
+    note: 'XP changes sync rank roles and nicknames automatically. Members cannot change their own quest goals — staff do it with /quest-change. /xp and /quest-change live in #cmds.',
   },
 ];
 
@@ -164,7 +125,7 @@ export function resolveHelpPress(state, { userId, currentLevel = 0, selectValue 
 }
 
 // Button/select specs for one page. quickSpecs are extra row specs
-// (overview map/guide/partner/help, category links) built by the module.
+// (overview map/guide/help, category links) built by the module.
 export function helpComponents({ ownerId, level = 0, page = 0, issuedAt = Date.now(), quickSpecs = [] }) {
   const pages = helpPagesFor(level);
   const index = clampPage(pages, page);

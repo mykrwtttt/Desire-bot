@@ -148,7 +148,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       else await interaction.respond([]).catch(() => {});
       return;
     }
-    if (!interaction.isChatInputCommand() && !interaction.isMessageContextMenuCommand()) return;
+    if (!interaction.isChatInputCommand()) return;
     const command = interaction.commandName;
     if (!accessFor(command) || !byCommand.has(command))
       return deny('commands', 'Unknown command.');
@@ -158,13 +158,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
       return deny('staff only', denialText(command));
     // Commands only in #cmds (tickets exempt, owner exempt).
     const cmdsId = ctx.channelId(interaction.guild, 'cmds');
-    // Moderation/utility act on the current channel, so they run anywhere.
-    const anywhere = ['help', 'stats', 'ping', 'leaderboard', 'streak', 'report',
-      'translate', 'Translate to English', // on-demand, ephemeral: useful in #chat itself
-      'purge', 'ban', 'kick', 'timeout', 'untimeout', 'warn', 'slowmode', 'lock', 'unlock',
-      'warnings', 'announce', 'embed']; // staff tools, ephemeral replies
-    // Game commands (quest, quest-list, profile, coins, guild) run
-    // in #cmds only (da flow, 2026-12-30).
+    // Help/leaderboard/streak/report and the staff tools run anywhere.
+    const anywhere = ['help', 'leaderboard', 'streak', 'report',
+      'warn', 'ban', 'timeout'];
+    // Quest, profile, xp and quest-change run in #cmds only.
     if (cmdsId && interaction.channel.id !== cmdsId &&
         !anywhere.includes(command) && !ctx.isOwner(interaction.member) &&
         !interaction.channel.name?.startsWith('ticket-'))
@@ -176,8 +173,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     // never burns the cooldown and a member can never mention-spam.
     const wait = ctx.checkCooldown(command, {
       userId: interaction.user.id,
-      targetId: interaction.options?.getUser?.('user')?.id ||
-        interaction.targetMessage?.author?.id || null,
+      targetId: interaction.options?.getUser?.('user')?.id || null,
       channelId: interaction.channel.id,
       subcommand: interaction.options?.getSubcommand?.(false) || null,
     });
@@ -199,7 +195,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (firstCommand && (interaction.replied || interaction.deferred))
       await interaction.followUp(cardPayload(ctx, { flags: 64,
         title: 'welcome to Desire',
-        desc: `${ctx.SEP}\n\n» Welcome. Desire is a daily quest game: pick your goals, finish one quest list a day with proof photos, earn XP and coins, and climb from Rank E to SS.\n\n» Next step: run \`/quest\` here in #cmds to pick your goals.\n\n${ctx.SEP}` }))
+        desc: `${ctx.SEP}\n\n» Welcome. Desire is a daily quest game: finish one quest list a day with proof photos, earn XP, and climb from Rank E to SS. Your goals come from the choices you made in onboarding.\n\n» Next step: run \`/quest\` here in #cmds to see today's quest.\n\n${ctx.SEP}` }))
         .catch(() => {});
   } catch (e) {
     if (e?.code === 10062) { // unknown interaction: reply window already gone

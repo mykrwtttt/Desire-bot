@@ -1,13 +1,14 @@
 // Audit bundle 2 (da, 2026-12-30): quest scaling 4-8 tasks,
-// load budget, partial reward + revoke, guild suite, coin sink,
-// proof quality, automod false positives.
+// load budget, partial reward + revoke, proof quality, automod
+// false positives. Updated for the 2026-12-31 simplification:
+// XP is the only currency (no coins/shop/prestige), no guilds,
+// quest goals are locked from onboarding (staff /quest-change
+// only) instead of member goal picking.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { questFor, questTaskCount, questReward, ensureQuests,
-  completeQuest, revokeQuestItem, toggleGoal, startGoals,
-  buyPerk, setPerkValue, ownedPerks, createGuild, joinGuild,
-  leaveGuild, renameGuild, kickGuildMember,
-  transferGuild, deleteGuild, guildXp, guildLeaderboard,
+  completeQuest, revokeQuestItem, lockGoals, activeGoals,
+  goalsFromRoleNames,
   helpProofOk, replyProofOk, GOALS, QUEST_LOAD_BUDGET } from '../src/lib/game.js';
 import { xpForLevel } from '../src/lib/xp.js';
 import { hasLink, checkContent } from '../src/lib/automod.js';
@@ -16,14 +17,15 @@ import { questCardPng } from '../src/lib/playerCard.js';
 test('more goals = more tasks up to 8, reward grows', () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6, 16].map(questTaskCount),
     [4, 4, 5, 6, 7, 8, 8]);
-  assert.deepEqual(questReward(4), { xp: 50, coins: 20 });
-  assert.deepEqual(questReward(8), { xp: 90, coins: 40 });
+  assert.deepEqual(questReward(4), { xp: 50 });
+  assert.deepEqual(questReward(8), { xp: 90 });
   for (const n of [1, 3, 5, 6, 16]) {
     const q = questFor('u', '2026-12-30',
       { xp: 0, game: { goals: GOALS.slice(0, n) } });
     assert.equal(q.items.length, questTaskCount(n), `${n} goals`);
     assert.equal(q.items.filter(i => i.kind === 'server').length, 1);
     assert.equal(new Set(q.items.map(i => i.text)).size, q.items.length);
+    assert.equal(q.coins, undefined, 'XP only, no coin reward');
   }
   // Every picked goal appears within 3 days even at 16 goals.
   const seen = new Set();
@@ -55,7 +57,7 @@ test('quest panel card is fixed 1600x800 for any task count', () => {
     const q = questFor('u', '2026-12-30',
       { xp: 0, game: { goals: GOALS.slice(0, n) } });
     const png = questCardPng({ username: 'mykrwt', lines: q.lines,
-      proofNote: q.proofNote, xp: q.xp, coins: q.coins, rank: q.rank,
+      proofNote: q.proofNote, xp: q.xp, rank: q.rank,
       doneFlags: q.items.map((_, i) => i < 2) });
     assert.equal(png.subarray(1, 4).toString(), 'PNG');
     assert.equal(png.readUInt32BE(16), 1600);
@@ -64,13 +66,14 @@ test('quest panel card is fixed 1600x800 for any task count', () => {
 });
 
 test('partial reward pays per task, bonus on completion, revoke claws back', () => {
-  const rec = { xp: 0, game: { goals: GOALS.slice(0, 6), coins: 0 } };
+  const rec = { xp: 0, game: { goals: GOALS.slice(0, 6) } };
   const q = ensureQuests(rec, 'u', '2026-12-30')[0];
   assert.equal(q.items.length, 8);
   let r;
   for (let i = 0; i < 8; i++) r = completeQuest(rec, '2026-12-30');
   assert.equal(r.complete, true);
-  assert.equal(rec.xp, 90); assert.equal(rec.game.coins, 40);
+  assert.equal(rec.xp, 90);
+  assert.equal(rec.game.coins, undefined, 'no coins are paid');
   // Deleting a non-last proof revokes its share + the bonus.
   const first = q.items[0];
   const rev = revokeQuestItem(rec, q, first);
@@ -87,82 +90,77 @@ test('caption kind ticks that exact task', () => {
   assert.equal(r.item.kind, 'coding');
 });
 
-test('goal change applies today if no quest started, tomorrow if started', () => {
+test('locked goal change applies today if no quest started, tomorrow if started', () => {
+  // Staff /quest-change (lockGoals) before anything is done:
+  // today's untouched list rebuilds from the new locked goals.
   const fresh = { xp: 0, game: { goals: ['study'], goal: 'study' } };
-  const r1 = toggleGoal(fresh, 'chess', '2026-12-30');
-  assert.equal(r1.from, '2026-12-30');
+  ensureQuests(fresh, 'u', '2026-12-30');
+  lockGoals(fresh, ['chess', 'coding']);
+  const rebuilt = ensureQuests(fresh, 'u', '2026-12-30')[0];
+  assert.deepEqual(rebuilt.goals, ['chess', 'coding']);
+  assert.ok(rebuilt.items.some(i => i.kind === 'chess'));
+  // Once a task is done, today's list is kept and the new locked
+  // goals start with tomorrow's quest.
   const started = { xp: 0, game: { goals: ['study'], goal: 'study' } };
   ensureQuests(started, 'u', '2026-12-30');
-  const r2 = toggleGoal(started, 'chess', '2026-12-30');
-  assert.equal(r2.from, '2026-12-31');
+  completeQuest(started, '2026-12-30', 'progress-photo', 'photo:1');
+  lockGoals(started, ['chess', 'coding']);
+  const kept = ensureQuests(started, 'u', '2026-12-30')[0];
+  assert.deepEqual(kept.goals, ['study']);
+  assert.equal(kept.items.filter(i => i.done).length, 1);
+  const tomorrow = ensureQuests(started, 'u', '2026-12-31')[0];
+  assert.deepEqual(tomorrow.goals, ['chess', 'coding']);
 });
 
-test('starter coins once on first Start', () => {
-  const rec = { xp: 0, game: { draftGoals: ['study'], coins: 0 } };
-  startGoals(rec);
-  assert.equal(rec.game.coins, 50);
+test('goals lock from onboarding roles, mirrors stay in sync', () => {
+  // Onboarding role names map to goals (whole-word: "smart" is
+  // not art, "language learning" is language, not study too).
+  assert.deepEqual(
+    goalsFromRoleNames(['Study', 'Gym', 'Smart', 'Language learning']),
+    ['study', 'fitness', 'language']);
+  const rec = { xp: 0, game: {} };
+  const locked = lockGoals(rec, ['chess', 'study', 'not-a-goal']);
+  assert.deepEqual(locked, ['study', 'chess']); // canonical order, junk dropped
+  assert.deepEqual(rec.game.lockedGoals, ['study', 'chess']);
+  assert.deepEqual(rec.game.goals, ['study', 'chess']);
+  assert.equal(rec.game.goal, 'study');
+  assert.deepEqual(activeGoals(rec), ['study', 'chess']);
+  assert.equal(rec.game.coins, undefined, 'no starter coins any more');
 });
 
-test('guild suite: lookalike, waitlist, switch, rename, kick, transfer, delete, fair XP', () => {
-  const db = { users: {}, guilds: {} };
-  const mk = (id, xp = 0) => (db.users[id] = { xp, game: {} });
-  const a = mk('a', 1000), b = mk('b', 500), c = mk('c');
-  assert.equal(createGuild(db, 'a', 'Night Owls', a).ok, true);
-  assert.equal(createGuild(db, 'b', 'Night0wls', b).reason, 'name-taken');
-  assert.equal(joinGuild(db, 'b', 'night owls', b).ok, true);
-  // Fair XP: pre-join XP does not count.
-  assert.equal(guildXp(db, db.guilds['night owls']), 0);
-  a.xp += 100; b.xp += 50;
-  assert.equal(guildXp(db, db.guilds['night owls']), 150);
-  assert.equal(guildLeaderboard(db)[0].guild.name, 'Night Owls');
-  // Rename by leader only, members follow.
-  assert.equal(renameGuild(db, 'b', 'Day Owls', b).reason, 'leader-only');
-  assert.equal(renameGuild(db, 'a', 'Day Owls', a).ok, true);
-  assert.equal(b.game.guild, 'day owls');
-  // Transfer + kick.
-  assert.equal(transferGuild(db, 'a', 'b', a).ok, true);
-  assert.equal(kickGuildMember(db, 'b', 'a', b).ok, true);
-  assert.equal(a.game.guild, null);
-  // One guild at a time: joining another while in one is blocked
-  // (da, 2026-12-30) — leave first, then join.
-  createGuild(db, 'c', 'Solo Club', c);
-  joinGuild(db, 'a', 'solo club', a);
-  const blocked = joinGuild(db, 'a', 'day owls', a);
-  assert.equal(blocked.ok, false);
-  assert.equal(blocked.reason, 'already-in-other');
-  assert.equal(blocked.current, 'Solo Club');
-  assert.equal(joinGuild(db, 'a', 'solo club', a).reason,
-    'already-in-that');
-  leaveGuild(db, 'a', a);
-  // Waitlist on full guild, promoted on leave.
-  const full = db.guilds['day owls'];
-  full.members = Array.from({ length: 5 }, (_, i) => `m${i}`);
-  full.members[0] = 'b';
-  const d = mk('d');
-  const wait = joinGuild(db, 'd', 'day owls', d);
-  assert.equal(wait.reason, 'full'); assert.equal(wait.position, 1);
-  leaveGuild(db, 'b', b);
-  assert.equal(d.game.guild, 'day owls', 'waitlist promoted');
-  // Delete by leader frees members.
-  const e = mk('e');
-  createGuild(db, 'e', 'Temp Guild', e);
-  assert.equal(deleteGuild(db, 'e', e).ok, true);
-  assert.equal(e.game.guild, null);
+test('old stored quest: coin fields dropped, guild task swapped for a server task', () => {
+  // A part-done list from before the simplification keeps its
+  // done items, but coins are never paid and an unfinished guild
+  // task (guilds are gone) becomes a completable server task.
+  const rec = { xp: 10, game: { goals: ['study'], quests: [{
+    date: '2026-12-30', xp: 50, coins: 20, partialPay: true,
+    items: [
+      { kind: 'body', proof: 'progress-photo', text: 'a', done: true,
+        paidXp: 8, paidCoins: 3 },
+      { kind: 'guild', proof: 'guild', text: 'guild task', done: false },
+      { kind: 'study', proof: 'progress-photo', text: 'b', done: false },
+      { kind: 'habits', proof: 'progress-photo', text: 'c', done: false },
+    ] }] } };
+  const q = ensureQuests(rec, 'u', '2026-12-30')[0];
+  assert.equal(q.coins, undefined);
+  assert.equal(q.items[0].paidCoins, undefined);
+  assert.equal(q.items[0].done, true, 'done work stays done');
+  assert.equal(q.items.some(i => i.proof === 'guild'), false);
+  assert.equal(q.items[1].kind, 'server');
+  assert.ok(['help-reply', 'progress-reply', 'focus-25']
+    .includes(q.items[1].proof));
 });
 
-test('prestige sink + removing a perk keeps ownership', () => {
-  const rec = { xp: 0, game: { coins: 2000, card: {} } };
-  buyPerk(rec, 'bio', 'hello');
-  assert.equal(setPerkValue(rec, 'bio', '').removed, true);
-  assert.ok(ownedPerks(rec).some(p => p.id === 'bio'),
-    'still owned after removal');
-  const again = buyPerk(rec, 'bio', 'back again');
-  assert.equal(again.alreadyOwned, true);
-  assert.equal(rec.game.coins, 1900, 'no re-charge');
-  const p1 = buyPerk(rec, 'prestige', 'star');
-  const p2 = buyPerk(rec, 'prestige', 'star');
-  assert.equal(p1.prestige, 1); assert.equal(p2.prestige, 2);
-  assert.equal(rec.game.coins, 900);
+test('XP is the only currency: reward and quest carry no coins', () => {
+  assert.deepEqual(Object.keys(questReward(8)), ['xp']);
+  const rec = { xp: 0, game: { goals: ['study'] } };
+  const q = ensureQuests(rec, 'u', '2026-12-30')[0];
+  assert.equal('coins' in q, false);
+  assert.equal('bonusCoins' in q, false);
+  const r = completeQuest(rec, '2026-12-30', 'progress-photo', 'photo:x');
+  assert.equal(r.ok, true);
+  assert.ok(rec.xp > 0);
+  assert.equal(rec.game.coins, undefined);
 });
 
 test('nonsense help/reply does not count, real text does', () => {

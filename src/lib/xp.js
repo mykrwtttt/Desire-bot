@@ -7,12 +7,12 @@ export const xpGain=(rand=Math.random,min=15,max=25)=>{const lo=Math.max(0,Math.
 export const canGainXp=(last,now,cd=60_000)=>!last||now-last>=cd;
 // XP rule (da, 2026-12-29): chat gives NO XP and no level-up. Only a
 // photo attachment in #progress earns message XP (15-25, 60s cooldown,
-// 40 gains/IST day). Quest rewards still give XP + coins, and streaks
+// 40 gains/IST day). Quest rewards still give XP, and streaks
 // are unchanged. Photo definition matches streak/quest proof exactly.
 // Level-up rule (da, 2026-12-30): progress photos can level you up
 // only ONCE per IST day. The gain that levels you up pays in full;
 // after that, progress photos give no XP until the next IST day
-// (streak still counts, quests still pay XP + coins). A level-up
+// (streak still counts, quests still pay XP). A level-up
 // from quest XP does not use up the progress level-up.
 export const XP_DAILY_GAIN_CAP = 40;
 // Hidden payout point (da, 2026-12-30): streak counts on the first

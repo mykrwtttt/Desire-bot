@@ -3,7 +3,7 @@
     "@napi-rs/canvas": "^1.2.1",
     "discord.js": "^14.16.3"
   },
-  "description": "Desire Discord bot \u2014 gamified self-improvement: quests, proof, XP, ranks, streaks, guilds",
+  "description": "Desire Discord bot \u2014 gamified self-improvement: daily quests, proof, XP, ranks, streaks",
   "engines": {
     "node": ">=18"
   },

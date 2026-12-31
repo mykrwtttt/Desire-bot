@@ -1,5 +1,5 @@
-// Supporter target defaults 50 help + 3 learn; owner can change via
-// /setup value supporter-help / supporter-learn (passed in as target).
+// Supporter target defaults 50 help + 3 learn (config can pass a
+// different target in).
 export const SUPPORTER_TARGET={helpMessages:50,learnPosts:3};
 export function supporterProgress(rec={},target=SUPPORTER_TARGET){
   const help=rec.helpMessages||0, learn=rec.learnPosts||0;
