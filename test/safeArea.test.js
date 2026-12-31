@@ -99,9 +99,9 @@ test('one format: cardPayload is embed-only, edit clears photo', () => {
 test('safe area: da panels worst case (2026-12-30)', () => {
   const rows5 = Array.from({ length: 5 }, (_, i) => ({
     name: i % 2 ? HINDI : `${LONG} [SS Rank]`, xp: BIG - i, rank: 'SS' }));
-  check('leaderboard', { x: 770, y: 300, w: 690, h: 450 }, () =>
+  check('leaderboard', { x: 790, y: 310, w: 670, h: 440 }, () =>
     leaderboardCardPng({ rows: rows5 }));
-  check('leaderboard-empty', { x: 770, y: 300, w: 690, h: 450 }, () =>
+  check('leaderboard-empty', { x: 790, y: 310, w: 670, h: 440 }, () =>
     leaderboardCardPng({ rows: [] }));
   check('supporter', { x: 660, y: 470, w: 780, h: 200 }, () =>
     supporterCardPng({ username: HINDI, since: '30 Dec 2026' }));

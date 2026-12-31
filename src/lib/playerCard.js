@@ -272,7 +272,7 @@ export function rankUpCardPng({ username, oldRank = '',
   return done();
 }
 
-// Streak card (da final 2026-12-31): Rock Lee, "STREAK",
+// Streak card (da final 2026-12-31): Saitama, "STREAK",
 // big count right-aligned before printed "days" (x1141,
 // center y430), purple name bar (center 1095,572), best
 // value after printed "Best" (ends x919, center y700).
@@ -287,17 +287,18 @@ export function streakFrameCardPng({ username, count = 0, best = 0,
   return done();
 }
 
-// Leaderboard panel: rows 1-5 of the current page, name left,
-// rank + XP right.
+// Leaderboard card (da final 2026-12-31): Jinwoo throne,
+// printed rows 1.-5. with lines; name left of the line,
+// rank + XP right, big readable.
 export function leaderboardCardPng({ rows = [] } = {}) {
   const { put, done } = panelStage('leaderboard');
-  const rowsY = [333, 428, 523, 618, 710];
+  const rowsY = [348, 440, 532, 624, 716];
   rows.slice(0, 5).forEach((r, i) => {
-    put(clean(r.name, 36), 790, rowsY[i], 380, 34, 'left');
+    put(clean(r.name, 36), 800, rowsY[i], 360, 40, 'left');
     put(`Rank ${r.rank || 'E'} · ${Number(r.xp || 0).toLocaleString('en-US')} XP`,
-      1440, rowsY[i], 270, 30, 'right', '#cbb98f');
+      1445, rowsY[i], 270, 34, 'right', '#cbb98f');
   });
-  if (!rows.length) put('No XP yet', 790, rowsY[0], 380, 34, 'left');
+  if (!rows.length) put('No XP yet', 800, rowsY[0], 360, 40, 'left');
   return done();
 }
 
