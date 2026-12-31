@@ -136,7 +136,8 @@ export function startOwnerApi(client, config, ctx) {
             // ticked / no-item-left proof got no reaction at all.
             await msg.react('✅').catch(() => {});
             logger.info('photo-check',
-              `verdict ${body.id} match=true ticked=${!!ticked}`);
+              `verdict ${body.id} match=true ticked=${!!ticked}` +
+              (ticked ? '' : ' (already ticked / no open task — ✅ still added)'));
             return send(200, { ok: true, ticked: !!ticked });
           }
           await msg.react('❌').catch(() => {});
