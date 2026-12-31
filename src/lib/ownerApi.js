@@ -50,7 +50,7 @@ export function payloadsFrom(body) {
   const e = body.embed || (body.banner ? {} : null);
   if (e) {
     const embed = new EmbedBuilder()
-      .setColor(EMBED_COLOR) // one color everywhere (da)
+      .setColor(Number.isInteger(e.color) ? e.color : EMBED_COLOR)
       .setAuthor({ name: AUTHOR });
     if (e.title) embed.setTitle(String(e.title).slice(0, 256));
     if (e.description) embed.setDescription(String(e.description).slice(0, 4000));
@@ -103,6 +103,11 @@ export function startOwnerApi(client, config, ctx) {
     };
     try {
       const path = new URL(req.url, 'http://x').pathname;
+      if (req.method === 'GET' && path === '/latest') {
+        const q = ctx.getDb().photoQueue || [];
+        return send(200, { ok: true, seq: q.length ? q[q.length-1].id : '0',
+          at: q.length ? q[q.length-1].at : 0, reason: q.length ? 'photo' : '' });
+      }
       if (req.method === 'GET' && path === '/health')
         return send(200, { ok: true, bot: client.user?.tag || null });
       if (path === '/photo-queue' || path === '/photo-verdict') {
