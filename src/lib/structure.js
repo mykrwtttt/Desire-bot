@@ -1,8 +1,7 @@
-// Desire server structure — single source of truth for setup-on-boot.
-// Bot finds channels/roles by name, creates what is missing, fixes
-// topics/permissions/slowmodes/tags. Deletes only exact obsolete
-// channels: staff #logs/#report (lib/logs.js; storage kept) and the
-// removed #daily in self improvement.
+// Desire server structure — the settled channel/role layout, used for
+// the server map and role creation. Boot setup is light (da,
+// 2026-12-31): it only creates missing roles and never creates,
+// deletes, moves or modifies channels, categories or existing roles.
 export const ROLES = ['member', 'updates', 'supporter', 'mod', 'admin', 'bump', 'help helper', 'resources helper', 'partner helper', 'looking for partner',
   'rank E', 'rank D', 'rank C', 'rank B', 'rank A', 'rank S', 'rank SS'];
 
@@ -31,34 +30,31 @@ export const STRUCTURE = [
   { category: 'self improvement', channels: [
     { name: 'advice', type: 'forum',
       topic: 'Ask for advice and second opinions. Be specific, be kind. No links.',
-      guidelines: 'Ask for advice and second opinions on study, fitness, habits and life decisions. Be specific about your situation and what you have tried. Be kind. No links here. For medical, legal or emergency problems, contact a qualified professional or emergency service.',
-      tags: ['study', 'fitness', 'habits', 'life', 'second opinion'], perms: forum },
+      guidelines: 'Ask for advice and second opinions on study, workout, habits and life decisions. Be specific about your situation and what you have tried. Be kind. No links here. For medical, legal or emergency problems, contact a qualified professional or emergency service.',
+      tags: ['study', 'workout', 'habits', 'life', 'second opinion'], perms: forum },
     { name: 'quest', type: 'text', topic: 'Your daily quest comes here with your name. Do the tasks, post proof in #progress, earn XP. /quest in #cmds.', slowmode: 5, perms: post },
     { name: 'progress', type: 'text', topic: 'Post a progress photo here — only photos count for the streak. No links.', slowmode: 0, perms: post },
     { name: 'help', type: 'forum', topic: 'Dedicated channel for help, advice, and second opinions. Others will help you and guide you.',
-      guidelines: 'Ask for help with study, fitness, habits or life problems. Explain what you tried. No links here. Attach a photo or file if it helps explain the problem.',
-      tags: ['advice', 'second opinion', 'study', 'fitness', 'habits'], perms: forum },
+      guidelines: 'Ask for help with study, workout, habits or life problems. Explain what you tried. No links here. Attach a photo or file if it helps explain the problem.',
+      tags: ['advice', 'second opinion', 'study', 'workout', 'habits'], perms: forum },
     { name: 'resources', type: 'forum', topic: 'Free resources, courses and guides shared by members. No links.',
       guidelines: 'Share free resources, courses and guides: write the name, what it covers, who it helps, and attach a photo or file if you can. No links here.',
-      tags: ['study', 'fitness', 'habits', 'courses', 'guides'], perms: forum },
+      tags: ['study', 'workout', 'habits', 'courses', 'guides'], perms: forum },
     { name: 'partner', type: 'forum', topic: 'Find your accountability partner. Post what you are working on and grow together.',
       guidelines: 'Post what you are working on, your goal, and when you study or train. No links here.',
-      tags: ['study', 'fitness', 'habits', 'accountability'], perms: forum },
+      tags: ['study', 'workout', 'habits', 'accountability'], perms: forum },
   ]},
   { category: 'voice', channels: [
     { name: 'lounge', type: 'voice', perms: { view: true, connect: true, speak: true, stream: true } },
     { name: 'focus', type: 'voice', perms: { view: true, connect: true, speak: false, soundboard: false, stream: false } },
   ]},
-  // Staff logs, one job each. General #logs / #report were duplicates
-  // and are deleted on boot (see lib/logs.js) — never recreate them.
+  // Staff logs: mod, join and bot only (da, 2026-12-31). Message and
+  // voice logs and transcripts are removed; boot never recreates them.
   // #storage stays: private staff storage.
   { category: 'staff', channels: [
     { name: 'mod-logs', type: 'text', topic: 'Ban, timeout, warn, automod and ticket summaries.', perms: staff, staffOnly: true },
-    { name: 'message-logs', type: 'text', topic: 'Deleted and edited message logs.', perms: staff, staffOnly: true },
     { name: 'join-logs', type: 'text', topic: 'Member join and leave logs.', perms: staff, staffOnly: true },
-    { name: 'voice-logs', type: 'text', topic: 'Voice join, leave and move logs.', perms: staff, staffOnly: true },
     { name: 'bot-logs', type: 'text', topic: 'Bot startup, setup, catch-up and errors.', perms: staff, staffOnly: true },
-    { name: 'transcripts', type: 'text', topic: 'Saved ticket transcripts. Staff only.', perms: staff, staffOnly: true },
     { name: 'storage', type: 'text', topic: 'Staff storage. Private.', perms: staff, staffOnly: true },
   ]},
   // Last category: only /report ticket channels live here. Private —
@@ -73,7 +69,3 @@ export const normalizeName = (s) => String(s || '').normalize('NFKD')
   .toLowerCase().replace(/[《》]/g, '').trim().replace(/\s+/g, ' ')
   .replace(/^[^a-z0-9]+/, '').replace(/[^a-z0-9]+$/, '');
 
-// Removed channel cleanup: exact #daily, only inside self improvement.
-export const isRemovedDailyChannel = (ch, selfImprovementCategoryId) =>
-  !!ch && ch.parentId === selfImprovementCategoryId &&
-  normalizeName(ch.name) === 'daily';

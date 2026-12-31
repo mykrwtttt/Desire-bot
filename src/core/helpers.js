@@ -1,6 +1,5 @@
 import { EmbedBuilder, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } from 'discord.js';
 import { SEP, EMBED_COLOR, AUTHOR, cleanTitle, polishedBody, channelButton, buttonRow } from '../lib/ui.js';
-import { AutomodDeleteGuard } from '../lib/logs.js';
 import { Cooldowns, NO_MENTIONS, canUseCommand, accessFor, cooldownKey } from '../lib/access.js';
 import { normalizeKey as norm } from '../lib/shared.js';
 
@@ -82,12 +81,11 @@ export function makeContext(client, config, store, extra = {}) {
   const channelButtons = (guild, pairs) => buttonRow(pairs.map(([label, key]) =>
     channelButton(label, guild?.id, channelId(guild, key))));
   // Log routing: one event, one log message, one correct channel
-  // (lib/logs.js). Kinds: mod | message | join | voice | bot | transcripts.
+  // (lib/logs.js). Kinds: mod | join | bot.
   // General #logs is deleted: unknown/general events go to #bot-logs,
   // and a missing specific channel falls back to #bot-logs only.
   const LOG_KEYS = { general: 'bot-logs', mod: 'mod-logs', join: 'join-logs',
-    message: 'message-logs', voice: 'voice-logs', bot: 'bot-logs',
-    transcripts: 'transcripts' };
+    bot: 'bot-logs' };
   async function logTo(guild, kind, title, desc, opts = {}) {
     const ch = channelOf(guild, LOG_KEYS[kind] || 'bot-logs') || channelOf(guild, 'bot-logs');
     if (!ch?.isTextBased()) return null;
@@ -128,6 +126,5 @@ export function makeContext(client, config, store, extra = {}) {
     cooldowns.check(`button:${key}:${userId}`, seconds);
   // Shared dedupe guard: automod deletions must not also create
   // ordinary message-delete logs (one event, one log message).
-  const automodDeletes = new AutomodDeleteGuard();
-  return { client, config, ...store, ...extra, embed: ctxEmbed, SEP, buttons, channelButtons, roleOf, channelOf, channelId, log, logTo, isStaff, isOwner, isAdmin, hasAdminRole, canUse, cooldowns, checkCooldown, checkButtonCooldown, isEnabled, automodDeletes };
+  return { client, config, ...store, ...extra, embed: ctxEmbed, SEP, buttons, channelButtons, roleOf, channelOf, channelId, log, logTo, isStaff, isOwner, isAdmin, hasAdminRole, canUse, cooldowns, checkCooldown, checkButtonCooldown, isEnabled };
 }
