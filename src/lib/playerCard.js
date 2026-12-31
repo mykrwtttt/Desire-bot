@@ -127,9 +127,10 @@ function widthAt(ctx, str, size) {
 }
 
 // Hunter card (da final 2026-12-31, 1600x800): big pfp
-// circle left (center 290,385, inner r172), name bar
-// (center 982,240), RANK box value (777,455), STREAK box
-// value (1192,455), XP bar (x595-1370, center y665).
+// circle left (center 290,350, inner r168 — grid-measured,
+// da alignment fix), name bar (center 983,233), RANK box
+// value (778,456), STREAK box value (1195,456), XP bar
+// (x590-1376, center y660).
 // No level, no guild.
 export function hunterCardPng({ username, rank = 'E', streak = 0,
   xp = 0, xpNext = 1150, pct: pctIn = null, avatar = null } = {}) {
@@ -143,9 +144,9 @@ export function hunterCardPng({ username, rank = 'E', streak = 0,
       const img = new Image(); img.src = avatar;
       const side = Math.min(img.width, img.height);
       ctx.save();
-      ctx.beginPath(); ctx.arc(290, 385, 172, 0, Math.PI * 2); ctx.clip();
+      ctx.beginPath(); ctx.arc(290, 350, 168, 0, Math.PI * 2); ctx.clip();
       ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2,
-        side, side, 290 - 172, 385 - 172, 344, 344);
+        side, side, 290 - 168, 350 - 168, 336, 336);
       ctx.restore();
       drewPfp = true;
     } catch { /* initial below */ }
@@ -153,27 +154,27 @@ export function hunterCardPng({ username, rank = 'E', streak = 0,
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
   if (!drewPfp)
-    text(ctx, clean(username, 2).slice(0, 1).toUpperCase(), 290, 395, 150,
+    text(ctx, clean(username, 2).slice(0, 1).toUpperCase(), 290, 358, 150,
       { color: '#d8b4fe', glowColor: 'rgba(147,51,234,0.9)' });
   const name = clean(username, 24);
-  text(ctx, name, 982, 244, fit(ctx, name, 740, 56),
+  text(ctx, name, 983, 238, fit(ctx, name, 740, 56),
     { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
   const num = (v) => Number(v || 0).toLocaleString('en-US');
   const rankText = clean(rank, 6);
-  text(ctx, rankText, 777, 460, fit(ctx, rankText, 320, 84),
+  text(ctx, rankText, 778, 456, fit(ctx, rankText, 320, 84),
     { color: '#e9d5ff', glowColor: 'rgba(147,51,234,0.9)' });
   const streakText = `${num(streak)} day${Number(streak) === 1 ? '' : 's'}`;
-  text(ctx, streakText, 1192, 460, fit(ctx, streakText, 330, 56),
+  text(ctx, streakText, 1195, 456, fit(ctx, streakText, 330, 56),
     { color: '#e9d5ff', glowColor: 'rgba(147,51,234,0.9)' });
   const pct = pctIn !== null ? Math.max(0, Math.min(100, Math.round(pctIn)))
     : xpNext > 0 ? Math.max(0, Math.min(100, Math.round(xp / xpNext * 100))) : 0;
   if (pct > 0) {
     ctx.fillStyle = 'rgba(147,51,234,0.85)';
     ctx.beginPath();
-    ctx.roundRect(598, 632, 769 * pct / 100, 62, 14); ctx.fill();
+    ctx.roundRect(592, 628, 782 * pct / 100, 64, 14); ctx.fill();
   }
   const xpText = `${num(xp)} / ${num(xpNext)} XP · ${pct}%`;
-  text(ctx, xpText, 982, 668, fit(ctx, xpText, 720, 42),
+  text(ctx, xpText, 983, 664, fit(ctx, xpText, 720, 42),
     { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';

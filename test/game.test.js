@@ -735,7 +735,7 @@ test('no morning guide embed; boot cleanup deletes only old guide embeds', async
   const src = readFileSync(new URL('../src/modules/game.js', import.meta.url), 'utf8');
   // Morning tick posts quest cards only — no guide embed send left.
   assert.doesNotMatch(src, /const GUIDE|ctx\.embed\('daily quest|daily-quest\.png/);
-  assert.match(src, /questPayload\(user, q, \{ ping: true \}\)/);
+  assert.match(src, /questPayload\(user, q, \{ ping: true, guild, ctx \}\)/);
   const guide = { id: '1', author: { id: 'bot' },
     embeds: [{ title: 'daily quest',
       description: '**How Desire works**\n1. ...' }] };

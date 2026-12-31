@@ -175,6 +175,7 @@ function fakeCtx(db, extra = {}) {
     embed: (title, description, opts = {}) => ({ title, description, ...opts }),
     buttons: (...rows) => rows,
     channelOf: () => null, channelId: () => '', log: async () => {},
+    SEP: '━'.repeat(12), chanMention: (g, k) => `<#${k.length}23>`,
     client: { users: { cache: new Map() } },
     ...extra,
   };
@@ -199,8 +200,10 @@ test('da flow: onboarding roles lock goals, /quest card, self-change reverts', a
   assert.equal(reply.content, '<@u1>');
   assert.deepEqual(db.users.u1.game.lockedGoals, ['study', 'coding'],
     'goals locked from onboarding roles');
-  assert.match(reply.embeds[0].data.description, /Locked goals: Study · Coding/);
-  assert.match(reply.embeds[0].data.description, /no proof, no XP/);
+  // da final quest embed: tasks, divider, +XP proof line.
+  assert.doesNotMatch(reply.embeds[0].data.description, /Locked goals/);
+  assert.match(reply.embeds[0].data.description, /^1\. /);
+  assert.match(reply.embeds[0].data.description, /━+\n\n\*\*\+50 XP\*\* — post proof in <#\d+>$/);
   const todayItems = db.users.u1.game.quests[0].items.map(i => i.text);
   assert.equal(todayItems.length, 4, '2 goals = 4 tasks');
   assert.equal(db.users.u1.game.quests[0].xp, 50);
