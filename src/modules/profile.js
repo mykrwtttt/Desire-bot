@@ -3,14 +3,14 @@ import { profileData, HELPER_ROLE_KEYS } from '../lib/profile.js';
 import { UI_BUTTONS, actionButton } from '../lib/ui.js';
 import { effectiveStreak, effectiveBest } from '../lib/streak.js';
 import { istDateString } from '../lib/social.js';
-import { rankProgress, rankLabel, activeGoals } from '../lib/game.js';
+import { rankProgress, rankLabel } from '../lib/game.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { hunterCardPng, streakFrameCardPng } from '../lib/playerCard.js';
 import { leaderboardPayload } from '../lib/systemPages.js';
 import { cardPayload } from '../lib/cardReply.js';
 
-// /profile [user] — plain hunter card only (rank/XP/streak,
-// locked goals, quests done). No edit/shop/perks (removed
+// /profile [user] — plain hunter card only (rank/XP/streak).
+// No edit/shop/perks (removed
 // 2026-12-31, da). Profile/leaderboard/streak buttons are handled
 // here too: ephemeral replies, no mentions.
 async function renderProfile(interaction, ctx, target) {
@@ -33,19 +33,14 @@ async function renderProfileInner(interaction, ctx, target) {
       helpers: HELPER_ROLE_KEYS.filter(k => heldRole(k)),
     },
   });
-  const rec = ctx.getDb().users[target.id] || {};
-  const game = rec.game || {};
   const avatar = await fetchAvatar(target);
   const prog = rankProgress(d.xp);
-  const goals = activeGoals(rec);
-  const notStarted = !d.xp && !d.streak && !(game.questsDone > 0) &&
-    !goals.length;
   const png = hunterCardPng({ username: target.username,
     rank: rankLabel(prog.rank), streak: d.streak,
     xp: prog.xp, xpNext: prog.nextAt, pct: prog.pct,
-    avatar, goals, questsDone: game.questsDone || 0, notStarted });
-  // Photo card only: the hunter card already carries
-  // name/rank/streak/XP/goals/quests done.
+    avatar });
+  // Photo card only: the hunter card carries
+  // name/rank/streak/XP (da final, no level/guild).
   return { files: [{ attachment: png, name: 'hunter-card.png' }],
     embeds: [] };
 }
