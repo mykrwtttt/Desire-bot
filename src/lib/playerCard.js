@@ -260,13 +260,15 @@ export function questCardPng() {
   return panelStage('quest').done();
 }
 
-// Rank up panel: name bar, Rank [old] -> [new] boxes.
+// Rank up card (da final 2026-12-31): Ichigo, "RANK UP!",
+// wide name bar (center 1066,442), Rank [old] -> [new] boxes
+// (centers 984,606 and 1318,606) — measured from the glow.
 export function rankUpCardPng({ username, oldRank = '',
   rank = 'E', avatar = null } = {}) {
   const { put, done } = panelStage('rankUp');
-  put(clean(username, 32), 1065, 472, 670, 44);
-  put(clean(oldRank || rank, 8), 965, 595, 190, 44);
-  put(clean(rank, 8), 1297, 595, 215, 44);
+  put(clean(username, 32), 1066, 446, 540, 58);
+  put(clean(oldRank || rank, 8), 984, 610, 180, 64);
+  put(clean(rank, 8), 1318, 610, 180, 64);
   return done();
 }
 
