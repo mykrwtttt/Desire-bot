@@ -128,6 +128,7 @@ export function startOwnerApi(client, config, ctx) {
           const ch = g?.channels.cache.get(item.channelId);
           const msg = ch ? await ch.messages.fetch(item.msgId).catch(() => null) : null;
           if (!msg) return send(200, { ok: true, gone: true });
+          logger.info('photo-check', `verdict ${body.id} match=${!!body.match}`);
           if (body.match) {
             const ticked = await finishQuest(msg, ctx, 'progress-photo',
               item.key, body.kind || item.named, item.proofMeta);
