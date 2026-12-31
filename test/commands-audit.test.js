@@ -5,7 +5,7 @@ import { COMMAND_ACCESS, PERM, canUseCommand } from '../src/lib/access.js';
 import { MODULES } from '../src/modules/index.js';
 import game from '../src/modules/game.js';
 import { questCardPng, hunterCardPng } from '../src/lib/playerCard.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const MEMBER_CMDS = ['quest', 'profile', 'leaderboard', 'streak', 'help', 'report'];
 const STAFF_CMDS = ['warn', 'ban', 'timeout'];
@@ -119,6 +119,29 @@ test('boot never creates or deletes channels', () => {
   // that guilds are gone): boot creates/deletes/renames none.
   assert.equal((boot.match(/channels\.create/g) || []).length, 0);
   assert.doesNotMatch(boot, /channels\.delete|setParent|setName/);
+});
+
+test('bot never creates roles anywhere in src', () => {
+  // Roles are da-managed by hand (da, 2026-12-31): no roles.create
+  // or equivalent in any source file; missing roles are only
+  // reported at boot and their grants skipped.
+  const srcDir = new URL('../src/', import.meta.url);
+  const files = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const url = new URL(e.name + (e.isDirectory() ? '/' : ''), dir);
+      if (e.isDirectory()) walk(url);
+      else if (e.name.endsWith('.js')) files.push(url);
+    }
+  };
+  walk(srcDir);
+  assert.ok(files.length > 20);
+  for (const f of files) {
+    const src = readFileSync(f, 'utf8');
+    assert.doesNotMatch(src, /roles\.create|createRole/, f.pathname);
+  }
+  const boot = readFileSync(new URL('../src/modules/bootsetup.js', import.meta.url), 'utf8');
+  assert.match(boot, /missing role\(s\), not created/);
 });
 
 // --- Fake Discord helpers (adapted from the old quest-picker test) ---

@@ -12,7 +12,6 @@ import { levelFromXp } from '../lib/xp.js';
 // Never auto-deleted. Plus exactly ONE DM with the same card.
 // Leave: DM embed only, never in #chat. Autorole + join/leave log.
 // No plain-text message beside the embed, no title emoji, no timestamp.
-// Discord's own system join message is suppressed in bootsetup.
 let sendWelcomeFn;
 // Catch-up module reuses the exact same welcome for missed joins.
 export const welcomeApi = { send: (member) => sendWelcomeFn?.(member) };

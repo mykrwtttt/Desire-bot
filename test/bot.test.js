@@ -360,8 +360,8 @@ test('rank roles only: no lvl reward roles (da)',()=>{
   const bs=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
   assert.doesNotMatch(bs,/rank role cleanup|\.delete\(/); // boot deletes nothing
   assert.doesNotMatch(bs,/setPermissions|setHoist|setPosition/); // existing roles untouched
-  assert.match(bs,/hoist: name\.startsWith\('rank '\)/); // new rank roles display separately
-  assert.match(bs,/'rank E': \[P\.AttachFiles, P\.EmbedLinks/); // GIF perms
+  assert.doesNotMatch(bs,/roles\.create/); // bot never creates roles (da)
+  assert.match(bs,/missing role\(s\), not created/); // missing reported, not recreated
   assert.match(bs,/guild\.roles\.fetch\(\)/);
 });
 

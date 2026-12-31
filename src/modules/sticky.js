@@ -9,7 +9,7 @@ import { logger } from '../lib/logger.js';
 import { linkButton, PANEL_COLORS } from '../lib/ui.js';
 
 // Sticky embeds in #intro, #progress and #bump. Posted on boot,
-// after setup-on-boot has had time to create/fix channels) and reposted at
+// after setup-on-boot has run) and reposted at
 // the bottom as the channel moves. Old sticky is deleted, never duplicated:
 // tracked id in data + history scan for own sticky title on boot.
 // LOOP GUARD (solitary incident): ignore own/webhook/other-bot messages

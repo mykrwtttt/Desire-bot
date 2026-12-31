@@ -1,7 +1,7 @@
 // Desire server structure — the settled channel/role layout, used for
-// the server map and role creation. Boot setup is light (da,
-// 2026-12-31): it only creates missing roles and never creates,
-// deletes, moves or modifies channels, categories or existing roles.
+// the server map and the boot missing-role report. The bot never
+// creates roles or channels (da, 2026-12-31); roles are managed by
+// hand in Discord settings and only reported when missing.
 export const ROLES = ['member', 'updates', 'supporter', 'mod', 'admin', 'bump', 'help helper', 'resources helper', 'partner helper', 'looking for partner',
   'rank E', 'rank D', 'rank C', 'rank B', 'rank A', 'rank S', 'rank SS'];
 

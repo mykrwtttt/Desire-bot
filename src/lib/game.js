@@ -5,7 +5,7 @@
 import { levelFromXp } from './xp.js';
 import { buildQuestBank, pickBankTask, bankTaskText } from './questBank.js';
 
-// Many ranks, slow climb. Role name = `rank ${name}` (bootsetup creates).
+// Many ranks, slow climb. Role name = `rank ${name}` (existing role only; bot never creates it).
 export const RANKS = [
   [0, 'E'], [5, 'D'], [12, 'C'], [23, 'B'], [38, 'A'], [57, 'S'], [85, 'SS'],
 ];

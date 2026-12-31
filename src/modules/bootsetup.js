@@ -1,48 +1,36 @@
-import { Events, PermissionFlagsBits as P } from 'discord.js';
+import { Events } from 'discord.js';
 import { ROLES, normalizeName } from '../lib/structure.js';
 import { syncMemberRole } from '../lib/autorole.js';
 import { logger } from '../lib/logger.js';
 import { rankForLevel, nicknameWithRank } from '../lib/game.js';
 import { levelFromXp } from '../lib/xp.js';
 
-// Light setup-on-boot (da, 2026-12-31): only create what is missing.
-// Boot creates missing roles (with their starting permissions) and
-// nothing else structural — it never creates, deletes, moves, renames
-// or modifies existing channels, categories, roles, permissions,
-// topics or slowmodes, and never recreates removed channels (guild,
-// message-logs, voice-logs, transcripts). Live channel deletions are
-// done by hand in Discord settings. Rank nicknames and the auto
-// member role still sync, as catch-up does.
+// Light setup-on-boot (da, 2026-12-31): the bot NEVER creates roles
+// or channels. Roles are da-managed by hand in Discord settings;
+// boot only reports expected roles that are missing (bot-logs +
+// console) and skips grants for them gracefully. It never creates,
+// deletes, moves, renames or modifies channels, categories, roles,
+// permissions, topics or slowmodes. Rank nicknames and the auto
+// member role (existing role only) still sync, as catch-up does.
 async function setupGuild(guild, ctx) {
   const done = [], errors = [];
   let bootMembers = null;
   const step = async (label, fn) => { try { await fn(); } catch (e) { errors.push(`${label}: ${e.message}`); } };
-  // Always fetch roles/channels once: a half-empty cache made existing
-  // rank roles look missing, so boot created duplicates every time.
+  // Always fetch roles/channels once so the missing-role report
+  // and nickname/member sync see the real server state.
   await guild.roles.fetch().catch(() => {});
   await guild.channels.fetch().catch(() => {});
   const byName = (name) => guild.channels.cache.find(c => normalizeName(c.name) === name);
 
-  // 1. Roles: create missing ones only. Existing roles are never
-  // modified, reordered or deleted. New rank roles display separately
-  // (hoist) and E Rank starts with GIF/image/embed perms (da);
-  // a new mod role starts with moderation perms.
-  const ROLE_PERMS = {
-    'rank E': [P.AttachFiles, P.EmbedLinks, P.UseExternalEmojis,
-      P.AddReactions],
-    mod: [P.ManageMessages, P.ModerateMembers, P.KickMembers,
-      P.ManageThreads, P.MuteMembers, P.MoveMembers, P.ViewAuditLog],
-  };
-  for (const name of ROLES) {
-    if (guild.roles.cache.find(r => r.name.toLowerCase() === name)) continue;
-    await step(`role ${name}`, async () => {
-      await guild.roles.create({
-        name, permissions: ROLE_PERMS[name] || [],
-        mentionable: name === 'bump', hoist: name.startsWith('rank '),
-        reason: 'Desire bot setup-on-boot',
-      });
-      done.push(`role @${name} created`);
-    });
+  // 1. Roles: report missing expected roles, create NOTHING.
+  // Grants that need a missing role are skipped by their callers
+  // (autorole/rank sync already tolerate a missing role).
+  const missingRoles = ROLES.filter(name =>
+    !guild.roles.cache.find(r => r.name.toLowerCase() === name));
+  if (missingRoles.length) {
+    const msg = `missing role(s), not created: ${missingRoles.map(n => '@' + n).join(', ')} — create them by hand in Server Settings > Roles if needed`;
+    errors.push(msg);
+    logger.error('setup', msg);
   }
 
   // 2. Rank nicknames: "Name [E Rank]" for every non-owner human.
@@ -67,6 +55,7 @@ async function setupGuild(guild, ctx) {
   // 3. Auto member role: existing humans missing @member get it now
   // (joined before the bot, or while it was offline). Bots excluded.
   await step('auto member sync', async () => {
+    if (!ctx.roleOf(guild, 'member')) return; // missing already reported above
     const members = bootMembers || guild.members.cache; // reuse: no second fetch, no rate limit
     const res = await syncMemberRole(members.values(), ctx.roleOf);
     if (res.granted) done.push(`@member granted to ${res.granted} existing member${res.granted === 1 ? '' : 's'}`);
