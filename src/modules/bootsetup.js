@@ -2,6 +2,8 @@ import { Events } from 'discord.js';
 import { ROLES, normalizeName } from '../lib/structure.js';
 import { syncAllRankRoles } from '../lib/autorole.js';
 import { logger } from '../lib/logger.js';
+import { getBootCache, structureFingerprint, ensureMembers,
+  markBootStepDone, hashValue } from '../lib/bootCache.js';
 
 // Light setup-on-boot (da, 2026-12-31): the bot NEVER creates roles
 // or channels. Roles are da-managed by hand in Discord settings;
@@ -19,13 +21,27 @@ export function missingRoleNames(roleNames, expected = ROLES) {
   return expected.filter(name => !have.has(name.toLowerCase()));
 }
 
-async function setupGuild(guild, ctx) {
+export async function setupGuild(guild, ctx) {
   const done = [], errors = [];
   const step = async (label, fn) => { try { await fn(); } catch (e) { errors.push(`${label}: ${e.message}`); } };
-  // Always fetch roles/channels once so the missing-role report
-  // and rank sync see the real server state.
-  await guild.roles.fetch().catch(() => {});
-  await guild.channels.fetch().catch(() => {});
+  // Saved-state fast path: fingerprint the live channels/roles
+  // from the gateway cache and compare with last boot. Identical
+  // (nothing deleted/renamed/re-permissioned while offline) = the
+  // cache already IS the real server state, so the two REST
+  // fetches are skipped. Any difference or doubt = fetch both,
+  // exactly like before. The missing-role report and the rank
+  // comparison below still run every boot either way.
+  const cache = getBootCache(ctx.getDb());
+  let fingerprint = structureFingerprint(guild);
+  if (fingerprint && cache.structureFingerprint === fingerprint) {
+    logger.info('setup', 'Server structure unchanged, saved setup used.');
+    logger.savedDataUsed();
+  } else {
+    await guild.roles.fetch().catch(() => {});
+    await guild.channels.fetch().catch(() => {});
+    fingerprint = structureFingerprint(guild);
+    if (fingerprint) { cache.structureFingerprint = fingerprint; ctx.save(); }
+  }
   const byName = (name) => guild.channels.cache.find(c => normalizeName(c.name) === name);
 
   // 1. Roles: report missing expected roles, create NOTHING.
@@ -47,21 +63,32 @@ async function setupGuild(guild, ctx) {
   // XP event that might never come. Owner nickname cannot be
   // changed by any bot — Discord limit, expected/silent.
   await step('rank role sync', async () => {
-    const members = guild.members.cache.size > 1 ? guild.members.cache
-      : await guild.members.fetch().catch(() => guild.members.cache);
+    // Gateway cache when it provably holds everyone; fetch only
+    // when it is short or the member count is unknown. The rank
+    // comparison itself runs for every human every boot, so XP
+    // going down (or a role changed by hand) still updates.
+    const members = await ensureMembers(guild);
     const res = await syncAllRankRoles(members.values(),
       (m) => ctx.getDb().users[m.id]?.xp || 0);
+    markBootStepDone('rankSync');
     if (res.fixed) done.push(`rank role synced for ${res.fixed} member(s)`);
     for (const e of res.errors.slice(0, 5)) errors.push(`rank sync ${e}`);
   });
 
   logger.success('setup', `${guild.name}: ${done.length} change${done.length === 1 ? '' : 's'}`, done, errors);
+  // The bot-logs setup embed is only re-posted when something
+  // actually changed (structure, fixes or errors) since the last
+  // one — an identical "none, already set" every restart is noise.
+  const logKey = hashValue({ fingerprint, errors });
   const logs = byName('bot-logs');
-  if (logs?.isTextBased()) await logs.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('bot setup',
-    `${ctx.SEP}\n\n» **Setup:** complete\n\n` +
-    `» **Changes:** ${done.length ? done.join(' · ') : 'none, already set'}` +
-    (errors.length ? `\n\n» **Errors:** ${errors.join(' · ')}` : '') +
-    `\n\n${ctx.SEP}`)] }).catch(() => {});
+  if (logs?.isTextBased() && (cache.setupLogKey !== logKey || done.length)) {
+    const sent = await logs.send({ allowedMentions: { parse: [] }, embeds: [ctx.embed('bot setup',
+      `${ctx.SEP}\n\n» **Setup:** complete\n\n` +
+      `» **Changes:** ${done.length ? done.join(' · ') : 'none, already set'}` +
+      (errors.length ? `\n\n» **Errors:** ${errors.join(' · ')}` : '') +
+      `\n\n${ctx.SEP}`)] }).then(() => true).catch(() => false);
+    if (sent) { cache.setupLogKey = logKey; ctx.save(); }
+  }
   logger.startupStep('setup', errors.length === 0);
   return { done, errors };
 }

@@ -32,7 +32,10 @@ export default {
     ctx.client.once(Events.ClientReady, async (c) => {
       const guild = c.guilds.cache.get(ctx.config.guildId);
       if (!guild) return;
-      await guild.channels.fetch().catch(() => {});
+      // Ticket channels arrive in the gateway cache; only fetch
+      // when the cache is empty (doubt), never as a routine.
+      if (!guild.channels.cache.size)
+        await guild.channels.fetch().catch(() => {});
       const db = ctx.getDb(); let found = 0;
       const staff = [guild.ownerId, ctx.config.ownerId].filter(Boolean);
       for (const ch of guild.channels.cache.values()) {

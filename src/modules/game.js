@@ -18,6 +18,7 @@ import { announceRankUp } from './ranks.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
 import { syncRankRoleFor } from '../lib/autorole.js';
+import { getBootCache, isFresh, newerSnowflake } from '../lib/bootCache.js';
 
 // Guided game (simplified 2026-12-31, da): daily quest from the
 // member's LOCKED onboarding goals, proof, XP, ranks. No coins,
@@ -337,23 +338,63 @@ export function isOldQuestGuideMessage(m, botId) {
       .startsWith('**How Desire works**'));
 }
 
-// One scan per boot: delete every old guide embed still sitting in
-// #quest, newest 500 messages. Nothing else is touched.
+// Delete every old guide embed still sitting in #quest. Saved
+// watermark: after one full scan (newest 500), later boots only
+// read messages newer than the last one seen — the bot no longer
+// posts guides, so older history cannot gain one. Full re-scan
+// weekly, on channel change, or on any cache doubt.
 export async function cleanupOldQuestGuides(guild, ctx) {
   const ch = ctx.channelOf(guild, 'quest');
   if (!ch?.isTextBased() || !ch.messages?.fetch) return 0;
-  let deleted = 0, before;
-  for (let page = 0; page < 5; page++) {
-    const hist = await ch.messages.fetch(
-      { limit: 100, ...(before ? { before } : {}) }).catch(() => null);
-    const msgs = [...(hist?.values?.() || [])];
-    if (!msgs.length) break;
-    for (const m of msgs)
+  const cache = ctx.getDb ? getBootCache(ctx.getDb()) : {};
+  const saved = cache.questGuideClean;
+  const incremental = saved?.channelId === ch.id &&
+    /^\d+$/.test(String(saved?.lastMessageId || '')) &&
+    isFresh(saved?.at);
+  let deleted = 0, newest = incremental ? saved.lastMessageId : null;
+  const clean = async (msgs) => {
+    for (const m of msgs) {
+      newest = newerSnowflake(newest, m.id);
       if (isOldQuestGuideMessage(m, ctx.client.user.id) &&
           await m.delete().then(() => true).catch(() => false))
         deleted++;
+    }
+  };
+  if (incremental) {
+    let after = saved.lastMessageId, ok = true;
+    for (let page = 0; page < 5; page++) {
+      const hist = await ch.messages.fetch({ limit: 100, after })
+        .catch(() => null);
+      if (!hist) { ok = false; break; }
+      const msgs = [...hist.values()];
+      if (!msgs.length) break;
+      await clean(msgs);
+      after = newest;
+      if (msgs.length < 100) break;
+    }
+    if (ok && newest) {
+      cache.questGuideClean = { channelId: ch.id,
+        lastMessageId: newest, at: saved.at };
+      ctx.save?.();
+    }
+    return deleted;
+  }
+  let before, scanned = false;
+  for (let page = 0; page < 5; page++) {
+    const hist = await ch.messages.fetch(
+      { limit: 100, ...(before ? { before } : {}) }).catch(() => null);
+    if (!hist) break;
+    scanned = true;
+    const msgs = [...hist.values()];
+    if (!msgs.length) break;
+    await clean(msgs);
     before = msgs.at(-1).id;
     if (msgs.length < 100) break;
+  }
+  if (scanned && newest) {
+    cache.questGuideClean = { channelId: ch.id,
+      lastMessageId: newest, at: Date.now() };
+    ctx.save?.();
   }
   return deleted;
 }

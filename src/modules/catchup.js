@@ -9,6 +9,10 @@ import { DISBOARD_BOT_ID } from '../lib/moderation.js';
 import { welcomeApi } from './welcome.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
+import { getBootCache, isFresh, ensureMembers, planThreadScan,
+  storeThreadScan, pruneThreadScans, threadScanTotals, countThreadHelp,
+  mergeStreakNewDates, bootStepDone, markBootStepDone,
+  newerSnowflake } from '../lib/bootCache.js';
 
 // Offline catch-up: work missed while the bot was offline is
 // reconciled when it comes back. Runs once on boot (after
@@ -37,13 +41,17 @@ async function grantAnnounced(member, key, ctx, why) {
 
 async function forumThreads(ctx, guild, key) {
   const forum = ctx.channelOf(guild, key);
-  if (!forum?.threads) return [];
+  if (!forum?.threads) return null;
   const active = await forum.threads.fetchActive().catch(() => null);
   const archived = await forum.threads.fetchArchived({ limit: 50 }).catch(() => null);
-  return [...(active?.threads.values() ?? []), ...(archived?.threads.values() ?? [])];
+  if (!active && !archived) return null; // listing failed: saved scan stays
+  return [...(active?.threads.values() ?? []), ...(archived?.threads.values() ?? [])]
+    .filter(th => th.ownerId !== ctx.client.user.id)
+    .map(th => ({ id: th.id, ownerId: th.ownerId,
+      lastMessageId: th.lastMessageId, forum: key, messages: th.messages }));
 }
 
-async function reconcile(ctx) {
+export async function reconcile(ctx, offlineSince = null) {
   if (running) return;
   running = true;
   const done = [], errors = [];
@@ -55,20 +63,35 @@ async function reconcile(ctx) {
     const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
     if (!guild) return;
     const db = ctx.getDb(); db.catchup ??= {}; db.catchup.welcomed ??= [];
-    await guild.members.fetch().catch(() => {});
+    const cache = getBootCache(db);
+    // Watermark: when the bot was last alive (heartbeat). Only
+    // work newer than this can have been missed. No watermark,
+    // a stale/future one, a pending streak migration or a cache
+    // older than 7 days all mean the full history scan, as before.
+    const migrationPending = db.streakEpochMigrated !== STREAK_EPOCH ||
+      db.streakPhotoOnlyMigrated !== '2026-12-29';
+    const fullScan = migrationPending || !isFresh(cache.catchupFullAt) ||
+      !offlineSince || offlineSince > Date.now() + 5 * 60_000 ||
+      Date.now() - offlineSince > 7 * 86_400_000;
+    await ensureMembers(guild);
     const humans = [...guild.members.cache.values()].filter(m => !m.user.bot);
 
     // 1. Rank roles: exactly one per human, matching XP (rank
     // role is the base role; no member role anymore).
     await step('rank roles', async () => {
+      // Bootsetup already compared every human's rank role against
+      // their XP this boot; redoing the identical comparison here
+      // is pure waste. If bootsetup did not run, do it in full.
+      if (bootStepDone('rankSync')) return null;
       const res = await syncAllRankRoles(humans,
         (m) => db.users[m.id]?.xp || 0);
+      markBootStepDone('rankSync');
       for (const e of res.errors.slice(0, 5)) errors.push(`rank sync ${e}`);
       return res.fixed ? `rank role synced for ${res.fixed}` : null;
     });
     // 2. Missed joins while offline: autorole + the same welcome.
     await step('missed joins', async () => {
-      const missed = missedJoins(humans, db.catchup.lastSeenAt, db.catchup.welcomed);
+      const missed = missedJoins(humans, offlineSince ?? db.catchup.lastSeenAt, db.catchup.welcomed);
       for (const m of missed) {
         await grantAutoRoles(m, ctx.roleOf);
         // Returning member with XP: correct E to their real rank.
@@ -86,7 +109,6 @@ async function reconcile(ctx) {
     // #progress photos (text messages never count).
     const helperScan = {};   // userId -> {forum: count}
     const streakDates = {};  // userId -> Set of IST dates
-    const perThread = {};
     const addDate = (id, ts) => { const d = istDateString(new Date(ts)); if (d >= STREAK_EPOCH) (streakDates[id] ??= new Set()).add(d); };
     await step('history scan', async () => {
       const progress = ctx.channelOf(guild, 'progress');
@@ -107,24 +129,41 @@ async function reconcile(ctx) {
         if (list.length < 100 ||
             Date.now() - list.at(-1).createdTimestamp > 8 * 86_400_000)
           break;
+        // Incremental: once a page reaches back past the offline
+        // watermark, everything older was already counted live.
+        if (!fullScan && list.at(-1).createdTimestamp <= offlineSince)
+          break;
       }
+      const seenThreads = new Set(), listedForums = [], fullForums = [];
+      let reusedThreads = 0;
+      // Supporter (18s) may have just done the full help/resources
+      // recount this boot; redoing it here (40s) is pure waste.
+      // Partner still gets its full scan from catch-up.
+      const supporterJustFull = isFresh(cache.supporterFullAt, Date.now(), 3_600_000) &&
+        cache.supporterFullAt > (cache.catchupFullAt || 0);
       for (const f of FORUMS) {
-        for (const th of await forumThreads(ctx, guild, f)) {
+        const threads = await forumThreads(ctx, guild, f);
+        if (!threads) continue;
+        listedForums.push(f);
+        for (const th of threads) seenThreads.add(th.id);
+        const fullForum = fullScan && !(supporterJustFull && f !== 'partner');
+        if (fullForum) fullForums.push(f);
+        const plan = planThreadScan(cache, threads, { full: fullForum });
+        reusedThreads += plan.reuse.length;
+        for (const th of plan.fetch) {
           const msgs = await th.messages.fetch({ limit: 100 }).catch(() => null);
-          for (const m of msgs?.values() ?? []) {
-            if (m.author.bot || m.webhookId || m.system) continue;
-            // Forums never count for the streak (only #progress does).
-            // Helper: meaningful replies in someone else's thread.
-            if (th.ownerId !== m.author.id && isMeaningful(m.content, { minWords: 4 })) {
-              const key = `${m.author.id}:${th.id}`;
-              perThread[key] = (perThread[key] || 0) + 1;
-              if (perThread[key] > 3) continue; // same anti-farm cap as live
-              const rec = helperScan[m.author.id] ??= {};
-              rec[f] = (rec[f] || 0) + 1;
-            }
-          }
+          if (!msgs) continue; // keep any saved entry, retry next boot
+          storeThreadScan(cache, th,
+            countThreadHelp([...msgs.values()], th.ownerId, isMeaningful),
+            ctx.client.user.id);
         }
       }
+      if (fullForums.length)
+        pruneThreadScans(cache, fullForums, seenThreads);
+      if (fullScan && listedForums.length === FORUMS.length)
+        cache.catchupFullAt = Date.now();
+      if (reusedThreads) logger.savedDataUsed();
+      Object.assign(helperScan, threadScanTotals(cache).helper);
       return null;
     });
     await step('mentor roles', async () => {
@@ -162,9 +201,14 @@ async function reconcile(ctx) {
         }
         db.streakEpochMigrated = STREAK_EPOCH;
         db.streakPhotoOnlyMigrated = '2026-12-29'; changed++;
-      } else {
+      } else if (fullScan) {
         for (const [id, dates] of Object.entries(streakDates))
           if (mergeStreak(ctx.user(id), [...dates], today).changed) changed++;
+      } else {
+        // Incremental: only dates newer than the stored streak
+        // extend it; the stored run/best are never recounted down.
+        for (const [id, dates] of Object.entries(streakDates))
+          if (mergeStreakNewDates(ctx.user(id), [...dates], today).changed) changed++;
       }
       if (changed) ctx.save();
       return changed ? `${changed} streak(s) rebuilt` : null;
@@ -173,10 +217,37 @@ async function reconcile(ctx) {
     // 4. DISBOARD bumps missed while offline -> supporter at 5.
     await step('bumps', async () => {
       const bumpCh = ctx.channelOf(guild, 'bump');
-      const msgs = await bumpCh?.messages?.fetch({ limit: 100 }).catch(() => null);
-      if (!msgs) return null;
+      if (!bumpCh?.messages?.fetch) return null;
+      // Watermark: only bump-channel messages newer than the last
+      // one seen are fetched. No watermark = the old last-100 scan.
+      // The seen-id list still dedupes, so nothing counts twice.
+      const watermark = /^\d+$/.test(String(cache.bumpLastMsgId || ''))
+        ? cache.bumpLastMsgId : null;
+      const collected = [];
+      if (watermark) {
+        let after = watermark;
+        for (let page = 0; page < 5; page++) {
+          const msgs = await bumpCh.messages.fetch({ limit: 100, after })
+            .catch(() => null);
+          if (!msgs) break;
+          const list = [...msgs.values()];
+          if (!list.length) break;
+          collected.push(...list);
+          after = list.reduce((a, m) => newerSnowflake(a, m.id), after);
+          if (list.length < 100) break;
+        }
+      } else {
+        const msgs = await bumpCh.messages.fetch({ limit: 100 }).catch(() => null);
+        if (!msgs) return null;
+        collected.push(...msgs.values());
+      }
+      if (collected.length) {
+        cache.bumpLastMsgId = collected.reduce(
+          (a, m) => newerSnowflake(a, m.id), watermark);
+        ctx.save();
+      }
       db.bumpMsgs ??= [];
-      const successes = [...msgs.values()].filter(m =>
+      const successes = collected.filter(m =>
         m.author.id === DISBOARD_BOT_ID &&
         isBumpSuccess([m.content, ...m.embeds.map(e => `${e.title || ''} ${e.description || ''}`)].join(' ')));
       let counted = 0, granted = 0;
@@ -210,8 +281,10 @@ export default {
   name: 'catchup',
   register(ctx) {
     ctx.client.once(Events.ClientReady, () => {
+      // Capture the offline watermark before the heartbeat moves it.
+      const offlineSince = ctx.getDb().catchup?.lastSeenAt || null;
       // After bootsetup/supporter/forum/sticky boot work.
-      setTimeout(() => reconcile(ctx).catch(e => logger.error('catch-up', 'Catch-up could not be finished.', e.message)), 40_000);
+      setTimeout(() => reconcile(ctx, offlineSince).catch(e => logger.error('catch-up', 'Catch-up could not be finished.', e.message)), 40_000);
       // Heartbeat: while online, lastSeenAt keeps moving.
       setInterval(() => {
         if (!ctx.client.isReady()) return; // disconnected time is offline time
