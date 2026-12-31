@@ -1,7 +1,7 @@
 // Paginated /help — pure page/state helpers (no discord.js).
 // Visibility tiers: 0 member, 1 staff, 2 admin. Staff/admin pages are
 // never included in a member's page list, overview included.
-import { SEP, bullets, polishedBody, section } from './ui.js';
+import { SEP, bullets, polishedBody } from './ui.js';
 
 export const HELP_TTL_MS = 15 * 60_000;
 
@@ -12,12 +12,10 @@ const cmd = (name, use) => `**\`${name}\`** — ${use}`;
 export const HELP_PAGES = [
   {
     id: 'overview', title: 'Overview', tier: 0, emoji: '🧭',
-    intro: 'Welcome to Desire.\n\nChoose a category below to see its commands.',
     overview: true,
   },
   {
     id: 'member', title: 'Member', tier: 0, emoji: '⭐',
-    intro: 'Your quest, profile and place in Desire.',
     lines: [
       cmd('/quest', "today's quest list, built from the goals you chose in onboarding"),
       cmd('/profile [user]', 'hunter card: rank, XP, streak'),
@@ -27,12 +25,9 @@ export const HELP_PAGES = [
       cmd('/help', 'show this help'),
       cmd('/report [reason]', 'open a private support ticket'),
     ],
-    note: 'Your quest goals (study, workout, business, coding, reading, habits, language, art) come from your onboarding choices — they help us make your daily tasks — and are locked — only staff can change them. Do the quest, post proof photos in {progress}, gain XP. Only a photo in {progress} on consecutive days counts for streak — text messages do not count.\n\n/quest and /profile live in {cmds}. The rest work anywhere.\n\nFor advice, post in {advice}. For study and life problems, post in {help}. Free guides and courses live in {resources}. Links are not allowed in Desire and are removed.\n\nInside a ticket, do not ping staff — support will reach out as fast as they can. Tickets: 10 minute gap, max 3 per day.',
-    links: [['Post progress', 'progress'], ['Get help', 'help'], ['Free resources', 'resources']],
   },
   {
     id: 'staff', title: 'Staff', tier: 1, emoji: '🛡️',
-    intro: 'Staff tools. Each command also needs its matching Discord permission.',
     lines: [
       cmd('/warn give <user> [reason]', 'warn a member, they get a DM'),
       cmd('/warn show <user>', 'warning history'),
@@ -42,17 +37,14 @@ export const HELP_PAGES = [
       cmd('/timeout set <user> <duration> [reason]', 'timeout — 10m, 1h, 7d'),
       cmd('/timeout remove <user>', 'remove a timeout'),
     ],
-    note: 'Every action logs once to {mod-logs}.',
   },
   {
     id: 'admin', title: 'Admin', tier: 2, emoji: '👑',
-    intro: 'Admin and owner only.',
     lines: [
       cmd('/xp add|remove|set <user> <amount>', "change a member's XP, rank role + nickname sync"),
       cmd('/xp reset-all confirm:true', 'reset everyone to 0 XP / Rank E, roles + nicknames sync'),
       cmd('/quest-change <user>', "change a member's quest goals (their onboarding roles change with it)"),
     ],
-    note: 'XP changes sync rank roles and nicknames automatically. Members cannot change their own quest goals — staff do it with /quest-change. /xp and /quest-change live in {cmds}.',
   },
 ];
 
@@ -69,19 +61,13 @@ export function helpPage(tier = 0, page = 0, mention = (key) => `the ${key} chan
   const pages = helpPagesFor(tier);
   const index = clampPage(pages, page);
   const p = pages[index];
-  const sections = [p.intro];
-  if (p.overview) {
-    sections.push(section('Categories', bullets(pages.slice(1).map((x) =>
-      `${x.emoji} **${x.title}**`))));
-    sections.push(`Slash commands live in ${mention('cmds')} unless a category says otherwise.`);
-  } else {
-    sections.push(section(`${p.emoji} Commands`, bullets(p.lines)));
-    if (p.note) sections.push(p.note);
-  }
+  // da 2026-12-31: overview = HELP card + category selector
+  // only, no explanation text. Category = command list only.
+  const sections = p.overview ? [] : [bullets(p.lines)];
   return {
     id: p.id,
     title: `Help — ${p.title}`,
-    description: polishedBody(sections).replace(/\{([a-z-]+)\}/g, (_, k) => mention(k)),
+    description: p.overview ? '' : polishedBody(sections),
     footer: `${index + 1} of ${pages.length} • Desire`,
     page: index,
     total: pages.length,
@@ -132,26 +118,16 @@ export function helpComponents({ ownerId, tier = 0, page = 0, issuedAt = Date.no
   const pages = helpPagesFor(tier);
   const index = clampPage(pages, page);
   const id = (action) => helpCustomId({ ownerId, tier, page: index, issuedAt, action });
-  const rows = [
-    [{
-      kind: 'select',
-      customId: id('select'),
-      placeholder: 'Choose a category',
-      options: pages.map((p, i) => ({
-        label: p.title, value: p.id,
-        description: `${p.title} commands`,
-        default: i === index,
-      })),
-    }],
-    [
-      { kind: 'action', customId: id('prev'), label: 'Previous', style: 'Secondary', disabled: index === 0 },
-      { kind: 'action', customId: id('home'), label: 'Home', style: 'Primary', disabled: index === 0 },
-      { kind: 'action', customId: id('next'), label: 'Next', style: 'Secondary', disabled: index === pages.length - 1 },
-    ],
-  ];
-  const quick = (quickSpecs || []).filter(Boolean).slice(0, 5);
-  if (quick.length) rows.push(quick);
-  return rows;
+  return [[{
+    kind: 'select',
+    customId: id('select'),
+    placeholder: 'Choose a category',
+    options: pages.map((p, i) => ({
+      label: p.title, value: p.id,
+      description: `${p.title} commands`,
+      default: i === index,
+    })),
+  }]];
 }
 
 export { SEP };

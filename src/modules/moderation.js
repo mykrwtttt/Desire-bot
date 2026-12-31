@@ -27,16 +27,8 @@ const helpTier = (ctx, member) =>
 async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), edit = false) {
   const tier = helpTier(ctx, member);
   const view = helpPage(tier, page, (key) => ctx.chanMention ? ctx.chanMention(guild, key) : `the ${key} channel`);
-  const quickSpecs = view.overview
-    ? [actionButton(UI_BUTTONS.map, 'Server map'),
-       actionButton(UI_BUTTONS.guide, 'Guide'),
-       ...(ctx.channelButtons ? ctx.channelButtons(guild,
-         [['Get help', 'help']]) : [])]
-    : (ctx.channelButtons && view.links.length
-        ? ctx.channelButtons(guild, view.links) : []);
-  // Overview = da's HELP card (2026-12-31): photo only, the
-  // category/command list rides in the embed description;
-  // category menu below opens the full text pages.
+  // Overview = da's HELP card + category selector only
+  // (2026-12-31): no explanation text anywhere in /help.
   if (view.overview) return {
     ...(edit ? { attachments: [] } : {}),
     embeds: [ctx.embed('', view.description, { author: false,
@@ -46,7 +38,7 @@ async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), 
       name: 'help.png' }],
     components: ctx.buttons
       ? ctx.buttons(...helpComponents({
-          ownerId: member.id, tier, page: view.page, issuedAt, quickSpecs }))
+          ownerId: member.id, tier, page: view.page, issuedAt }))
       : [],
     allowedMentions: NO_MENTIONS,
   };
@@ -56,7 +48,7 @@ async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), 
       { footer: view.footer })],
     components: ctx.buttons
       ? ctx.buttons(...helpComponents({
-          ownerId: member.id, tier, page: view.page, issuedAt, quickSpecs }))
+          ownerId: member.id, tier, page: view.page, issuedAt }))
       : [],
     allowedMentions: NO_MENTIONS,
   };

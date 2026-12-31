@@ -301,31 +301,24 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     assert.match(map,new RegExp(`<#${ch}>`));
   assert.doesNotMatch(map,/bot-logs|mod-logs|storage|#learn|#pic|<#guild>/); // no staff, no old names, no guild channel
   const guide=guideText(mention,'---');
-  for(const f of ['features & commands','what posting earns you','roles & ranks','Partner','Ranks','Rank E','SS** at 1,192,550'])
-    assert.match(guide,new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
-  for(const c of ['help, partner, bump and mentions','After 2 days, the bot asks if it is resolved','mentions 2–3 mentors, online first, best match first','No reply for 7 days — the post closes','selected looking for a partner in onboarding','your role is removed and the post closes','the post closes, but your role stays','Bump 5 times and the bot gives you supporter','Vote on Top.gg'])
-    assert.ok(guide.includes(c),c);
-  assert.doesNotMatch(guide,/buddy/i);
-  // Guide names only existing member commands (/bump is DISBOARD's).
-  for(const c of ['/quest','/profile','/leaderboard','/streak','/report','/help','/bump'])
+  // da rewrite 2026-12-31: short, new server only.
+  for(const f of ['Daily quest','XP and ranks','Help, partner, bump','Roles','SS** 1,192,550','Get a little better every day.'])
+    assert.ok(guide.includes(f),f);
+  assert.doesNotMatch(guide,/buddy|coins|prestige|guild|level|shop|quest-list/i);
+  for(const c of ['/quest','/profile','/leaderboard','/streak','/report','/help'])
     assert.ok(guide.includes(c),c);
   for(const c of ['/quest-list','/profile show','/profile edit','/coins','/guild',
     '/partner looking','/partner found','/supporter','/translate','/ping','/stats',
     '/play','/skip','/stop','/pause','/resume','/queue','/volume','/nowplaying','/loop','/shuffle'])
     assert.equal(guide.includes(c),false,c+' gone from guide');
-  for(const r of ['@mentor','@partner guide','@supporter','@looking for partner','5 successful bumps','10 helpful replies'])
+  for(const r of ['@mentor','@partner guide','@supporter','5 bumps','10 helpful replies'])
     assert.ok(guide.includes(r),r);
-  // da trim: no member-role explanation in the guide.
   assert.doesNotMatch(guide,/@lvl|@member/);
-  for(const ch of ['progress','help','resources','partner','advice','bump','chat','intro','cmds','quest','ranks'])
+  for(const ch of ['progress','help','resources','partner','bump','cmds','quest','ranks'])
     assert.match(guide,new RegExp(`<#${ch}>`));
-  // Quest system explained in full in the guide (da, 2026-12-30) —
-  // the morning guide embed in #quest is gone, this is its home.
-  for(const c of ['daily quest — how Desire works','study, workout, business, coding, reading, habits, language, art','Those picks help us make your daily tasks','they stay locked','staff can change them for you',"today's quest",'Every morning','More goals = more tasks','Total load matches your rank','SS** about 6 hours in total','no proof, no XP','+50 XP','-20 XP','15–25 XP','progress XP pays only **once a day**','Chat gives no XP','completion bonus'])
+  for(const c of ['study, workout, business, coding, reading, habits, language, art','build your daily tasks','They stay locked','staff can change them','every morning','No proof, no XP','+50 XP','-20 XP','15–25 XP','once a day','Chat gives no XP','completion bonus','Rank rises directly with total XP'])
     assert.ok(guide.includes(c),c);
-  assert.doesNotMatch(guide,/coins|prestige/i); // XP only
-  // Trimmed guide: every split chunk still fits Discord's 4096
-  // embed limit with real channel mentions.
+  assert.ok(guide.length<2200,'guide short: '+guide.length);
   const realGuide=guideText(()=>'<#1586045686862970973>','━'.repeat(12));
   const chunks=splitEmbedText(realGuide,'━'.repeat(12));
   assert.ok(chunks.length>=1,'guide chunks');
@@ -993,11 +986,9 @@ test('paginated help: pages, visibility, buttons, invoker-only, expiry',()=>{
   assert.equal(first[0][0].kind,'select');
   assert.deepEqual(first[0][0].options.map(o=>o.value),helpPagesFor(0).map(p=>p.id));
   assert.equal(first[0][0].options[0].default,true);
-  assert.deepEqual(first[1].map(b=>[b.label,b.disabled]),
-    [['Previous',true],['Home',true],['Next',false]]);
+  assert.equal(first.length,1); // selector only (da 2026-12-31)
   const last=helpComponents({ownerId:'111',tier:2,page:3,issuedAt:1000});
-  assert.deepEqual(last[1].map(b=>[b.label,b.disabled]),
-    [['Previous',false],['Home',false],['Next',true]]);
+  assert.equal(last.length,1);
   // Press resolution: next/prev/home/select, clamped at both ends.
   const st=(action,page=0,ownerId='111',issuedAt=1000)=>
     parseHelpCustomId(helpCustomId({ownerId,tier:0,page,issuedAt,action}));
@@ -1032,10 +1023,11 @@ test('paginated help module: invoker-only buttons edit same message',async()=>{
   assert.equal(payload.embeds[0].footer,'1 of 2 • Desire');
   assert.deepEqual(payload.allowedMentions,{parse:[]});
   assert.equal(payload.components[0][0].kind,'select');
-  const nextId=payload.components[1][2].customId;
-  // Invoker presses Next: same message updates to Member page.
+  assert.equal(payload.components.length,1); // selector only
+  const selectId=payload.components[0][0].customId;
+  // Invoker picks Member: same message updates to Member page.
   let updated=null;
-  const press={customId:nextId,user:{id:'111'},member,guild,values:[],
+  const press={customId:selectId,user:{id:'111'},member,guild,values:['member'],
     update:async p=>{updated=p;},reply:async()=>{throw new Error('should update');}};
   assert.equal(await mod.onButton(press,ctx),true);
   assert.equal(updated.embeds[0].title,'Help — Member');
@@ -1067,8 +1059,7 @@ test('no meta/instruction wording in user-visible bot text',async()=>{
   const comps=helpComponents({ownerId:'111',tier:2,page:0,issuedAt:1000});
   assert.equal(comps[0][0].placeholder,'Choose a category');
   assert.doesNotMatch(JSON.stringify(comps),banned);
-  assert.match(helpPage(0,0).description,/Welcome to Desire/);
-  assert.match(helpPage(0,0).description,/Choose a category below to see its commands/);
+  assert.equal(helpPage(0,0).description,''); // card + selector only
   // Source scan of shipped strings (comments and the sticky
   // Hinglish dictionary are not user-visible copy).
   const {readdirSync}=await import('node:fs');
@@ -1133,7 +1124,6 @@ test('no lvl/promotion channels, links nowhere',()=>{
   assert.deepEqual(self.channels.map(c=>c.name),
     ['advice','quest','progress','help','resources','partner']);
   assert.equal(STRUCTURE.flatMap(g=>g.channels).some(c=>c.name==='lvl'||c.name==='promotion'),false);
-  assert.match(helpPage(0,1).description,/Links are not allowed/);
   assert.ok(checkContent('join discord.gg/abc123','').length);
   assert.ok(checkContent('free course https://example.com/course','').length);
 });
@@ -1451,9 +1441,9 @@ test('one embed color everywhere; chat/news banners retired (da 2026-12-31)',asy
 
 test('member text uses clickable channel mentions, never plain #name',()=>{
   // Help renders real mentions when ids resolve, plain words otherwise.
-  const withIds=helpPage(0,1,(k)=>`<#${k.length}23>`);
-  assert.match(withIds.description,/<#\d+>/);
-  assert.doesNotMatch(withIds.description,/#(progress|cmds|advice|help|resources)\b/);
+  const withIds=guideText((k)=>`<#${k.length}23>`,'---');
+  assert.match(withIds,/<#\d+>/);
+  assert.doesNotMatch(withIds,/#(progress|cmds|advice|help|resources)\b/);
   assert.doesNotMatch(helpPage(0,1).description,/#(progress|cmds|advice|help|resources)\b/);
   // Progress-delete DM carries the real channel id (blue, clickable).
   const automod=readFileSync(new URL('../src/modules/automod.js',import.meta.url),'utf8');

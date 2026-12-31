@@ -197,12 +197,12 @@ const nextQuest = (quests) => quests[0];
 // the quest panel card. ping=true for channel posts; interaction
 // replies show the mention without pinging the player themselves.
 async function questPayload(user, q, { done = false, note = '',
-  ping = false, edit = false } = {}) {
+  ping = false, edit = false, guild = null, ctx = null } = {}) {
   return withRenderSlot(async () => {
-  const goalsLine = (q.goals || []).length
-    ? `\n\nLocked goals: ${q.goals.map(goalLabel).join(' · ')}` +
-      ' — ask staff if they need changing.'
-    : '';
+  // Clickable blue channel mentions in task text (da final).
+  const mentionify = (line) => !ctx?.chanMention ? line
+    : line.replace(/﹒(progress|help|focus|quest|cmds|chat|advice|resources|partner|bump|ranks|intro|news|entrance|lounge)\b/g,
+        (_, key) => ctx.chanMention(guild, key));
   return {
     content: `<@${user.id}>`,
     allowedMentions: ping ? { parse: [], users: [user.id] } : { parse: [] },
@@ -211,14 +211,16 @@ async function questPayload(user, q, { done = false, note = '',
       .setImage('attachment://quest-card.png')
       // Card is photo-only (da final): every detail — tasks,
       // reward, done note — rides here in the embed.
+      // da final format: numbered tasks first, divider, then
+      // "**+{xp} XP** — post proof in <#progress>". No locked-
+      // goals line. Done keeps its completion line on top.
       .setDescription((q.lines || []).length
-        ? (done ? `Quest complete ✓${note ? ` · ${note}` : ''}\n\n`
-            : `Reward: +${q.xp} XP\n\n`) +
+        ? (done ? `Quest complete ✓${note ? ` · ${note}` : ''}\n\n` : '') +
           (q.lines || []).map((l, i) =>
-            `${done || q.items?.[i]?.done ? '✓' : `${i + 1}.`} ${l}`)
+            `${done || q.items?.[i]?.done ? '✓' : `${i + 1}.`} ${mentionify(l)}`)
             .join('\n') +
-          (!done && q.proofNote ? `\n\n${q.proofNote}` : '') +
-          (!done ? goalsLine : '')
+          (!done ? `\n\n${ctx?.SEP || '━'.repeat(12)}\n\n**+${q.xp} XP** — post proof in ${ctx?.chanMention ? ctx.chanMention(guild, 'progress') : 'the progress channel'}`
+            : '')
         : null)],
     files: [{ attachment: questCardPng(), name: 'quest-card.png' }],
     ...(edit ? { components: [] } : {}),
@@ -277,7 +279,7 @@ export async function finishQuest(msg, ctx, proof, proofKey = null, kind = null,
     newRank ? `New rank: Rank ${newRank}` : ''].filter(Boolean).join('  ·  ');
   if (ch?.isTextBased())
     await ch.send(await questPayload(msg.author,
-      { ...q, xp: r.totalXp ?? r.xp }, { done: true, note, ping: true }))
+      { ...q, xp: r.totalXp ?? r.xp }, { done: true, note, ping: true, guild: msg.guild, ctx }))
       .catch(() => {});
   return true;
 }
@@ -377,7 +379,7 @@ export default {
               || ctx.client.users.cache.get(id)
               || await ctx.client.users.fetch(id).catch(() => null)
               || { id, username: 'member' };
-            await ch.send(await questPayload(user, q, { ping: true }));
+            await ch.send(await questPayload(user, q, { ping: true, guild, ctx }));
             db.questPostedFor.ids.push(id);
             ctx.save(); // crash after this cannot re-ping them
             if (member) await syncRankRole(member, ctx).catch(() => {});
@@ -784,6 +786,7 @@ export default {
     const quests = todaysQuests(rec, interaction.user.id, today);
     ctx.save();
     return interaction.editReply(await questPayload(interaction.user,
-      nextQuest(quests), { done: quests[0].done }));
+      nextQuest(quests), { done: quests[0].done,
+        guild: interaction.guild, ctx }));
   },
 };
