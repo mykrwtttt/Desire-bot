@@ -2,7 +2,7 @@ import { Events } from 'discord.js';
 import { FORUMS, HELPER_ROLE, SUPPORTER_BUMPS, isBumpSuccess } from '../lib/forum.js';
 import { missedJoins, mergeHelperCounts, mergeStreak, unseenBumps, streakFromDates } from '../lib/catchup.js';
 import { STREAK_EPOCH, migrateStreakEpoch, hasProgressPhoto } from '../lib/streak.js';
-import { syncMemberRole, grantAutoRoles } from '../lib/autorole.js';
+import { syncAllRankRoles, syncRankRoleFor, grantAutoRoles } from '../lib/autorole.js';
 import { isMeaningful } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
 import { DISBOARD_BOT_ID } from '../lib/moderation.js';
@@ -13,7 +13,7 @@ import { cardPayload } from '../lib/cardReply.js';
 // Offline catch-up: work missed while the bot was offline is
 // reconciled when it comes back. Runs once on boot (after
 // bootsetup/supporter/forum/sticky have had their turn) from
-// server history: @member, helper counts/roles, DISBOARD
+// server history: rank roles, helper counts/roles, DISBOARD
 // bump supporter count, streaks, missed-join welcomes. Forum timers,
 // stickies already reconcile on boot in their own module
 // (forum sweep, sticky repost). Everything here
@@ -58,16 +58,21 @@ async function reconcile(ctx) {
     await guild.members.fetch().catch(() => {});
     const humans = [...guild.members.cache.values()].filter(m => !m.user.bot);
 
-    // 1. Autoroles: @member for everyone. Rank roles sync in game module.
-    await step('member roles', async () => {
-      const res = await syncMemberRole(humans, ctx.roleOf);
-      return res.granted ? `@member to ${res.granted}` : null;
+    // 1. Rank roles: exactly one per human, matching XP (rank
+    // role is the base role; no member role anymore).
+    await step('rank roles', async () => {
+      const res = await syncAllRankRoles(humans,
+        (m) => db.users[m.id]?.xp || 0);
+      for (const e of res.errors.slice(0, 5)) errors.push(`rank sync ${e}`);
+      return res.fixed ? `rank role synced for ${res.fixed}` : null;
     });
     // 2. Missed joins while offline: autorole + the same welcome.
     await step('missed joins', async () => {
       const missed = missedJoins(humans, db.catchup.lastSeenAt, db.catchup.welcomed);
       for (const m of missed) {
         await grantAutoRoles(m, ctx.roleOf);
+        // Returning member with XP: correct E to their real rank.
+        await syncRankRoleFor(m, db.users[m.id]?.xp || 0);
         await welcomeApi.send(m);
         db.catchup.welcomed = [...db.catchup.welcomed.slice(-499), m.id];
         await ctx.log(guild, 'member joined (catch-up)',

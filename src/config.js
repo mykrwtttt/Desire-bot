@@ -40,7 +40,7 @@ export const config = {
     'ticket-category': chan('TICKET_CATEGORY_ID', '《 tickets 》'),
   },
   roles: {
-    member: role('ROLE_MEMBER_ID', 'member'),
+    'rank-e': role('ROLE_RANK_E_ID', 'rank e'),
     updates: role('ROLE_UPDATES_ID', 'updates'),
     supporter: role('ROLE_SUPPORTER_ID', 'supporter'),
     mod: role('ROLE_MOD_ID', 'mod'),

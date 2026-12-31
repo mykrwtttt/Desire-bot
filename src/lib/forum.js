@@ -52,7 +52,7 @@ export function dueAction(state, now) {
 }
 // Choice roles = onboarding picks (country, interests, goals...). Earned /
 // structural roles never count toward a match.
-const NON_CHOICE = /^(everyone|member|updates|supporter|mod|admin|owner|bump|lvl\s*\d+|level\s*\d+|mentor|partner guide|.*\bhelper\b.*|looking for (a )?partner|partner)$/i;
+const NON_CHOICE = /^(everyone|rank\s*(e|d|c|b|a|s|ss)|updates|supporter|mod|admin|owner|bump|lvl\s*\d+|level\s*\d+|mentor|partner guide|.*\bhelper\b.*|looking for (a )?partner|partner)$/i;
 export function isChoiceRole(name) {
   return !!name && !NON_CHOICE.test(String(name).trim());
 }

@@ -1,6 +1,6 @@
 import { Events } from 'discord.js';
 
-import { grantAutoRoles } from '../lib/autorole.js';
+import { grantAutoRoles, syncRankRoleFor } from '../lib/autorole.js';
 import { welcomeCardPng } from '../lib/playerCard.js';
 import { cardPayload } from '../lib/cardReply.js';
 import { PANEL_COLORS } from '../lib/ui.js';
@@ -85,8 +85,11 @@ export default {
       save();
       for (const [id, ts] of welcomed) if (now - ts > 3_600_000) welcomed.delete(id);
       const auto = await grantAutoRoles(member, roleOf);
+      // Rank E is the base role; a returning member with XP gets
+      // corrected to their real rank + "[E Rank]" nickname now.
+      await syncRankRoleFor(member, getDb().users?.[member.id]?.xp || 0);
       if (auto.errors.length)
-        await log(member.guild, 'auto member role failed',
+        await log(member.guild, 'auto rank role failed',
           `» **Member:** ${member.user.tag} (${member.id})\n\n» ${auto.errors.join('\n\n» ')}`, 'join');
       // Raid/mass join: roles + log still happen, welcome cards
       // pause so the channel is not flooded.
@@ -105,9 +108,10 @@ export default {
         db.catchup.welcomed = [...db.catchup.welcomed.slice(-499), newM.id];
       save();
       const auto = await grantAutoRoles(newM, roleOf);
+      await syncRankRoleFor(newM, getDb().users?.[newM.id]?.xp || 0);
       await sendWelcome(newM);
       if (auto.errors.length)
-        await log(newM.guild, 'auto member role failed',
+        await log(newM.guild, 'auto rank role failed',
           `» **Member:** ${newM.user.tag} (${newM.id})\n\n» ${auto.errors.join('\n\n» ')}`, 'join');
       await log(newM.guild, 'member joined',
         `» **Member:** ${newM.user.tag} (${newM.id}) passed screening\n\n» **Members now:** ${newM.guild.memberCount}`, 'join');
