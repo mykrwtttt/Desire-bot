@@ -69,7 +69,7 @@ export function guideText(mention, SEP) {
     `🆘 **Help**\n\n` +
     `Post in ${mention('help')}. After 2 days, the bot asks if it is resolved.\n\n` +
     `**Yes** — the post closes. **No** — the bot asks if you still need help.\n\n` +
-    `**Yes** — it mentions 2–3 helpers, online first, best match first. **No** — it waits 7 days and asks again.\n\n` +
+    `**Yes** — it mentions 2–3 mentors, online first, best match first. **No** — it waits 7 days and asks again.\n\n` +
     `No reply for 7 days — the post closes.\n\n` +
     `${SEP}\n\n` +
     `🤝 **Partner**\n\n` +
@@ -90,14 +90,14 @@ export function guideText(mention, SEP) {
     `${SEP}\n\n` +
     `**what posting earns you**\n\n` +
     `📸 ${mention('progress')} — post a progress photo: that day counts for your **streak**, and you earn XP. Text-only posts do not count for the streak.\n\n` +
-    `🆘 ${mention('help')} — reply and help others: **10 helpful replies** earn the **@help helper** role. 50 help replies go toward supporter.\n\n` +
-    `📚 ${mention('resources')} — share free guides and courses by name and details (no links): **10 shares** earn the **@resources helper** role, and 3 posts go toward supporter.\n\n` +
-    `🤝 ${mention('partner')} — post what you are working on and support others: **10 contributions** earn the **@partner helper** role.\n\n` +
+    `🆘 ${mention('help')} — reply and help others: **10 helpful replies** earn the **@mentor** role. 50 help replies go toward supporter.\n\n` +
+    `📚 ${mention('resources')} — share free guides and courses by name and details (no links): **3 posts** go toward supporter.\n\n` +
+    `🤝 ${mention('partner')} — post what you are working on and support others: **10 contributions** earn the **@partner guide** role.\n\n` +
     `🚀 ${mention('bump')} — **5 successful bumps** earn the **@supporter** role.\n\n` +
     `💬 ${mention('chat')} and ${mention('intro')} — talking and introducing yourself give no XP. XP comes from progress photos and quest rewards only. ${mention('advice')} is for discussion and second opinions — it does not count for the streak.\n\n` +
     `${SEP}\n\n` +
     `**roles & ranks**\n\n` +
-    `🛟 **Helper roles** — @help helper, @resources helper and @partner helper for 10 real contributions in that forum. Helpers get mentioned when someone still needs help.\n\n` +
+    `🛟 **Mentor roles** — @mentor and @partner guide for 10 real contributions in that forum. They get mentioned when someone still needs help.\n\n` +
     `💛 **@supporter** — 5 successful bumps in ${mention('bump')}, or 50 help replies plus 3 resource posts. The role is given automatically when you reach it.\n\n` +
     `⭐ **Ranks** — everyone starts at **Rank E**, and your rank rises directly with your total XP: **D** at 1,150 XP, **C** at 7,030, **B** at 33,925, **A** at 126,825, **S** at 386,080, **SS** at 1,192,550. **SS** is the top rank. Leaderboard # is your position, not your hunter rank. Your rank shows on your hunter card and in your nickname, rank ups are announced in ${mention('ranks')} with your rank-up card.\n\n` +
     `${SEP}\n\nGet a little better every day.`;
