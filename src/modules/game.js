@@ -319,8 +319,7 @@ export async function finishPhotoVerdict(msg, ctx,
   if (open.length !== 1) {
     if (open.length > 1)
       logger.info('photo-check',
-        `verdict ${msg.id} match=true kind=null ticked=false ` +
-        `(${open.length} open non-photo tasks — not guessing which one)`);
+        `Photo check passed for ${msg.author.tag}, but more than one task was open, so no task was ticked.`);
     return false;
   }
   return finishQuest(msg, ctx, 'progress-photo', key, open[0].kind,
@@ -591,7 +590,7 @@ export default {
                 freshness: fresh.status, phash } });
             ctx.save();
             logger.info('photo-check',
-              `queued ${msg.author.tag} ${msg.id}`);
+              `Photo check started for ${msg.author.tag}.`);
           }
           continue;
         }

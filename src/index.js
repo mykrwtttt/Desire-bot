@@ -8,7 +8,8 @@ import * as store from './store.js';
 import { COMMANDS } from './lib/commands.js';
 import { validateCommands } from './lib/anticheat.js';
 const cmdErrors = validateCommands(COMMANDS);
-if (cmdErrors.length) logger.error('commands', 'command validation', cmdErrors.join('; '));
+if (cmdErrors.length) { logger.error('commands', 'command validation', cmdErrors.join('; '));
+  logger.startupStep('commands', false); }
 import { makeContext } from './core/helpers.js';
 import { enabledModules } from './modules/index.js';
 import { startPresenceRotation, applyAppDescription } from './lib/presence.js';
@@ -41,18 +42,23 @@ async function registerCommands(guild) {
     const appId = config.clientId || client.user.id; // no hardcoded app/guild IDs
     await rest.put(Routes.applicationGuildCommands(appId, guild.id), { body: COMMANDS });
     logger.success('commands', `slash commands registered in ${guild.name}`);
+    logger.startupStep('commands', true);
   } catch (e) { logger.error('commands', 'command register failed', e.message);
+    logger.startupStep('commands', false);
     setTimeout(() => registerCommands(guild).catch(()=>{}), 30_000); }
 }
 client.once(Events.ClientReady, async (c) => {
   logger.success('bot', `Desire bot online as ${c.user.tag}`);
+  logger.startupStep('online', true);
   startPresenceRotation(c); // streaming badge, status rotates every 3h
   applyAppDescription(c); // bot bio
   const guilds = [c.guilds.cache.get(config.guildId)].filter(Boolean);
+  if (!guilds.length) logger.startupStep('commands', false);
   for (const g of guilds) await registerCommands(g);
   // One health report per boot: missing channels/roles or a low
   // bot role must never fail silently.
   const problems = healthProblems(guilds[0] || null, config, ctx);
+  logger.startupStep('health', !problems.length);
   if (problems.length) {
     logger.error('health', problems.join(' | '));
     if (guilds[0]) await ctx.log(guilds[0], 'bot health check',
@@ -77,21 +83,21 @@ client.on(Events.MessageCreate, async (msg) => {
   for (const m of modules) {
     if (!m.onMessage || !ctx.isEnabled(m.name)) continue;
     try { if (await m.onMessage(msg, ctx) === false) break; }
-    catch (e) { logger.error(m.name, 'onMessage', e.message); }
+    catch (e) { logger.error(m.name, 'A message could not be handled.', e.message); }
   }
 });
 client.on(Events.ThreadCreate, async (thread) => {
   for (const m of modules) {
     if (!ctx.isEnabled(m.name)) continue;
     try { await m.onThreadCreate?.(thread, ctx); }
-    catch (e) { logger.error(m.name, 'onThreadCreate', e.message); }
+    catch (e) { logger.error(m.name, 'A new post could not be handled.', e.message); }
   }
 });
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
   for (const m of modules) {
     if (!ctx.isEnabled(m.name)) continue;
     try { await m.onVoiceState?.(oldState, newState, ctx); }
-    catch (e) { logger.error(m.name, 'onVoiceState', e.message); }
+    catch (e) { logger.error(m.name, 'A voice change could not be handled.', e.message); }
   }
 });
 
@@ -199,9 +205,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
         .catch(() => {});
   } catch (e) {
     if (e?.code === 10062) { // unknown interaction: reply window already gone
-      logger.info('interaction', 'interaction expired, skipped'); return;
+      logger.info('interaction', 'That button or command had already expired, so it was skipped.'); return;
     }
-    logger.error('interaction', 'interaction error', e);
+    logger.error('interaction', 'A command or button failed.', e);
     if (interaction.guild) ctx.log(interaction.guild, 'command error',
       `» **Command:** /${interaction.commandName || 'button'}\n\n» **By:** ${interaction.user?.tag}\n\n» **Error:** ${e.message}`, 'bot').catch(() => {});
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred)
@@ -213,7 +219,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
   }
 });
 
-process.on('unhandledRejection', (e) => logger.error('bot', 'unhandled rejection', e?.message || e));
+process.on('unhandledRejection', (e) => logger.error('bot', 'An unexpected error happened.', e?.message || e));
 for (const sig of ['SIGTERM', 'SIGINT'])
   process.on(sig, async () => { await store.flushStore().catch(() => {}); process.exit(0); });
 // Single-instance lock: two copies running at once would double
@@ -230,8 +236,13 @@ try {
   }
   if (alive) {
     logger.error('bot', `another Desire bot instance is already running (pid ${lockPid}) — this copy will not start`);
+    logger.startupFailed();
     process.exit(1);
   }
   writeFileSync('data/bot.lock', String(process.pid));
 } catch (e) { logger.error('bot', 'instance lock check failed', e.message); }
-client.login(config.token);
+client.login(config.token).catch((e) => {
+  logger.error('bot', 'login failed', e.message);
+  logger.startupFailed();
+  process.exit(1);
+});

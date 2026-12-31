@@ -63,6 +63,7 @@ export const config = {
 export function requireToken() {
   if (!config.token) {
     logger.error('bot', 'DISCORD_TOKEN env missing. Set it in the host env/secret.');
+    logger.startupFailed();
     process.exit(1);
   }
   return config.token;
