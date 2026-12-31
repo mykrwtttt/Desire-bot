@@ -34,12 +34,12 @@ async function helpPayload(ctx, guild, member, page = 0, issuedAt = Date.now(), 
          [['Get help', 'help']]) : [])]
     : (ctx.channelButtons && view.links.length
         ? ctx.channelButtons(guild, view.links) : []);
-  // Overview = da's HELP panel (2026-12-30): embed image only,
-  // 5 main commands on the panel; category menu below still
-  // opens the full text pages. Other pages stay embed-only text.
+  // Overview = da's HELP card (2026-12-31): photo only, the
+  // category/command list rides in the embed description;
+  // category menu below opens the full text pages.
   if (view.overview) return {
     ...(edit ? { attachments: [] } : {}),
-    embeds: [ctx.embed('', '', { author: false,
+    embeds: [ctx.embed('', view.description, { author: false,
       image: 'attachment://help.png',
       footer: view.footer })],
     files: [{ attachment: await withRenderSlot(async () => helpCardPng({})),

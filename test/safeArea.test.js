@@ -23,7 +23,7 @@ const BIG = 1234567;
 
 // safe rects: inside the visible panel/border with margin
 const FRAME = { x: 220, y: 110, w: 1160, h: 700 };       // 1600x900
-const HUNTER = { x: 24, y: 16, w: 1112, h: 512 };        // 1160x544
+const HUNTER = { x: 90, y: 190, w: 1380, h: 520 };       // 1600x800
 const RANKUP = { x: 760, y: 380, w: 680, h: 295 };       // panel 1600x800
 const PANEL_QUEST = { x: 690, y: 390, w: 760, h: 270 };
 const PANEL_STREAK = { x: 730, y: 340, w: 730, h: 400 };
@@ -103,7 +103,7 @@ test('safe area: da panels worst case (2026-12-30)', () => {
     leaderboardCardPng({ rows: rows5 }));
   check('leaderboard-empty', { x: 790, y: 310, w: 670, h: 440 }, () =>
     leaderboardCardPng({ rows: [] }));
-  check('supporter', { x: 660, y: 470, w: 780, h: 200 }, () =>
+  check('supporter', { x: 680, y: 510, w: 800, h: 220 }, () =>
     supporterCardPng({ username: HINDI, since: '30 Dec 2026' }));
   check('help-panel', { x: 800, y: 380, w: 640, h: 340 }, () =>
     helpCardPng({}));

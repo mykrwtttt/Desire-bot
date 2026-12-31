@@ -81,7 +81,7 @@ export async function ensureEntrance(guild, ctx) {
       // wide as the embed above it (a separate image embed renders
       // narrower than the text embed in Discord).
       ctx.embed('', ENTRANCE_TEXT,
-        { author: false, image: 'attachment://entrance-banner.jpg',
+        { author: false, image: 'attachment://entrance-banner.webp',
           }),
     ],
     components: [new ActionRowBuilder().addComponents(
@@ -90,7 +90,7 @@ export async function ensureEntrance(guild, ctx) {
       new ButtonBuilder().setCustomId(RULES_BUTTONS.guide).setLabel('Guide').setStyle(ButtonStyle.Secondary))],
     // Drop the old banner attachment; the new one rides along.
     attachments: [],
-    files: [{ attachment: Buffer.from(ENTRANCE_BANNER_B64, 'base64'), name: 'entrance-banner.jpg' }],
+    files: [{ attachment: Buffer.from(ENTRANCE_BANNER_B64, 'base64'), name: 'entrance-banner.webp' }],
   };
   // Server is source of truth (stateless boot): scan pins + history
   // first; saved id is only a fallback cache.

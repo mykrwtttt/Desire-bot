@@ -126,97 +126,57 @@ function widthAt(ctx, str, size) {
   return ctx.measureText(str).width;
 }
 
-// avatar: optional Buffer of the player's profile picture.
-// Rank/XP/streak on the template bars; locked goals and quests
-// done in the empty space under the photo. No levels (da,
-// 2026-12-31): the template still prints "LEVEL" and "GUILD:"
-// labels — artwork is da's and untouched, so those boxes are
-// left blank until he gives a new panel. The XP bar shows total
-// XP toward the next rank threshold.
+// Hunter card (da final 2026-12-31, 1600x800): big pfp
+// circle left (center 290,385, inner r172), name bar
+// (center 982,240), RANK box value (777,455), STREAK box
+// value (1192,455), XP bar (x595-1370, center y665).
+// No level, no guild.
 export function hunterCardPng({ username, rank = 'E', streak = 0,
-  xp = 0, xpNext = 1150, pct: pctIn = null, avatar = null,
-  goals = [], questsDone = 0, notStarted = false } = {}) {
+  xp = 0, xpNext = 1150, pct: pctIn = null, avatar = null } = {}) {
   setup();
-  const W = 1160, H = 544, S = W / 2320;
+  const W = 1600, H = 800;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
   ctx.drawImage(template, 0, 0, W, H);
+  let drewPfp = false;
   if (avatar) {
     try {
       const img = new Image(); img.src = avatar;
       const side = Math.min(img.width, img.height);
       ctx.save();
-      ctx.beginPath(); ctx.arc(400 * S, 470 * S, 235 * S, 0, Math.PI * 2); ctx.clip();
+      ctx.beginPath(); ctx.arc(290, 385, 172, 0, Math.PI * 2); ctx.clip();
       ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2,
-        side, side, 165 * S, 235 * S, 470 * S, 470 * S);
+        side, side, 290 - 172, 385 - 172, 344, 344);
       ctx.restore();
-    } catch { /* silhouette stays */ }
+      drewPfp = true;
+    } catch { /* initial below */ }
   }
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  if (!drewPfp)
+    text(ctx, clean(username, 2).slice(0, 1).toUpperCase(), 290, 395, 150,
+      { color: '#d8b4fe', glowColor: 'rgba(147,51,234,0.9)' });
   const name = clean(username, 24);
-  text(ctx, name, 862 * S, 345 * S,
-    fit(ctx, name, 1240 * S, 112 * S));
+  text(ctx, name, 982, 244, fit(ctx, name, 740, 56),
+    { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
   const num = (v) => Number(v || 0).toLocaleString('en-US');
-  // LEVEL box stays blank: printed label, no levels anymore.
   const rankText = clean(rank, 6);
-  text(ctx, rankText, 1318 * S, 522 * S,
-    fit(ctx, rankText, 110 * S, 52 * S), { color: '#aae1ff' });
-  text(ctx, rankText, 1438 * S, 532 * S,
-    fit(ctx, rankText, 185 * S, 58 * S));
-  const streakText = num(streak);
-  const streakSize = fit(ctx, streakText, 150 * S, 58 * S);
-  text(ctx, streakText, 1792 * S, 532 * S, streakSize);
-  ctx.font = `${streakSize}px DesireBold, QuestBody, DesireSans`;
-  text(ctx, 'days', (1792 + ctx.measureText(streakText).width / S + 14) * S,
-    532 * S, 42 * S, { bold: false, color: '#e6f0ff' });
+  text(ctx, rankText, 777, 460, fit(ctx, rankText, 320, 84),
+    { color: '#e9d5ff', glowColor: 'rgba(147,51,234,0.9)' });
+  const streakText = `${num(streak)} day${Number(streak) === 1 ? '' : 's'}`;
+  text(ctx, streakText, 1192, 460, fit(ctx, streakText, 330, 56),
+    { color: '#e9d5ff', glowColor: 'rgba(147,51,234,0.9)' });
   const pct = pctIn !== null ? Math.max(0, Math.min(100, Math.round(pctIn)))
     : xpNext > 0 ? Math.max(0, Math.min(100, Math.round(xp / xpNext * 100))) : 0;
-  const xpText = num(xp), xpNextText = `/ ${num(xpNext)}`;
-  const xpSize = fit(ctx, `${xpText} ${xpNextText}`, 820 * S, 52 * S);
-  text(ctx, xpText, 952 * S, 668 * S, xpSize);
-  ctx.font = `${xpSize}px DesireBold, DesireDevanagariBold`;
-  text(ctx, xpNextText, (952 + ctx.measureText(xpText).width / S + 18) * S,
-    668 * S, Math.max(18, xpSize - 6 * S),
-    { bold: false, color: '#96b4dc' });
-  text(ctx, `${pct}%`, 1935 * S, 662 * S, 38 * S, { bold: false, color: '#96b4dc', glow: false });
   if (pct > 0) {
-    const bw = 1080 * S * pct / 100;
-    ctx.fillStyle = 'rgba(30,130,255,0.95)';
-    ctx.beginPath(); ctx.roundRect(868 * S, 700 * S, bw, 48 * S, 10 * S); ctx.fill();
+    ctx.fillStyle = 'rgba(147,51,234,0.85)';
+    ctx.beginPath();
+    ctx.roundRect(598, 632, 769 * pct / 100, 62, 14); ctx.fill();
   }
-  // Under the photo circle (empty template space), centered:
-  // locked goals, then quests done.
-  ctx.textAlign = 'center';
-  if (notStarted) {
-    // Inactive zero card (audit 78): say plainly that nothing
-    // has started and give the one next step, instead of bare
-    // zeros that look like a broken profile.
-    text(ctx, 'Not started yet', 400 * S, 842 * S, 46 * S,
-      { color: '#f5d0fe', glowColor: 'rgba(168,85,247,0.9)' });
-    text(ctx, 'Run /quest to begin', 400 * S, 900 * S, 38 * S,
-      { bold: false, color: '#cfe6ff', glow: false });
-  } else {
-    const labels = (goals || []).map(g =>
-      g[0].toUpperCase() + g.slice(1));
-    const goalLines = [];
-    let line = 'Goals:';
-    for (const label of labels.length ? labels : ['not set yet']) {
-      const next = line === 'Goals:' ? `Goals: ${label}` : `${line} · ${label}`;
-      if (widthAt(ctx, next, 40 * S) > 540 * S && line !== 'Goals:') {
-        goalLines.push(line); line = label;
-      } else line = next;
-    }
-    goalLines.push(line);
-    goalLines.slice(0, 2).forEach((l, i) => {
-      const shown = i === 1 && goalLines.length > 2 ? `${l} …` : l;
-      text(ctx, shown, 400 * S, (842 + i * 52) * S,
-        fit(ctx, shown, 540 * S, 40 * S),
-        { bold: false, color: '#cfe6ff', glow: false });
-    });
-    const doneText = `${num(questsDone)} quest${questsDone === 1 ? '' : 's'} done`;
-    text(ctx, doneText, 400 * S, 972 * S,
-      fit(ctx, doneText, 540 * S, 44 * S),
-      { color: '#f5d0fe', glowColor: 'rgba(168,85,247,0.9)' });
-  }
+  const xpText = `${num(xp)} / ${num(xpNext)} XP · ${pct}%`;
+  text(ctx, xpText, 982, 668, fit(ctx, xpText, 720, 42),
+    { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
   ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
   return png(cv);
 }
 
@@ -302,30 +262,21 @@ export function leaderboardCardPng({ rows = [] } = {}) {
   return done();
 }
 
-// Supporter thank-you panel: name bar + "Supporter since ___".
-// Panel top line reads "NEWPODEEP" in da's image — untouched.
+// Supporter card (da final 2026-12-31): Anya, "THANK YOU /
+// You keep this place alive.", name bar (center 1090,574),
+// date after printed "Supporter since" (ends x1125, y700).
 export function supporterCardPng({ username, since = '' } = {}) {
   const { put, done } = panelStage('supporter');
-  put(clean(username, 32), 1050, 527, 690, 44);
-  put(clean(since || 'today', 24), 1185, 628, 430, 36);
+  put(clean(username, 32), 1090, 578, 720, 54);
+  put(clean(since || 'today', 24), 1150, 704, 300, 42, 'left');
   return done();
 }
 
-// Help panel: 5 [/] rows, main commands only. Full paginated
-// help stays behind the category menu under the embed.
-export const HELP_PANEL_COMMANDS = [
-  'quest — today\'s quest list',
-  'profile — your hunter card',
-  'leaderboard — top members by XP',
-  'streak — your progress streak',
-  'help — all commands',
-];
-export function helpCardPng({ commands = HELP_PANEL_COMMANDS } = {}) {
-  const { put, done } = panelStage('help');
-  const rowsY = [412, 480, 547, 614, 681];
-  commands.slice(0, 5).forEach((c, i) =>
-    put(clean(c, 60), 815, rowsY[i], 600, 32, 'left'));
-  return done();
+// Help card (da final 2026-12-31): Kakashi, "HELP / Stuck?
+// Start here. / Use /help" — photo only, no command rows
+// overlaid; the list shows in the embed description.
+export function helpCardPng() {
+  return panelStage('help').done();
 }
 
 // Shared purple-frame stage for the info card: same frame art,

@@ -347,7 +347,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   assert.match(src,/\*\*08\. Listen to staff\.\*\*/);
   assert.match(src,/### ━━━ BEFORE YOU START/);
   assert.match(src,/\*\*Break a rule, face the consequences\. Simple\.\*\*/);
-  assert.ok(src.indexOf('ENTRANCE_TEXT') < src.indexOf('entrance-banner.jpg'),
+  assert.ok(src.indexOf('ENTRANCE_TEXT') < src.indexOf('entrance-banner.webp'),
     'banner below the text');
   // One embed, no author/logo line, banner as its image = same width.
   assert.match(src,/ctx\.embed\('', ENTRANCE_TEXT,/); // one embed color everywhere (da)
@@ -951,7 +951,7 @@ test('preserved surfaces: entrance wording, bump sticky, progress photo sticky',
   const rules=readFileSync(new URL('../src/modules/rules.js',import.meta.url),'utf8');
   assert.match(rules,/\*\*01\. Respect everyone\.\*\* No hate/);
   assert.match(rules,/\*\*Break a rule, face the consequences\. Simple\.\*\*/);
-  assert.match(rules,/attachment:\/\/entrance-banner\.jpg/);
+  assert.match(rules,/attachment:\/\/entrance-banner\.webp/);
   const sticky=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
   assert.match(sticky,/progress-sticky\.png/);
   assert.doesNotMatch(sticky,/Post real proof of today's work here/);
