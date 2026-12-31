@@ -40,19 +40,18 @@ function check(name, safe, render) {
 test('safe area: hunter card worst case + empty', () => {
   for (const username of [LONG, HINDI])
     check(`hunter ${username}`, HUNTER, () => hunterCardPng({
-      username, level: 161, rank: 'SS', streak: 365,
-      xp: 137755, xpNext: 140000,
+      username, rank: 'SS', streak: 365,
+      xp: 1192550, xpNext: 1192550, pct: 100,
       goals: GOALS, questsDone: BIG }));
   check('hunter empty', HUNTER, () => hunterCardPng({
     username: 'new', notStarted: true }));
   check('hunter no goals yet', HUNTER, () => hunterCardPng({
-    username: LONG, level: 0, rank: 'E', goals: [], questsDone: 0 }));
+    username: LONG, rank: 'E', goals: [], questsDone: 0 }));
 });
 
 test('safe area: rank-up card worst case', () => {
   check('rankup', RANKUP, () => rankUpCardPng({
-    username: HINDI, level: 161, oldRank: 'S', rank: 'SS',
-    xp: 137755, xpNext: 140000 }));
+    username: HINDI, oldRank: 'S', rank: 'SS' }));
 });
 
 test('safe area: quest panel 8 long tasks + done', () => {
@@ -64,7 +63,7 @@ test('safe area: quest panel 8 long tasks + done', () => {
     proofNote: 'Post proof in #progress — no proof, no XP.' }));
   check('quest-done', PANEL_QUEST, () => questCardPng({
     username: LONG, lines: tasks, done: true,
-    note: '+90 XP in total · Level up: level 161' }));
+    note: '+90 XP in total · New rank: Rank SS' }));
 });
 
 test('safe area: streak, welcome, info', () => {
@@ -99,7 +98,7 @@ test('one format: cardPayload is embed-only, edit clears photo', () => {
 
 test('safe area: da panels worst case (2026-12-30)', () => {
   const rows5 = Array.from({ length: 5 }, (_, i) => ({
-    name: i % 2 ? HINDI : `${LONG} [SS Rank]`, xp: BIG - i, level: 161 - i }));
+    name: i % 2 ? HINDI : `${LONG} [SS Rank]`, xp: BIG - i, rank: 'SS' }));
   check('leaderboard', { x: 770, y: 300, w: 690, h: 450 }, () =>
     leaderboardCardPng({ rows: rows5 }));
   check('leaderboard-empty', { x: 770, y: 300, w: 690, h: 450 }, () =>

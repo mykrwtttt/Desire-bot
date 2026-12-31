@@ -2,8 +2,7 @@ import { Events } from 'discord.js';
 import { ROLES, normalizeName } from '../lib/structure.js';
 import { syncMemberRole } from '../lib/autorole.js';
 import { logger } from '../lib/logger.js';
-import { rankForLevel, nicknameWithRank } from '../lib/game.js';
-import { levelFromXp } from '../lib/xp.js';
+import { rankForXp, nicknameWithRank } from '../lib/game.js';
 
 // Light setup-on-boot (da, 2026-12-31): the bot NEVER creates roles
 // or channels. Roles are da-managed by hand in Discord settings;
@@ -42,7 +41,7 @@ async function setupGuild(guild, ctx) {
     let fixed = 0;
     for (const m of members.values()) {
       if (m.user.bot || m.id === guild.ownerId) continue;
-      const rank = rankForLevel(levelFromXp(ctx.getDb().users[m.id]?.xp || 0));
+      const rank = rankForXp(ctx.getDb().users[m.id]?.xp || 0);
       const want = nicknameWithRank(m.displayName, rank);
       if (m.nickname !== want) {
         const ok = await m.setNickname(want, 'rank in name').then(() => true).catch(() => false);

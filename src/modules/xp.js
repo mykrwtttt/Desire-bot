@@ -1,43 +1,43 @@
 
-import { xpGain, canGainXp, levelFromXp, xpForLevel, isProgressXpPost, XP_DAILY_GAIN_CAP, applyProgressXp, progressXpCapped } from '../lib/xp.js';
+import { xpGain, canGainXp, MAX_XP, isProgressXpPost, XP_DAILY_GAIN_CAP, applyProgressXp, progressXpCapped } from '../lib/xp.js';
 import { dailyCap } from '../lib/anticheat.js';
 import { syncRankRole } from './game.js';
 import { announceRankUp } from './ranks.js';
-import { RANKS, rankForLevel } from '../lib/game.js';
+import { RANKS, rankForXp } from '../lib/game.js';
 import { istDateString } from '../lib/social.js';
 
 import { leaderboardPayload } from '../lib/systemPages.js';
 
 import { cardPayload } from '../lib/cardReply.js';
 
-// Rank roles, /leaderboard, admin /xp. No level-up card (da). Chat
-// gives NO XP: only a photo attachment in #progress earns message XP.
+// Rank roles, /leaderboard, admin /xp. No levels (da,
+// 2026-12-31): rank comes directly from total XP. Chat gives NO
+// XP: only a photo attachment in progress earns message XP.
 // Quest rewards still give XP; streaks are separate/unchanged.
 // One admin XP change, everything dependent synced: rank role,
-// nickname rank, rank-up announcement, log. No lvl roles (da).
+// nickname rank, rank-up announcement, log.
 export async function applyXpChange(interaction, ctx, target, newXp) {
   const rec = ctx.user(target.id); const before = rec.xp || 0;
-  rec.xp = Math.min(xpForLevel(200), Math.max(0, Math.floor(newXp)));
+  rec.xp = Math.min(MAX_XP, Math.max(0, Math.floor(newXp)));
   ctx.save();
   const member = await interaction.guild.members.fetch(target.id).catch(() => null);
   await syncRankRole(member, ctx).catch(() => null);
-  const rankBefore = rankForLevel(levelFromXp(before));
-  const rankAfter = rankForLevel(levelFromXp(rec.xp));
+  const rankBefore = rankForXp(before);
+  const rankAfter = rankForXp(rec.xp);
   if (RANKS.findIndex(([, r]) => r === rankAfter) >
       RANKS.findIndex(([, r]) => r === rankBefore))
     await announceRankUp(interaction.guild, ctx, target,
-      { oldRank: rankBefore, rank: rankAfter,
-        level: levelFromXp(rec.xp), xp: rec.xp }).catch(() => null);
+      { oldRank: rankBefore, rank: rankAfter }).catch(() => null);
   await ctx.log(interaction.guild, 'XP changed by admin',
-    `» **Member:** ${target.tag}\n\n» **XP:** ${before} → ${rec.xp} · level ${levelFromXp(rec.xp)} · Rank ${rankAfter}\n\n» **By:** ${interaction.user.tag}`, 'mod');
-  return { before, xp: rec.xp, level: levelFromXp(rec.xp), rankBefore, rankAfter };
+    `» **Member:** ${target.tag}\n\n» **XP:** ${before} → ${rec.xp} · Rank ${rankAfter}\n\n» **By:** ${interaction.user.tag}`, 'mod');
+  return { before, xp: rec.xp, rankBefore, rankAfter };
 }
 
-// /xp reset-all: everyone back to level 0 / Rank E. XP zeroed for
+// /xp reset-all: everyone back to 0 XP / Rank E. XP zeroed for
 // every stored user and every guild member; rank role set to E, nickname set to "name [E Rank]"
 // (owner nickname cannot be changed by a bot — expected, silent).
 // Streaks and quests are NOT touched.
-export async function resetAllLevels(guild, ctx, byTag = '') {
+export async function resetAllXp(guild, ctx, byTag = '') {
   const db = ctx.getDb();
   for (const rec of Object.values(db.users || {})) {
     rec.xp = 0; rec.lastXpHash = null;
@@ -54,15 +54,15 @@ export async function resetAllLevels(guild, ctx, byTag = '') {
   let failed = 0;
   for (const m of list)
     await syncRankRole(m, ctx).catch(() => { failed++; });
-  await ctx.log(guild, 'all levels reset',
-    `» **Members reset:** ${list.length} · level 0 · Rank E` +
+  await ctx.log(guild, 'all XP reset',
+    `» **Members reset:** ${list.length} · 0 XP · Rank E` +
     (failed ? `\n\n» **Role changes failed:** ${failed} — see ${ctx.chanMention(guild, 'bot-logs')}.` : '') +
     (byTag ? `\n\n» **By:** ${byTag}` : ''), 'mod').catch(() => {});
   return { members: list.length, failed };
 }
 
 export default {
-  name: 'levels',
+  name: 'xp',
   commands: ['leaderboard', 'xp'],
   register() {},
   async onMessage(msg, ctx) {
@@ -78,8 +78,8 @@ export default {
     // text and text-only or video/file progress posts give no XP.
     const attachments = [...(msg.attachments?.values?.() || [])];
     if (!isProgressXpPost({ inProgress: inChan('progress'), attachments })) return true;
-    // Already levelled up from a progress photo today (IST): no more
-    // progress XP today. Checked first so it burns no cooldown/cap;
+    // Progress XP already paid today (IST): no more today.
+    // Checked first so it burns no cooldown/cap;
     // the streak module still counts the photo.
     if (progressXpCapped(rec, istDateString())) return true;
     const noticeOnce = async (key, text) => {
@@ -115,18 +115,17 @@ export default {
     const gain = applyProgressXp(rec, istDateString(),
       xpGain(Math.random, config.xpMin, config.xpMax),
       { taskCount: todayQuest?.items?.length || 4 });
-    const before = gain.levelBefore, after = gain.level;
     rec.lastXpAt = now; save();
-    if (after > before) {
+    if (gain.xp > 0) {
       await syncRankRole(msg.member, ctx).catch(() => null);
-      // Rank upgrade -> ﹒ranks announcement card (mention + photo).
-      const rankBefore = rankForLevel(before), rankAfter = rankForLevel(after);
+      // Rank upgrade -> ranks announcement card (mention + photo),
+      // fired when XP crosses a rank threshold.
+      const rankBefore = rankForXp(gain.xpBefore), rankAfter = rankForXp(rec.xp);
       if (RANKS.findIndex(([, r]) => r === rankAfter) >
           RANKS.findIndex(([, r]) => r === rankBefore))
         await announceRankUp(msg.guild, ctx, msg.author,
-          { oldRank: rankBefore, rank: rankAfter, level: after, xp: rec.xp })
+          { oldRank: rankBefore, rank: rankAfter })
           .catch(() => null);
-      // No level-up card (da, 2026-12-30): rank-up card in ranks only.
     }
     return true;
   },
@@ -157,11 +156,11 @@ export default {
     if (sub === 'reset-all') {
       if (!interaction.options.getBoolean('confirm', true))
         return interaction.editReply(cardPayload(ctx, { edit: true, title: 'not reset',
-          desc: 'Nothing was reset. Run `/xp reset-all confirm:true` to reset everyone to level 0 / Rank E.' }));
-      const r = await resetAllLevels(interaction.guild, ctx, interaction.user.tag);
+          desc: 'Nothing was reset. Run `/xp reset-all confirm:true` to reset everyone to 0 XP / Rank E.' }));
+      const r = await resetAllXp(interaction.guild, ctx, interaction.user.tag);
       return interaction.editReply(cardPayload(ctx, { edit: true,
-        title: 'all levels reset',
-        desc: `**${r.members} member(s)** are now **level 0 · Rank E**\n\n${ctx.SEP}\n\n` +
+        title: 'all XP reset',
+        desc: `**${r.members} member(s)** are now **0 XP · Rank E**\n\n${ctx.SEP}\n\n` +
           `» XP reset to 0 for everyone\n\n` +
           `» Rank roles + nicknames synced to [E Rank]` +
           (r.failed ? `\n\n» ${r.failed} role change(s) failed — see ${ctx.chanMention(interaction.guild, 'bot-logs')}.` : '') +
@@ -174,8 +173,8 @@ export default {
       : sub === 'remove' ? Math.max(0, before - amt) : amt;
     const r = await applyXpChange(interaction, ctx, target, newXp);
     return interaction.editReply({ allowedMentions: { parse: [] },
-      embeds: [ctx.embed('level updated',
-      `**${target.username}** is now **level ${r.level} · Rank ${r.rankAfter}**\n\n${ctx.SEP}\n\n» XP: ${r.before} → **${r.xp}**` +
+      embeds: [ctx.embed('XP updated',
+      `**${target.username}** is now **Rank ${r.rankAfter}**\n\n${ctx.SEP}\n\n» XP: ${r.before} → **${r.xp}**` +
       `\n\n» Rank role + nickname synced.`,
       { thumbnail: target.displayAvatarURL() })] });
   },

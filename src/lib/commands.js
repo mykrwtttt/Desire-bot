@@ -10,7 +10,7 @@ const reasonOpt = { name: 'reason', description: 'Reason', type: 3, required: fa
 export const COMMANDS = [
   // Member.
   { name: 'quest', description: "Today's quest list, built from your onboarding goals" },
-  { name: 'profile', description: 'Hunter card: rank, level, streak', options: [
+  { name: 'profile', description: 'Hunter card: rank, XP, streak', options: [
     { name: 'user', description: 'Whose profile to show', type: 6, required: false }] },
   { name: 'leaderboard', description: 'Top members by XP' },
   { name: 'streak', description: 'Progress streak (progress photo only)', options: [
@@ -38,7 +38,7 @@ export const COMMANDS = [
     sub('add', 'Add XP to a user', [userOpt(), { name: 'amount', description: 'XP amount', type: 4, required: true, min_value: 1, max_value: 1000000 }]),
     sub('remove', 'Remove XP from a user', [userOpt(), { name: 'amount', description: 'XP amount', type: 4, required: true, min_value: 1, max_value: 1000000 }]),
     sub('set', 'Set a user XP total', [userOpt(), { name: 'amount', description: 'XP total', type: 4, required: true, min_value: 0, max_value: 10000000 }]),
-    sub('reset-all', 'Reset EVERYONE to level 0 / Rank E (roles + nicknames sync)', [
+    sub('reset-all', 'Reset EVERYONE to 0 XP / Rank E (roles + nicknames sync)', [
       { name: 'confirm', description: 'Must be true — this resets every member', type: 5, required: true }])] },
   { name: 'quest-change', description: "Admin only: change a member's quest goals", options: [userOpt()] },
 ];

@@ -2,15 +2,30 @@
 // Solo Leveling style, clear words: personalized daily quest from the
 // member's locked onboarding goals, slow ranks, XP only. No coins,
 // no shop/perks/prestige, no guilds (removed 2026-12-31, da).
-import { levelFromXp } from './xp.js';
 import { buildQuestBank, pickBankTask, bankTaskText } from './questBank.js';
 
-// Many ranks, slow climb. Role name = `rank ${name}` (existing role only; bot never creates it).
+// Many ranks, slow climb, NO levels (da, 2026-12-31): rank is
+// decided directly by total XP. Thresholds are the old rank
+// unlock points converted to XP, so nobody gains/loses rank.
+// Role name = `rank ${name}` (existing role only; bot never creates it).
 export const RANKS = [
-  [0, 'E'], [5, 'D'], [12, 'C'], [23, 'B'], [38, 'A'], [57, 'S'], [85, 'SS'],
+  [0, 'E'], [1150, 'D'], [7030, 'C'], [33925, 'B'],
+  [126825, 'A'], [386080, 'S'], [1192550, 'SS'],
 ];
-export const rankForLevel = (level) =>
-  [...RANKS].reverse().find(([l]) => level >= l)?.[1] || 'E';
+export const rankForXp = (xp) =>
+  [...RANKS].reverse().find(([at]) => (xp || 0) >= at)?.[1] || 'E';
+// Progress toward the next rank, for the hunter card XP bar.
+export function rankProgress(xp) {
+  const total = Math.max(0, Math.floor(xp || 0));
+  const i = RANKS.findIndex(([, r]) => r === rankForXp(total));
+  const [currentAt, rank] = RANKS[i];
+  const next = RANKS[i + 1] || null;
+  return { rank, xp: total, currentAt,
+    nextRank: next?.[1] || null, nextAt: next?.[0] ?? total,
+    neededForNext: next ? next[0] - total : 0,
+    pct: next ? Math.max(0, Math.min(100,
+      Math.round((total - currentAt) / (next[0] - currentAt) * 100))) : 100 };
+}
 export const rankLabel = (rank) => rank || 'E';
 // Nickname shows rank in brackets: name [E Rank] — bot sets it,
 // members cannot. The server owner's nickname cannot be edited
@@ -25,7 +40,7 @@ export const nicknameWithRank = (name, rank) => {
   return base.slice(0, Math.max(1, 32 - suffix.length)).trimEnd() + suffix;
 };
 export const rankRoleName = (rank) => `rank ${rank}`;
-export const nextRank = (level) => RANKS.find(([l]) => l > level) || null;
+export const nextRank = (xp) => RANKS.find(([at]) => at > (xp || 0)) || null;
 
 // The only 8 goals (da, 2026-12-31) — same list in onboarding,
 // roles and the bot. Old 16-goal records migrate via
@@ -209,7 +224,7 @@ export function questFor(userId, dateStr, rec = {}) {
   const seed = seedOf(userId, dateStr);
   const goals = goalsForDate(rec, dateStr);
   const goal = goals[0];
-  const rank = rankForLevel(levelFromXp(rec.xp || 0));
+  const rank = rankForXp(rec.xp || 0);
   const recent = rec.game?.recentTasks;
   const taskCount = questTaskCount(goals.length);
   const { xp } = questReward(taskCount);
@@ -429,7 +444,7 @@ export function questPaySplit(q) {
 // Complete the first unfinished item matching the verified proof
 // (no proof = first unfinished). Each finished task pays its
 // share right away; the last one also pays the completion bonus.
-// Quest XP is not limited by the progress-photo level-up rule.
+// Quest XP is not limited by the progress-photo once-a-day rule.
 export function completeQuest(rec, dateStr, proof = null, proofKey = null, kind = null) {
   const g = ensureGame(rec);
   const q = storedQuests(rec).find(x => x.date === dateStr &&
@@ -468,7 +483,7 @@ export function completeQuest(rec, dateStr, proof = null, proofKey = null, kind 
         xp: owedXp, totalXp: q.xp || 0,
         doneCount: q.items.length,
         total: q.items.length, remaining: 0,
-        level: levelFromXp(rec.xp), rank: rankForLevel(levelFromXp(rec.xp)) };
+        rank: rankForXp(rec.xp) };
     }
     return { ok: false,
       reason: q.items.every(i => i.done) ? 'all-done' : 'no-matching-item' };
@@ -487,7 +502,7 @@ export function completeQuest(rec, dateStr, proof = null, proofKey = null, kind 
   return { ok: true, quest: q, item, complete, xp,
     totalXp: q.xp || 0, doneCount,
     total: q.items.length, remaining: q.items.length - doneCount,
-    level: levelFromXp(rec.xp), rank: rankForLevel(levelFromXp(rec.xp)) };
+    rank: rankForXp(rec.xp) };
 }
 // Proof deleted later: un-tick that task and take back exactly
 // what it paid (its share, plus the completion bonus if the list

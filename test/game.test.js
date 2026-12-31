@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rankForLevel, questFor, completeQuest, applyPenalty,
+import { rankForXp, questFor, completeQuest, applyPenalty,
   revokeQuestItem, goalsForRoleName, goalsFromRoleNames,
   lockGoals, lockedGoals, activeGoals, cleanGoals,
   questTaskCount, questReward,
   helpProofOk, replyProofOk } from '../src/lib/game.js';
 import { normalizeName, STRUCTURE } from '../src/lib/structure.js';
 
-test('ranks climb slowly, many ranks', () => {
-  assert.equal(rankForLevel(0), 'E'); assert.equal(rankForLevel(5), 'D');
-  assert.equal(rankForLevel(12), 'C'); assert.equal(rankForLevel(57), 'S');
-  assert.equal(rankForLevel(100), 'SS');
+test('ranks climb slowly, direct from XP (no levels)', () => {
+  assert.equal(rankForXp(0), 'E'); assert.equal(rankForXp(1150), 'D');
+  assert.equal(rankForXp(7030), 'C'); assert.equal(rankForXp(386080), 'S');
+  assert.equal(rankForXp(1192550), 'SS');
 });
 test('personalized quest is stable per day and uses goal task', () => {
   const rec = { game: { goal: 'study', task: 'physics ch 9' } };
@@ -196,7 +196,7 @@ test('8 goals, quest db every goal x rank, cards render', () => {
   for (const g of GOALS) for (const r of ['E','D','C','B','A','S','SS'])
     assert.equal(QUEST_DB[g][r].length, 8);
   assert.equal(welcomeCardPng('mykrwt').subarray(1,4).toString(), 'PNG');
-  assert.equal(hunterCardPng({username:'mykrwt',level:5,rank:'D'}).subarray(1,4).toString(), 'PNG');
+  assert.equal(hunterCardPng({username:'mykrwt',rank:'D',xp:1200,xpNext:7030}).subarray(1,4).toString(), 'PNG');
 });
 
 test('stale picker/shop/guild buttons answer, change nothing', async () => {
@@ -247,7 +247,7 @@ test('system pages: leaderboard panel + pagination', async () => {
 // Progress-photo-only message XP (chat no XP, quest rewards
 // kept), ranks channel lookup, leaderboard pagination.
 import { isProgressXpPost, XP_DAILY_GAIN_CAP } from '../src/lib/xp.js';
-import levelsModule from '../src/modules/levels.js';
+import xpModule from '../src/modules/xp.js';
 import { findRanksChannel } from '../src/modules/ranks.js';
 test('progress-photo XP + ranks card + panel pagination', async () => {
   const photo = { name: 'win.png', size: 50000, contentType: 'image/png' };
@@ -267,22 +267,22 @@ test('progress-photo XP + ranks card + panel pagination', async () => {
     author: { id: 'u1', username: 'u1', displayAvatarURL: () => 'x' },
     member: null, guild: {}, channel: { id: channelId, parentId: null },
     content, attachments: new Map(attachments.map((a, i) => [String(i), a])) });
-  await levelsModule.onMessage(msg('c1', []), ctx);
+  await xpModule.onMessage(msg('c1', []), ctx);
   assert.equal(rec.xp, 0); // chat: no XP
-  await levelsModule.onMessage(msg('c1', [photo]), ctx);
+  await xpModule.onMessage(msg('c1', [photo]), ctx);
   assert.equal(rec.xp, 0); // chat photo: no XP
-  await levelsModule.onMessage(msg('p1', []), ctx);
+  await xpModule.onMessage(msg('p1', []), ctx);
   assert.equal(rec.xp, 0); // progress text-only: no XP
-  await levelsModule.onMessage(msg('p1', [photo], ''), ctx);
+  await xpModule.onMessage(msg('p1', [photo], ''), ctx);
   assert.equal(rec.xp, 0); // first photo: streak only, no XP yet
   for (let i = 2; i <= 4 && !rec.xp; i++) {
     rec.lastXpAt = 0;
-    await levelsModule.onMessage(msg('p1',
+    await xpModule.onMessage(msg('p1',
       [{ name: `win${i}.png`, size: 50000 + i, contentType: 'image/png' }], ''), ctx);
   }
   assert.ok(rec.xp >= 15 && rec.xp <= 25); // hidden payout point reached
   const after = rec.xp;
-  await levelsModule.onMessage(msg('p1',
+  await xpModule.onMessage(msg('p1',
     [{ name: 'win2.png', size: 11, contentType: 'image/png' }], ''), ctx);
   assert.equal(rec.xp, after); // 60s cooldown
 
@@ -309,10 +309,10 @@ test('progress-photo XP + ranks card + panel pagination', async () => {
 
 // ONE quest card a day with a mixed DO THIS list; +50 XP total
 // (XP only), paid once when the whole list is done. Progress
-// photos level up only once per IST day.
+// progress XP pays only once per IST day.
 import { QUEST_DAILY_CAP, questsFor, ensureQuests } from '../src/lib/game.js';
-import { applyProgressXp, progressXpCapped, xpForLevel } from '../src/lib/xp.js';
-test('one daily list, reward once when all done; progress level-up once a day', () => {
+import { applyProgressXp, progressXpCapped } from '../src/lib/xp.js';
+test('one daily list, reward once when all done; progress XP once a day', () => {
   assert.equal(QUEST_DAILY_CAP, 1);
   const rec = { xp: 0, game: { lockedGoals: ['study'], coins: 7,
     questsDone: 0 } }; // legacy coins stay untouched
@@ -356,18 +356,18 @@ test('one daily list, reward once when all done; progress level-up once a day', 
   completeQuest(partial, '2026-12-29', 'progress-photo');
   assert.equal(applyPenalty(partial, '2026-12-30').ok, false);
 
-  // Progress XP: pays until the first progress level-up of the day.
-  const p = { xp: xpForLevel(1) - 10 }; // 10 XP below level 1
+  // Progress XP: pays once, at the hidden payout point.
+  const p = { xp: 90 };
   const g0 = applyProgressXp(p, '2026-12-30', 25, { rand: () => 0 });
   assert.equal(g0.waiting, true); assert.equal(g0.xp, 0);
-  assert.equal(p.xp, xpForLevel(1) - 10); // first photo pays nothing
+  assert.equal(p.xp, 90); // first photo pays nothing
   const g1 = applyProgressXp(p, '2026-12-30', 25);
-  assert.equal(g1.ok, true); assert.equal(g1.levelledUp, true);
-  assert.equal(p.xp, xpForLevel(1) + 15); // levelling gain pays in full
+  assert.equal(g1.ok, true); assert.equal(g1.xp, 25);
+  assert.equal(p.xp, 115); // payout gain pays in full
   assert.equal(progressXpCapped(p, '2026-12-30'), true);
   const g2 = applyProgressXp(p, '2026-12-30', 25);
-  assert.equal(g2.ok, false); assert.equal(p.xp, xpForLevel(1) + 15);
-  // Quest XP still pays and can level up again the same day.
+  assert.equal(g2.ok, false); assert.equal(p.xp, 115);
+  // Quest XP still pays the same day.
   p.game = { goal: 'study', questsDone: 0 };
   ensureQuests(p, 'u4', '2026-12-30');
   completeQuest(p, '2026-12-30', 'progress-photo');
@@ -375,7 +375,7 @@ test('one daily list, reward once when all done; progress level-up once a day', 
   completeQuest(p, '2026-12-30', 'progress-photo');
   const server = p.game.quests[0].items[2].proof;
   assert.equal(completeQuest(p, '2026-12-30', server).complete, true);
-  assert.ok(p.xp > xpForLevel(1) + 15);
+  assert.ok(p.xp > 115);
   // Next IST day: progress XP works again.
   assert.equal(progressXpCapped(p, '2026-12-31'), false);
   assert.equal(applyProgressXp(p, '2026-12-31', 20,
@@ -667,7 +667,7 @@ import profileModule from '../src/modules/profile.js';
 test('plain /profile: hunter card only, stale edit/shop buttons dead', async () => {
   assert.equal(welcomeCardPng({ username: 'mykrwt' })
     .subarray(1, 4).toString(), 'PNG');
-  assert.equal(hunterCardPng({ username: 'mykrwt', level: 5, rank: 'D',
+  assert.equal(hunterCardPng({ username: 'mykrwt', rank: 'D',
     goals: ['study', 'coding'], questsDone: 12 })
     .subarray(1, 4).toString(), 'PNG');
   const db = { users: {

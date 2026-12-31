@@ -10,7 +10,6 @@ import { questFor, questTaskCount, questReward, ensureQuests,
   completeQuest, revokeQuestItem, lockGoals, activeGoals,
   goalsFromRoleNames,
   helpProofOk, replyProofOk, GOALS, QUEST_LOAD_BUDGET } from '../src/lib/game.js';
-import { xpForLevel } from '../src/lib/xp.js';
 import { hasLink, checkContent } from '../src/lib/automod.js';
 import { questCardPng } from '../src/lib/playerCard.js';
 
@@ -40,10 +39,10 @@ test('more goals = more tasks up to 8, reward grows', () => {
 });
 
 test('total load capped by rank, SS whole quest about 6 hours', () => {
-  for (const [level, rank] of [[0, 'E'], [85, 'SS']]) {
+  for (const [xp, rank] of [[0, 'E'], [1192550, 'SS']]) {
     for (const n of [1, 6, 16]) {
       const q = questFor('u', '2026-12-30',
-        { xp: xpForLevel(level), game: { goals: GOALS.slice(0, n) } });
+        { xp, game: { goals: GOALS.slice(0, n) } });
       assert.equal(q.rank, rank);
       assert.ok(q.totalMinutes <= Math.max(QUEST_LOAD_BUDGET[rank] + 40, q.items.length * 20),
         `${rank}/${n} goals: ${q.totalMinutes}min`);

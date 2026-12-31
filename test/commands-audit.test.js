@@ -345,7 +345,7 @@ test('/quest-change: admin only, picker, role sync, today rebuild/keep', async (
 });
 
 test('cards render smooth template overlay PNGs', () => {
-  assert.equal(hunterCardPng({ username: 'mykrwt', level: 5, rank: 'E' })
+  assert.equal(hunterCardPng({ username: 'mykrwt', rank: 'E' })
     .subarray(1, 4).toString(), 'PNG');
   assert.equal(questCardPng({ username: 'mykrwt', quest: 'Post progress photo' })
     .subarray(1, 4).toString(), 'PNG');

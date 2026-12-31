@@ -8,9 +8,8 @@ import { proofFreshness, perceptualHash, nearDuplicateProof,
 import { ageGate } from '../lib/anticheat.js';
 import { PANEL_COLORS } from '../lib/ui.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
-import { levelFromXp } from '../lib/xp.js';
 import { hasProgressPhoto } from '../lib/streak.js';
-import { RANKS, rankForLevel, rankRoleName, nicknameWithRank, GOALS,
+import { RANKS, rankForXp, rankRoleName, nicknameWithRank, GOALS,
   goalLabel, MAX_LOCKED_GOALS, ensureGame, ensureQuests, completeQuest,
   revokeQuestItem, applyPenalty, helpProofOk, replyProofOk, focusProofOk,
   activeGoals, lockedGoals, lockGoals, cleanGoals, goalsForRoleName,
@@ -28,8 +27,8 @@ const focusSince = new Map(); // userId -> joined focus voice at (ms)
 
 export async function syncRankRole(member, ctx) {
   if (!member) return null;
-  const level = levelFromXp(ctx.getDb().users[member.id]?.xp || 0);
-  const want = rankRoleName(rankForLevel(level));
+  const rank = rankForXp(ctx.getDb().users[member.id]?.xp || 0);
+  const want = rankRoleName(rank);
   let added = null;
   for (const [, rank] of RANKS) {
     const role = member.guild.roles.cache.find(r => r.name === rankRoleName(rank));
@@ -43,7 +42,7 @@ export async function syncRankRole(member, ctx) {
   // Bracket rank beside the name: name [E Rank]. Owner nickname
   // cannot be changed by a bot — that failure is expected/silent.
   try {
-    const wantNick = nicknameWithRank(member.displayName, rankForLevel(level));
+    const wantNick = nicknameWithRank(member.displayName, rank);
     if (member.nickname !== wantNick && member.id !== member.guild.ownerId)
       await member.setNickname(wantNick, 'rank in name');
   } catch {}
@@ -271,8 +270,7 @@ export async function finishQuest(msg, ctx, proof, proofKey = null, kind = null,
   if (!quests[0]?.items?.some(i => !i.done && i.proof === proof &&
       (!kind || i.kind === kind)))
     return false;
-  const before = levelFromXp(rec.xp || 0);
-  const rankBefore = rankForLevel(before);
+  const rankBefore = rankForXp(rec.xp || 0);
   const r = completeQuest(rec, targetDate, proof, proofKey, kind);
   if (!r.ok) return false;
   if (graceQuest) refundGracePenalty(rec, graceDate);
@@ -286,7 +284,7 @@ export async function finishQuest(msg, ctx, proof, proofKey = null, kind = null,
   if (RANKS.findIndex(([, x]) => x === r.rank) >
       RANKS.findIndex(([, x]) => x === rankBefore))
     await announceRankUp(msg.guild, ctx, msg.author,
-      { oldRank: rankBefore, rank: r.rank, level: r.level, xp: rec.xp })
+      { oldRank: rankBefore, rank: r.rank })
       .catch(() => null);
   // Each finished task gets a tick reaction on its proof (the
   // share XP already paid); only the finished list posts a card.
@@ -294,7 +292,6 @@ export async function finishQuest(msg, ctx, proof, proofKey = null, kind = null,
   if (!r.complete) return true;
   const ch = ctx.channelOf(msg.guild, 'quest');
   const note = [`+${r.totalXp ?? r.xp} XP in total`,
-    r.level > before ? `Level up: level ${r.level}` : '',
     newRank ? `New rank: Rank ${newRank}` : ''].filter(Boolean).join('  ·  ');
   if (ch?.isTextBased())
     await ch.send(await questPayload(msg.author,
@@ -476,9 +473,8 @@ export default {
           }
         }
         if (oldM.nickname !== newM.nickname) {
-          const level = levelFromXp(ctx.getDb().users[newM.id]?.xp || 0);
           if (newM.nickname !== nicknameWithRank(newM.displayName,
-              rankForLevel(level)))
+              rankForXp(ctx.getDb().users[newM.id]?.xp || 0)))
             await syncRankRole(newM, ctx);
         }
       } catch {}

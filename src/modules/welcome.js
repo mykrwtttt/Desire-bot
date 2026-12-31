@@ -4,8 +4,7 @@ import { grantAutoRoles } from '../lib/autorole.js';
 import { welcomeCardPng } from '../lib/playerCard.js';
 import { cardPayload } from '../lib/cardReply.js';
 import { PANEL_COLORS } from '../lib/ui.js';
-import { rankForLevel } from '../lib/game.js';
-import { levelFromXp } from '../lib/xp.js';
+import { rankForXp } from '../lib/game.js';
 
 // Welcome (da, 2026-12-29 gamified): ONE channel message — mention
 // on top, welcome card below it, no repeated welcome text.
@@ -40,7 +39,7 @@ export default {
       const card = { attachment: welcomeCardPng(
         { username: member.user.username, avatar, returning,
           memberCount: g.memberCount,
-          rank: rankForLevel(levelFromXp(rec?.xp || 0)) }),
+          rank: rankForXp(rec?.xp || 0) }),
         name: 'welcome.png' };
       // Photo embed only: mention on top, card below — no
       // footer/text repeating what the card already says.
