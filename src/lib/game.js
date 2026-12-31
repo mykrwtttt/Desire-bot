@@ -1,48 +1,113 @@
 // Guided game system — pure logic (no discord.js, tests stay light).
 // Solo Leveling style, clear words: personalized daily quest from the
-// member's own goal, slow ranks, coins, guilds, anti-cheat proof rules.
-import { levelFromXp } from './xp.js';
+// member's locked onboarding goals, slow ranks, XP only. No coins,
+// no shop/perks/prestige, no guilds (removed 2026-12-31, da).
 import { buildQuestBank, pickBankTask, bankTaskText } from './questBank.js';
 
-// Many ranks, slow climb. Role name = `rank ${name}` (bootsetup creates).
+// Many ranks, slow climb, NO levels (da, 2026-12-31): rank is
+// decided directly by total XP. Thresholds are the old rank
+// unlock points converted to XP, so nobody gains/loses rank.
+// Role name = `rank ${name}` (existing role only; bot never creates it).
 export const RANKS = [
-  [0, 'E'], [5, 'D'], [12, 'C'], [23, 'B'], [38, 'A'], [57, 'S'], [85, 'SS'],
+  [0, 'E'], [1150, 'D'], [7030, 'C'], [33925, 'B'],
+  [126825, 'A'], [386080, 'S'], [1192550, 'SS'],
 ];
-export const rankForLevel = (level) =>
-  [...RANKS].reverse().find(([l]) => level >= l)?.[1] || 'E';
-// SS prestige display (audit 57): stars bought at the top rank
-// show as SS★n everywhere the rank shows — nickname, hunter
-// card, quest card, leaderboard, profile. Below SS, stars show
-// separately (★n) so the rank itself stays clean.
-export const rankLabel = (rank, prestige = 0) =>
-  rank === 'SS' && prestige > 0 ? `SS★${prestige}` : rank;
-export const prestigeSuffix = (rank, prestige = 0) =>
-  prestige > 0 && rank !== 'SS' ? ` · ★${prestige}` : '';
+export const rankForXp = (xp) =>
+  [...RANKS].reverse().find(([at]) => (xp || 0) >= at)?.[1] || 'E';
+// Progress toward the next rank, for the hunter card XP bar.
+export function rankProgress(xp) {
+  const total = Math.max(0, Math.floor(xp || 0));
+  const i = RANKS.findIndex(([, r]) => r === rankForXp(total));
+  const [currentAt, rank] = RANKS[i];
+  const next = RANKS[i + 1] || null;
+  return { rank, xp: total, currentAt,
+    nextRank: next?.[1] || null, nextAt: next?.[0] ?? total,
+    neededForNext: next ? next[0] - total : 0,
+    pct: next ? Math.max(0, Math.min(100,
+      Math.round((total - currentAt) / (next[0] - currentAt) * 100))) : 100 };
+}
+export const rankLabel = (rank) => rank || 'E';
 // Nickname shows rank in brackets: name [E Rank] — bot sets it,
 // members cannot. The server owner's nickname cannot be edited
 // by any bot (audit 54), so their rank shows on their card,
 // leaderboard row and profile instead.
-export const nicknameWithRank = (name, rank, prestige = 0) => {
+export const nicknameWithRank = (name, rank) => {
   const base = String(name || 'member')
     .replace(/^\[[^\]]+ Rank\]\s*/, '').replace(/\s*\[[^\]]+ Rank\]$/, '').trim() || 'member';
-  const suffix = ` [${rankLabel(rank, prestige)} Rank]`;
+  const suffix = ` [${rankLabel(rank)} Rank]`;
   // Discord nicknames cap at 32 chars: trim the NAME, never the
   // rank suffix (a sliced "[SS Ra" reads broken and loses rank).
   return base.slice(0, Math.max(1, 32 - suffix.length)).trimEnd() + suffix;
 };
 export const rankRoleName = (rank) => `rank ${rank}`;
-export const nextRank = (level) => RANKS.find(([l]) => l > level) || null;
+export const nextRank = (xp) => RANKS.find(([at]) => at > (xp || 0)) || null;
 
-export const GOALS = ['body', 'study', 'chess', 'habits', 'coding', 'reading',
-  'fitness', 'discipline', 'music', 'language', 'business', 'art',
-  'exam', 'writing', 'money', 'mindfulness'];
-export const GOAL_BUTTONS = GOALS.map(id => ({ id,
-  label: id[0].toUpperCase() + id.slice(1) }));
-const GOAL_WORD = { body: 'body training', study: 'study', chess: 'chess',
-  habits: 'habit', coding: 'coding', reading: 'reading', fitness: 'workout',
-  discipline: 'discipline', music: 'music practice', language: 'language practice',
-  business: 'business work', art: 'art practice', exam: 'exam preparation',
-  writing: 'writing', money: 'money skills', mindfulness: 'mindfulness' };
+// The only 8 goals (da, 2026-12-31) — same list in onboarding,
+// roles and the bot. Old 16-goal records migrate via
+// LEGACY_GOAL_MAP below.
+export const GOALS = ['study', 'workout', 'business', 'coding',
+  'reading', 'habits', 'language', 'art'];
+export const goalLabel = (id) => id ? id[0].toUpperCase() + id.slice(1) : '';
+export const GOAL_LABELS = Object.fromEntries(GOALS.map(g => [g, goalLabel(g)]));
+// Staff quest-change cap: all 8 goals at most (quest scaling
+// tops out at 8 tasks).
+export const MAX_LOCKED_GOALS = 8;
+
+// Onboarding role -> goal mapping by role-name keywords/synonyms.
+// A role may map to more than one goal ("Study & Coding").
+// Matching is whole-word/phrase on the normalised name, so "art"
+// never matches inside "smart" and "read" never inside "already".
+export const GOAL_KEYWORDS = {
+  study: ['study', 'studying', 'studies', 'school', 'academics',
+    'academic', 'homework', 'learning', 'learn', 'scholar',
+    'exam', 'exams', 'boards', 'board exam', 'jee', 'neet',
+    'test prep', 'competitive exam', 'upsc', 'chess'],
+  workout: ['workout', 'workouts', 'fitness', 'gym', 'exercise',
+    'body', 'physique', 'muscle', 'muscles', 'calisthenics',
+    'strength training', 'body training', 'weightlifting',
+    'lifting', 'cardio', 'running', 'runner', 'athlete',
+    'sports', 'sport'],
+  business: ['business', 'entrepreneur', 'entrepreneurship',
+    'startup', 'marketing', 'sales', 'money', 'finance',
+    'financial', 'investing', 'investment', 'investor',
+    'saving', 'savings', 'budget', 'budgeting', 'trading'],
+  coding: ['coding', 'code', 'programming', 'programmer',
+    'developer', 'software', 'python', 'javascript', 'web dev',
+    'dev'],
+  reading: ['reading', 'read', 'reader', 'books', 'book',
+    'writing', 'writer', 'write', 'poetry', 'poet', 'author',
+    'storytelling'],
+  habits: ['habit', 'habits', 'routine', 'routines',
+    'discipline', 'disciplined', 'self discipline', 'willpower',
+    'consistency', 'consistent', 'focus', 'focused',
+    'mindfulness', 'mindful', 'meditation', 'meditate',
+    'mental health', 'calm', 'journaling', 'yoga', 'breathwork'],
+  language: ['language', 'languages', 'vocabulary', 'english',
+    'hindi', 'spanish', 'french', 'german', 'japanese', 'korean',
+    'speaking'],
+  art: ['art', 'artist', 'drawing', 'draw', 'sketching', 'sketch',
+    'painting', 'paint', 'design', 'illustration', 'music',
+    'musical', 'instrument', 'guitar', 'piano', 'singing',
+    'singer', 'violin', 'drums'],
+};
+const normWords = (name) => ` ${String(name || '').toLowerCase()
+  .replace(/[^a-z0-9]+/g, ' ').trim()} `;
+export function goalsForRoleName(name) {
+  const hay = normWords(name);
+  if (hay.trim().length < 2) return [];
+  const matched = GOALS.filter(g => GOAL_KEYWORDS[g]
+    .some(k => hay.includes(` ${k} `)));
+  // "Language learning" is the language goal, not study too —
+  // unless the name also says study/school outright.
+  if (matched.includes('language') && matched.includes('study') &&
+      !/ (study|studying|studies|school|academics|academic|homework) /
+        .test(hay))
+    return matched.filter(g => g !== 'study');
+  return matched;
+}
+export const goalsFromRoleNames = (names) => cleanGoals(
+  (names || []).flatMap(n => goalsForRoleName(n)));
+
 // Quest task bank (questBank.js): goal x rank, 8 proper tasks per
 // cell, load scaled by rank — E about 1 hour of study, SS up to
 // 6 hours (da, 2026-12-30). Goal tasks only — never another
@@ -56,158 +121,98 @@ export const QUEST_DB = Object.fromEntries(GOALS.map(g => [g,
     [rank, tasks.map(t => t.text)]))]));
 
 // One quest per member per IST day (da, 2026-12-30): ONE card with
-// a DO THIS list of real tasks — a body item, tasks from the
-// member's picked goals, and one server-activity item. More
-// picked goals = more tasks (4 up to 8), so every picked goal
-// gets its turn fast instead of rotating for a week; past 6
-// goals the list stays at 8 and the goal window rotates daily.
+// a DO THIS list of real tasks — a workout item, tasks from the
+// member's locked goals, and one server-activity item. More
+// locked goals = more tasks (4 up to 8), so every goal gets its
+// turn fast instead of rotating for a week; past 6 goals the list
+// stays at 8 and the goal window rotates daily.
 // Total load is capped by rank (budget below): more tasks means
 // each task is shorter, never an impossible day — SS whole quest
 // is about 6 hours across all tasks, not 6 hours per task.
 // Proof is NOT a list task: it is a small note under the list.
-// Reward grows with list size (+50 XP/+20 coins at 4 tasks,
-// +10 XP/+5 coins per extra task). 70% pays per finished task,
-// the rest is a completion bonus for the whole list, so partial
-// progress still counts but finishing pays best. Items are
-// tracked internally; each bank task needs its own proof photo
-// in ﹒progress, the server item its own verified action. No
-// item can pay twice, one action completes at most one item.
+// Reward is XP only and grows with list size (+50 XP at 4 tasks,
+// +10 XP per extra task). 70% pays per finished task, the rest
+// is a completion bonus for the whole list, so partial progress
+// still counts but finishing pays best. Items are tracked
+// internally; each bank task needs its own proof photo in
+// ﹒progress, the server item its own verified action. No item
+// can pay twice, one action completes at most one item.
 export const QUEST_DAILY_CAP = 1;
 export const QUEST_XP = 50;
-export const QUEST_COINS = 20;
 export const QUEST_MAX_TASKS = 8;
 export const questTaskCount = (goalCount) =>
   Math.min(QUEST_MAX_TASKS, Math.max(4, (goalCount || 1) + 2));
 export const questReward = (taskCount) => ({
   xp: QUEST_XP + Math.max(0, taskCount - 4) * 10,
-  coins: QUEST_COINS + Math.max(0, taskCount - 4) * 5,
 });
 // Whole-quest minutes budget by rank, split across bank tasks
 // weighted by kind (deep work gets the biggest share).
 export const QUEST_LOAD_BUDGET = { E: 90, D: 120, C: 160, B: 210,
   A: 260, S: 310, SS: 360 };
-const KIND_WEIGHT = { deep: 2, body: 1, light: 0.7 };
+const KIND_WEIGHT = { deep: 2, workout: 1, light: 0.7 };
 export const QUEST_PROOF_NOTE =
   'Note: post a proof photo in ﹒progress for each task — no proof, no XP';
-// Universal light areas: fits every goal, load still scales.
-export const EXTRA_GOALS = ['habits', 'discipline'];
+// Universal light area: fits every goal, load still scales.
+export const EXTRA_GOALS = ['habits'];
 // Server-activity items rotate by day; proof is an action the bot
-// can verify (help answer, progress reply, guild create/join/invite).
+// can verify (help answer, progress reply, 25 minutes in focus).
 export const SERVER_ITEMS = [
   { id: 'help', proof: 'help-reply',
     text: 'Help one person in ﹒help — write a real answer, not one word' },
-  { id: 'guild', proof: 'guild',
-    text: 'Talk to someone and build a guild with them — /guild create, or join one together' },
+  { id: 'focus', proof: 'focus-25',
+    text: 'Spend 25 minutes in ﹒focus voice — stay the full time, no leaving early' },
   { id: 'reply', proof: 'progress-reply',
     text: "Reply to someone's progress photo in ﹒progress — say what you noticed in their work" },
 ];
 const seedOf = (userId, dateStr) =>
   [...`${userId}:${dateStr}`].reduce((a, c) => a + c.charCodeAt(0), 0);
 
-// Multi-goal selection (da, 2026-12-30): a member picks as many
-// goals as they like, one tap at a time. State on rec.game:
-//   goals        — the active set today's quest is made from
-//   goal         — legacy mirror of goals[0] (old records/cards)
-//   draftGoals   — first-time picks, before Start quest is tapped
-//   nextGoals    — picks made in /quest-list; they apply from
-//   nextGoalsFrom  that date (tomorrow), never to today's quest
-// Toggling only edits draft/next — today's stored list is never
-// rebuilt, so switching goals cannot reroll or farm the reward.
+// Locked goals (da, 2026-12-31): goals come from the roles a
+// member picked in onboarding and are then LOCKED — members
+// cannot change them; only staff can, with /quest-change (which
+// also syncs the roles). State on rec.game:
+//   lockedGoals — the locked set today's quest is made from
+//   goals       — mirror of lockedGoals (older records/cards)
+//   goal        — legacy mirror of goals[0]
+// Old draft/next-goal fields may still sit in the DB; nothing
+// reads them any more.
+// Pre-8-goal records (da cut 16 goals to 8, 2026-12-31) migrate
+// onto the closest kept goal, deduped. XP/streak/history are
+// never touched by this.
+export const LEGACY_GOAL_MAP = {
+  body: 'workout', fitness: 'workout', exam: 'study',
+  chess: 'study', discipline: 'habits', mindfulness: 'habits',
+  money: 'business', music: 'art', writing: 'reading',
+};
+export const migrateGoal = (g) => LEGACY_GOAL_MAP[g] || g;
 export const cleanGoals = (list) => GOALS.filter(g =>
-  Array.isArray(list) && list.includes(g));
+  Array.isArray(list) && list.map(migrateGoal).includes(g));
+export const lockedGoals = (rec) => cleanGoals(rec?.game?.lockedGoals);
+// The active set: locked goals first, then the pre-lock mirror
+// fields so existing members keep their quest until first lock.
 export const activeGoals = (rec) => {
+  const locked = lockedGoals(rec);
+  if (locked.length) return locked;
   const goals = cleanGoals(rec?.game?.goals);
   if (goals.length) return goals;
-  return GOALS.includes(rec?.game?.goal) ? [rec.game.goal] : [];
+  const legacy = migrateGoal(rec?.game?.goal);
+  return GOALS.includes(legacy) ? [legacy] : [];
 };
-// The set a quest for dateStr is made from (pure read: previews
-// never write). A pending set counts only once its date arrives.
+// The set a quest for dateStr is made from (pure read).
 export function goalsForDate(rec, dateStr) {
-  const next = cleanGoals(rec?.game?.nextGoals);
-  if (next.length && rec.game.nextGoalsFrom &&
-      rec.game.nextGoalsFrom <= dateStr) return next;
   const active = activeGoals(rec);
   return active.length ? active : ['habits'];
 }
-// What the options card shows lit: first-time draft, else the
-// pending set if one is waiting, else the active set.
-export function selectedGoals(rec) {
-  if (!activeGoals(rec).length) return cleanGoals(rec?.game?.draftGoals);
-  const next = cleanGoals(rec?.game?.nextGoals);
-  return next.length ? next : activeGoals(rec);
-}
-export const nextDayStr = (dateStr) => {
-  const d = new Date(`${dateStr}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().slice(0, 10);
-};
-const syncGoalMirror = (g) => {
-  g.goals = activeGoals({ game: g });
-  g.goal = g.goals[0] || null;
-};
-// A pending set whose date has arrived becomes the active set.
-// Today's already-stored list is untouched either way.
-export function promoteNextGoals(rec, dateStr) {
+// Lock a goal set (onboarding resolution or staff /quest-change).
+// Mirrors stay in sync so every reader sees the same set.
+export function lockGoals(rec, goals) {
   const g = ensureGame(rec);
-  syncGoalMirror(g);
-  const next = cleanGoals(g.nextGoals);
-  if (next.length && g.nextGoalsFrom && g.nextGoalsFrom <= dateStr) {
-    g.goals = next; g.goal = next[0];
-    g.nextGoals = null; g.nextGoalsFrom = null;
-    return true;
-  }
-  return false;
-}
-// One tap on a goal button: toggle it in the draft (first time)
-// or in the pending set for tomorrow. An active member always
-// keeps at least one goal. Returns the new lit set.
-export function toggleGoal(rec, goal, todayStr) {
-  const g = ensureGame(rec);
-  promoteNextGoals(rec, todayStr);
-  if (!GOALS.includes(goal))
-    return { ok: false, selected: selectedGoals(rec) };
-  if (!g.goals.length) {
-    const draft = cleanGoals(g.draftGoals);
-    g.draftGoals = draft.includes(goal)
-      ? draft.filter(x => x !== goal) : cleanGoals([...draft, goal]);
-    return { ok: true, firstTime: true, selected: g.draftGoals };
-  }
-  const base = cleanGoals(g.nextGoals).length
-    ? cleanGoals(g.nextGoals) : [...g.goals];
-  if (base.includes(goal) && base.length === 1)
-    return { ok: false, reason: 'keep-one', selected: base };
-  const picked = base.includes(goal)
-    ? base.filter(x => x !== goal) : cleanGoals([...base, goal]);
-  if (picked.join() === g.goals.join()) {
-    g.nextGoals = null; g.nextGoalsFrom = null; // back to active
-  } else {
-    g.nextGoals = picked;
-    // No quest created for today yet (before the morning card,
-    // or never opened /quest): the new set applies to today's
-    // quest, no pointless day of waiting. Once today's list
-    // exists it is locked — changes start tomorrow, so goals
-    // can never reroll a list already in progress.
-    const todayExists = (g.quests || []).some(q =>
-      q.date === todayStr && Array.isArray(q.items));
-    g.nextGoalsFrom = todayExists ? nextDayStr(todayStr) : todayStr;
-  }
-  return { ok: true, firstTime: false, selected: picked,
-    pending: !!g.nextGoals, from: g.nextGoalsFrom };
-}
-// First-time Start quest: the draft becomes the active set and
-// today's quest is made from it right away.
-export function startGoals(rec) {
-  const g = ensureGame(rec);
-  syncGoalMirror(g);
-  if (g.goals.length) return g.goals;
-  const draft = cleanGoals(g.draftGoals);
-  if (!draft.length) return null;
-  g.goals = draft; g.goal = draft[0];
-  g.draftGoals = []; g.nextGoals = null; g.nextGoalsFrom = null;
-  // One-time starter coins so the first card perk is days away,
-  // not a week of grinding.
-  if (!g.starterCoins) { g.starterCoins = true; g.coins += 50; }
-  return g.goals;
+  const clean = cleanGoals(goals);
+  if (!clean.length) return null;
+  g.lockedGoals = clean;
+  g.goals = clean;
+  g.goal = clean[0];
+  return clean;
 }
 // Deterministic per user+day so the list never changes mid-day.
 // Bank tasks avoid recently given ones (rec.game.recentTasks,
@@ -219,29 +224,25 @@ export function questFor(userId, dateStr, rec = {}) {
   const seed = seedOf(userId, dateStr);
   const goals = goalsForDate(rec, dateStr);
   const goal = goals[0];
-  const rank = rankForLevel(levelFromXp(rec.xp || 0));
+  const rank = rankForXp(rec.xp || 0);
   const recent = rec.game?.recentTasks;
   const taskCount = questTaskCount(goals.length);
-  const { xp, coins } = questReward(taskCount);
-  // Body always on the list (fitness when that is picked without
-  // body). Body + fitness are the same slot: fitness never takes
-  // a second slot when body is already on the card.
-  const bodyGoal = goals.includes('fitness') &&
-    !goals.includes('body') ? 'fitness' : 'body';
-  const pool = goals.filter(g => g !== bodyGoal &&
-    !(bodyGoal === 'body' && g === 'fitness'));
-  // Bank slots besides body + server. The picked goals fill them
-  // first, as a daily rotating window, so with many goals every
-  // goal gets its turn within a couple of days; with few goals
-  // the universal habits/discipline area fills the gap — except
-  // when only body/fitness/habits/discipline was picked, where a
-  // second task from the picked area respects the choice instead
-  // of forcing study/discipline on them.
+  const { xp } = questReward(taskCount);
+  // Workout always on the list, and never takes a second slot
+  // when it is already a locked goal.
+  const workoutGoal = 'workout';
+  const pool = goals.filter(g => g !== workoutGoal);
+  // Bank slots besides workout + server. The locked goals fill
+  // them first, as a daily rotating window, so with many goals
+  // every goal gets its turn within a couple of days; with few
+  // goals the universal habits area fills the gap — except when
+  // only habits was locked, where a second habits task respects
+  // the choice instead of forcing another area on them.
   const otherSlots = taskCount - 2;
   const dayNum = Math.floor(Date.parse(dateStr) / 86_400_000);
   // Window jumps by its own size each day, so consecutive days
-  // cover new goals: even 16 picked goals all appear within
-  // about 3 days.
+  // cover new goals: even all 8 locked goals appear within
+  // about 2 days.
   const at = pool.length
     ? (((dayNum * otherSlots) % pool.length) + pool.length) % pool.length : 0;
   const rotated = pool.map((_, i) => pool[(at + i) % pool.length]);
@@ -249,16 +250,15 @@ export function questFor(userId, dateStr, rec = {}) {
   const extraHash = [...`${userId}:${dateStr}:extra`]
     .reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
   const fillers = EXTRA_GOALS.filter(g =>
-    g !== bodyGoal && !otherGoals.includes(g));
+    g !== workoutGoal && !otherGoals.includes(g));
   while (otherGoals.length < otherSlots) {
-    const onlyLight = pool.length === 1 &&
-      EXTRA_GOALS.includes(pool[0]);
+    const onlyLight = pool.length === 1 && pool[0] === 'habits';
     if (fillers.length && !onlyLight &&
         !(pool.length === 0 && otherGoals.length >= 1))
       otherGoals.push(fillers[extraHash % fillers.length]);
-    else otherGoals.push(pool[0] || bodyGoal);
+    else otherGoals.push(pool[0] || workoutGoal);
     // A filler is used at most once; repeats come from the
-    // member's own picked area.
+    // member's own locked area.
     for (let i = fillers.length - 1; i >= 0; i--)
       if (otherGoals.includes(fillers[i])) fillers.splice(i, 1);
   }
@@ -273,7 +273,7 @@ export function questFor(userId, dateStr, rec = {}) {
     usedIds.add(task.id);
     return task;
   };
-  const bankGoals = [bodyGoal, ...otherGoals];
+  const bankGoals = [workoutGoal, ...otherGoals];
   const bankTasks = bankGoals.map((g, i) => pick(g, i * 7));
   // Load balance: split the rank budget by kind weight, rounded
   // to 10 minutes, at least 20, never above the task's own rank
@@ -283,7 +283,7 @@ export function questFor(userId, dateStr, rec = {}) {
   const weights = bankTasks.map((t, i) => {
     const w = KIND_WEIGHT[t.kind] || 1;
     // A repeat-area second task carries half weight, so two
-    // body sessions never stack into an unsafe day.
+    // workout sessions never stack into an unsafe day.
     const repeat = seenKind.has(bankGoals[i]);
     seenKind.add(bankGoals[i]);
     return repeat ? w / 2 : w;
@@ -296,13 +296,13 @@ export function questFor(userId, dateStr, rec = {}) {
     proof: 'progress-photo', taskId: bankTasks[i].id,
     minutes: minutes[i], text: bankTaskText(bankTasks[i], minutes[i]),
     done: false });
-  // Order: body, first goal task, server task, then the rest —
+  // Order: workout, first goal task, server task, then the rest —
   // the shape members already know, extended.
   const items = [bankItem(0), bankItem(1),
     { kind: 'server', proof: server.proof, text: server.text, done: false },
     ...bankGoals.slice(2).map((_, i) => bankItem(i + 2))];
   const lines = items.map(i => i.text);
-  return { date: dateStr, slot: 0, type: 'daily', xp, coins,
+  return { date: dateStr, slot: 0, type: 'daily', xp,
     goal, goals, rank, items, lines, taskCount,
     totalMinutes: minutes.reduce((a, m) => a + m, 0),
     partialPay: true, proofNote: QUEST_PROOF_NOTE, done: false,
@@ -313,20 +313,27 @@ export const questsFor = (userId, dateStr, rec = {}) =>
 export const ensureGame = (rec) => {
   const g = (rec.game && typeof rec.game === 'object') ? rec.game
     : (rec.game = {});
-  // Partial/legacy records: fill every field, so coins can never
-  // become NaN (free perks) and awardCoins never throws.
-  if (!Number.isFinite(g.coins)) g.coins = 0;
+  // Partial/legacy records: fill the fields the game still uses.
+  // XP, streak, quests and goals are never wiped; old coin/guild/
+  // card fields may remain in the DB but nothing reads them.
   if (!Number.isFinite(g.questsDone)) g.questsDone = 0;
   g.goal ??= null;
   if (!Array.isArray(g.goals)) g.goals = [];
-  if (!Array.isArray(g.draftGoals)) g.draftGoals = [];
-  g.nextGoals ??= null; g.nextGoalsFrom ??= null; g.task ??= '';
+  if (!Array.isArray(g.lockedGoals)) g.lockedGoals = [];
+  // 16-goal -> 8-goal migration, in place, deduped (2026-12-31).
+  g.lockedGoals = cleanGoals(g.lockedGoals);
+  g.goals = cleanGoals(g.goals);
+  if (g.goal) g.goal = migrateGoal(g.goal);
+  g.task ??= '';
   if (!Array.isArray(g.quests)) g.quests = [];
   if (!Array.isArray(g.recentTasks)) g.recentTasks = [];
+  // Recent-task ids carry the goal name; remap old goals so
+  // rotation still avoids yesterday's task after migration.
+  g.recentTasks = [...new Set(g.recentTasks.map(id => {
+    const [goal, ...rest] = String(id).split(':');
+    return [migrateGoal(goal), ...rest].join(':');
+  }))];
   if (!Array.isArray(g.usedProofs)) g.usedProofs = [];
-  g.guild ??= null;
-  if (!g.card || typeof g.card !== 'object') g.card = {};
-  if (!g.lastCoinAt || typeof g.lastCoinAt !== 'object') g.lastCoinAt = {};
   return g;
 };
 
@@ -342,15 +349,13 @@ export function storedQuests(rec) {
 }
 const itemsDone = (q) => Array.isArray(q?.items)
   ? q.items.filter(i => i.done).length : q?.done ? 1 : 0;
-// Today's one quest list. Goal picks never rebuild it (they
-// apply from tomorrow); a pending set whose date arrived is
-// promoted first, so a fresh list that day uses the new set.
+// Today's one quest list. Locked goals only change through staff /quest-change; an
+// untouched list rebuilds from new goals, a started one does not.
 // Old-format stored quests (the 4-card system)
 // convert: items already done under it stay done, and a fully
 // done old day stays done with no second reward.
 export function ensureQuests(rec, userId, dateStr, { regenerate = false, grace = false } = {}) {
   const g = ensureGame(rec);
-  promoteNextGoals(rec, dateStr);
   if (!Array.isArray(g.recentTasks)) g.recentTasks = [];
   const today = storedQuests(rec).filter(q => q.date === dateStr);
   const current = today.find(q => Array.isArray(q.items));
@@ -358,15 +363,50 @@ export function ensureQuests(rec, userId, dateStr, { regenerate = false, grace =
   // than the picked goals now give) upgrades while nothing is
   // done yet; a part-done list keeps its original items.
   const validItem = (i) => i && typeof i.text === 'string' && i.text &&
-    ['progress-photo', 'help-reply', 'progress-reply', 'guild']
+    ['progress-photo', 'help-reply', 'progress-reply', 'focus-25']
       .includes(i.proof);
   const expectedCount = questTaskCount(goalsForDate(rec, dateStr).length);
+  // Staff changed the locked goals before anything was done:
+  // today's untouched list is rebuilt from the new goals. Once
+  // an item is done the list is kept and new goals start
+  // tomorrow (quest-change rule, da 2026-12-31).
+  const goalsChanged = current &&
+    cleanGoals(current.goals).join() !== activeGoals(rec).join() &&
+    activeGoals(rec).length > 0;
+  // Untouched list issued under the old 16 goals rebuilds from
+  // the migrated 8; a started list keeps its items (below).
+  const legacyQuest = current && (
+    (Array.isArray(current.goals) &&
+      current.goals.some(g => LEGACY_GOAL_MAP[g])) ||
+    current.items?.some(i => LEGACY_GOAL_MAP[i.kind]));
   const outdated = current && !current.done && itemsDone(current) === 0 &&
-    (current.items.length !== expectedCount ||
+    (current.items.length !== expectedCount || goalsChanged ||
+     legacyQuest ||
      !current.items.every(validItem) ||
-     !Number.isFinite(current.xp) || !Number.isFinite(current.coins));
+     !Number.isFinite(current.xp));
   if (current && !outdated &&
       (!regenerate || current.done || itemsDone(current) > 0)) {
+    // Old stored quest kept (part done): coin fields are dropped
+    // unpaid, and an unfinished guild task (guilds are gone) is
+    // swapped for a server task that can still be completed.
+    delete current.coins; delete current.bonusCoins;
+    current.goals = cleanGoals(current.goals);
+    for (const item of current.items) {
+      // Started list stays as issued; only its goal labels move
+      // to the 8-goal names so proof captions still match.
+      if (item.kind) item.kind = migrateGoal(item.kind);
+      if (item.taskId) {
+        const [goal, ...rest] = String(item.taskId).split(':');
+        item.taskId = [migrateGoal(goal), ...rest].join(':');
+      }
+      delete item.paidCoins; delete item.paidBonusCoins;
+      if (!item.done && item.proof === 'guild') {
+        const swap = SERVER_ITEMS.find(x =>
+          !current.items.some(y => y.proof === x.proof)) || SERVER_ITEMS[0];
+        item.kind = 'server'; item.proof = swap.proof; item.text = swap.text;
+        current.lines = current.items.map(x => x.text);
+      }
+    }
     g.quests = [current];
     return g.quests;
   }
@@ -397,18 +437,14 @@ export function ensureQuests(rec, userId, dateStr, { regenerate = false, grace =
 // old rule: everything on completion.
 export function questPaySplit(q) {
   const n = Math.max(1, q?.items?.length || 1);
-  if (!q?.partialPay) return { shareXp: 0, shareCoins: 0,
-    bonusXp: q?.xp || 0, bonusCoins: q?.coins || 0 };
+  if (!q?.partialPay) return { shareXp: 0, bonusXp: q?.xp || 0 };
   const shareXp = Math.floor((q.xp || 0) * 0.7 / n);
-  const shareCoins = Math.floor((q.coins || 0) * 0.7 / n);
-  return { shareXp, shareCoins,
-    bonusXp: (q.xp || 0) - shareXp * n,
-    bonusCoins: (q.coins || 0) - shareCoins * n };
+  return { shareXp, bonusXp: (q.xp || 0) - shareXp * n };
 }
 // Complete the first unfinished item matching the verified proof
 // (no proof = first unfinished). Each finished task pays its
 // share right away; the last one also pays the completion bonus.
-// Quest XP is not limited by the progress-photo level-up rule.
+// Quest XP is not limited by the progress-photo once-a-day rule.
 export function completeQuest(rec, dateStr, proof = null, proofKey = null, kind = null) {
   const g = ensureGame(rec);
   const q = storedQuests(rec).find(x => x.date === dateStr &&
@@ -420,16 +456,14 @@ export function completeQuest(rec, dateStr, proof = null, proofKey = null, kind 
   if (proofKey && g.usedProofs.includes(proofKey))
     return { ok: false, reason: 'duplicate-proof' };
   const split = questPaySplit(q);
+  delete q.coins; delete q.bonusCoins; // old quests: XP only now
   const pay = (item, complete) => {
     const xp = split.shareXp + (complete ? split.bonusXp : 0);
-    const coins = split.shareCoins + (complete ? split.bonusCoins : 0);
-    item.paidXp = xp; item.paidCoins = coins;
+    item.paidXp = xp;
     item.paidBonusXp = complete ? split.bonusXp : 0;
-    item.paidBonusCoins = complete ? split.bonusCoins : 0;
-    if (complete) { q.bonusXp = split.bonusXp; q.bonusCoins = split.bonusCoins; }
+    if (complete) q.bonusXp = split.bonusXp;
     rec.xp = Math.max(0, rec.xp || 0) + xp;
-    g.coins = (g.coins || 0) + coins;
-    return { xp, coins };
+    return { xp };
   };
   const item = q.items.find(i => !i.done && (!proof || i.proof === proof) &&
     (!kind || i.kind === kind));
@@ -440,21 +474,16 @@ export function completeQuest(rec, dateStr, proof = null, proofKey = null, kind 
       q.done = true; g.questsDone = (g.questsDone || 0) + 1;
       const owedXp = Math.max(0, (q.xp || 0) -
         q.items.reduce((a, i) => a + (i.paidXp || 0), 0));
-      const owedCoins = Math.max(0, (q.coins || 0) -
-        q.items.reduce((a, i) => a + (i.paidCoins || 0), 0));
       const last = q.items.at(-1);
       last.paidXp = (last.paidXp || 0) + owedXp;
-      last.paidCoins = (last.paidCoins || 0) + owedCoins;
-      q.bonusXp = split.bonusXp; q.bonusCoins = split.bonusCoins;
+      q.bonusXp = split.bonusXp;
       last.paidBonusXp = split.bonusXp;
-      last.paidBonusCoins = split.bonusCoins;
       rec.xp = Math.max(0, rec.xp || 0) + owedXp;
-      g.coins = (g.coins || 0) + owedCoins;
       return { ok: true, quest: q, item: last, complete: true,
-        xp: owedXp, coins: owedCoins, totalXp: q.xp || 0,
-        totalCoins: q.coins || 0, doneCount: q.items.length,
+        xp: owedXp, totalXp: q.xp || 0,
+        doneCount: q.items.length,
         total: q.items.length, remaining: 0,
-        level: levelFromXp(rec.xp), rank: rankForLevel(levelFromXp(rec.xp)) };
+        rank: rankForXp(rec.xp) };
     }
     return { ok: false,
       reason: q.items.every(i => i.done) ? 'all-done' : 'no-matching-item' };
@@ -469,11 +498,11 @@ export function completeQuest(rec, dateStr, proof = null, proofKey = null, kind 
   if (complete && !q.done) {
     q.done = true; g.questsDone = (g.questsDone || 0) + 1;
   }
-  const { xp, coins } = pay(item, complete);
-  return { ok: true, quest: q, item, complete, xp, coins,
-    totalXp: q.xp || 0, totalCoins: q.coins || 0, doneCount,
+  const { xp } = pay(item, complete);
+  return { ok: true, quest: q, item, complete, xp,
+    totalXp: q.xp || 0, doneCount,
     total: q.items.length, remaining: q.items.length - doneCount,
-    level: levelFromXp(rec.xp), rank: rankForLevel(levelFromXp(rec.xp)) };
+    rank: rankForXp(rec.xp) };
 }
 // Proof deleted later: un-tick that task and take back exactly
 // what it paid (its share, plus the completion bonus if the list
@@ -481,24 +510,21 @@ export function completeQuest(rec, dateStr, proof = null, proofKey = null, kind 
 export function revokeQuestItem(rec, q, item) {
   const g = ensureGame(rec);
   if (!q || !item || !item.done) return { ok: false };
-  let xp = item.paidXp || 0, coins = item.paidCoins || 0;
+  let xp = item.paidXp || 0;
   if (q.done) {
-    if (item.paidXp === undefined) { xp = q.xp || 0; coins = q.coins || 0; }
-    else if (!item.paidBonusXp && !item.paidBonusCoins) {
-      xp += q.bonusXp || 0; coins += q.bonusCoins || 0;
-    }
+    if (item.paidXp === undefined) xp = q.xp || 0;
+    else if (!item.paidBonusXp) xp += q.bonusXp || 0;
     q.done = false;
     g.questsDone = Math.max(0, (g.questsDone || 0) - 1);
   }
   item.done = false;
-  delete item.proofMsgId; delete item.paidXp; delete item.paidCoins;
-  delete item.paidBonusXp; delete item.paidBonusCoins;
+  delete item.proofMsgId; delete item.paidXp;
+  delete item.paidBonusXp; delete item.paidCoins; delete item.paidBonusCoins;
   if (item.proofKey && Array.isArray(g.usedProofs))
     g.usedProofs = g.usedProofs.filter(k => k !== item.proofKey);
   delete item.proofKey;
   rec.xp = Math.max(0, (rec.xp || 0) - xp);
-  g.coins = Math.max(0, (g.coins || 0) - coins);
-  return { ok: true, xp, coins };
+  return { ok: true, xp };
 }
 // Missed days (da, 2026-12-30): offline / no quest done = -20 XP
 // for EACH missed day, floor at 0 — XP never goes negative, and
@@ -554,369 +580,6 @@ export function refundGracePenalty(rec, graceDate) {
   rec.xp = Math.max(0, rec.xp || 0) + amount;
   return { ok: true, xp: amount };
 }
-
-// Coins from bump/vote, cooldown so spam cannot farm them.
-export const COIN_REWARDS = { bump: { coins: 10, cooldownMs: 2 * 3600e3 },
-  vote: { coins: 15, cooldownMs: 12 * 3600e3 } };
-export function awardCoins(rec, kind, now = Date.now()) {
-  const r = COIN_REWARDS[kind]; if (!r) return { ok: false, reason: 'unknown' };
-  const g = ensureGame(rec);
-  if (g.lastCoinAt[kind] && now - g.lastCoinAt[kind] < r.cooldownMs)
-    return { ok: false, reason: 'cooldown',
-      retryAfterMs: r.cooldownMs - (now - g.lastCoinAt[kind]) };
-  g.lastCoinAt[kind] = now; g.coins += r.coins;
-  return { ok: true, coins: r.coins, balance: g.coins };
-}
-
-// Shop perks (da flow, 2026-12-30): every perk renders on the
-// hunter card — bio line, title, accent colour, custom photo and
-// the glowing ring around the photo. Buying once owns it forever;
-// changing the value after that is free (/profile edit).
-export const SHOP = [
-  { id: 'bio', icon: '✎', name: 'Card bio', price: 100, use: 'One line about you on your hunter card' },
-  { id: 'title', icon: '♛', name: 'Card title', price: 150, use: 'A title beside your name, like Night Owl' },
-  { id: 'colour', icon: '◆', name: 'Card colour', price: 200, use: 'Your hunter card accent colour' },
-  { id: 'ring', icon: '◎', name: 'Card ring', price: 250, use: 'A glowing ring around your card photo, your colour' },
-  { id: 'photo', icon: '▣', name: 'Card photo', price: 300, use: 'Your own photo on your hunter card' },
-  { id: 'prestige', icon: '★', name: 'Prestige star', price: 500, repeatable: true, use: 'A prestige star on your hunter card (repeatable)' },
-];
-// Bio limit = what fits the card's two lines whole (da audit):
-// a longer bio was accepted then cut with an ellipsis.
-export const PERK_LIMITS = { bio: 50, title: 40, colour: 7, ring: 7, photo: 500, prestige: 10 };
-const cardOf = (rec) => {
-  const g = ensureGame(rec);
-  if (!g.card || typeof g.card !== 'object') g.card = {};
-  return g.card;
-};
-// Owned is its own list: removing a perk's value from the card
-// must not un-own it (re-buying would charge again). Legacy
-// records migrate from existing card keys.
-export const ownedPerkIds = (rec) => {
-  const g = rec?.game || {};
-  const ids = new Set(Array.isArray(g.ownedPerks) ? g.ownedPerks : []);
-  for (const p of SHOP)
-    if (g.card && Object.hasOwn(g.card, p.id)) ids.add(p.id);
-  return [...ids];
-};
-export const ownedPerks = (rec) => {
-  const ids = ownedPerkIds(rec);
-  return SHOP.filter(p => ids.includes(p.id));
-};
-const markOwned = (rec, perkId) => {
-  const g = ensureGame(rec);
-  g.ownedPerks = [...new Set([...ownedPerkIds(rec), perkId])];
-};
-export const perkValueText = (rec, perkId) => {
-  const v = rec?.game?.card?.[perkId];
-  if (v === undefined || v === null) return '';
-  return (perkId === 'colour' || perkId === 'ring')
-    ? `#${Number(v).toString(16).padStart(6, '0')}` : String(v);
-};
-// Obvious abuse/slurs never go on a card or guild name. Small
-// list on purpose: staff judgement handles the rest.
-const ABUSE_RE = /\b(fuck|shit|bitch|bastard|asshole|dick|pussy|whore|slut|nigger|nigga|faggot|retard|rape|porn|sex|nude|kill yourself|kys)\b/i;
-export const abusiveText = (t) => ABUSE_RE.test(
-  String(t || '').replace(/[@4]/g, 'a').replace(/0/g, 'o')
-    .replace(/1/g, 'i').replace(/\$/g, 's'));
-// Validate + normalise one perk value. Returns {ok, value} with
-// colour/ring stored as a number, the rest as clean text.
-export function validatePerkValue(perkId, value) {
-  const perk = SHOP.find(p => p.id === perkId);
-  if (!perk) return { ok: false, reason: 'unknown-perk' };
-  const raw = String(value || '').trim();
-  if (!raw) return { ok: false, reason: 'empty-value' };
-  // Never silently cut a bio/title/photo link: over the limit is
-  // an error the member can fix, not a half-saved value.
-  if (raw.length > PERK_LIMITS[perkId])
-    return { ok: false, reason: 'too-long', limit: PERK_LIMITS[perkId] };
-  const v = raw;
-  if (perkId === 'prestige') return { ok: true, perk, value: 'star' };
-  if (perkId === 'photo') {
-    let url;
-    try { url = new URL(v); } catch { return { ok: false, reason: 'photo-must-be-https' }; }
-    if (url.protocol !== 'https:' || /\s/.test(v) ||
-        /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[)/i
-          .test(url.hostname))
-      return { ok: false, reason: 'photo-must-be-https' };
-    // Discord attachment links are signed and expire within about
-    // a day — the card photo would silently break. Permanent
-    // image links only.
-    if (/(^|\.)discordapp\.(com|net)$|(^|\.)discordcdn\.net$/i
-        .test(url.hostname))
-      return { ok: false, reason: 'photo-link-expires' };
-    return { ok: true, perk, value: v };
-  }
-  if (perkId === 'colour' || perkId === 'ring') {
-    if (!/^#?[0-9a-f]{6}$/i.test(v)) return { ok: false, reason: 'colour-must-be-hex' };
-    const n = parseInt(v.replace('#', ''), 16);
-    // Near-black text vanishes on the dark card.
-    const lum = 0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) +
-      0.0722 * (n & 255);
-    if (lum < 60) return { ok: false, reason: 'colour-too-dark' };
-    return { ok: true, perk, value: n };
-  }
-  // Bio/title: one clean line, no mentions/links on the card.
-  const text = v.replace(/\s+/g, ' ')
-    .replace(/<@[!&]?\d+>/g, '').replace(/@(everyone|here)\b/g, '').trim();
-  if (!text) return { ok: false, reason: 'empty-value' };
-  // No links, no pretending to be staff on the card.
-  if (/https?:\/\/|www\.|discord\.gg/i.test(text) ||
-      /\b(admin|administrator|owner|moderator|mod|staff|founder)\b/i
-        .test(text) || abusiveText(text))
-    return { ok: false, reason: 'not-allowed-text' };
-  return { ok: true, perk, value: text };
-}
-// Free change of an owned perk (/profile edit). Never charges.
-export function setPerkValue(rec, perkId, value) {
-  const card = cardOf(rec);
-  if (!ownedPerkIds(rec).includes(perkId))
-    return { ok: false, reason: 'not-owned' };
-  if (perkId === 'prestige')
-    return { ok: false, reason: 'not-editable' };
-  // Empty edit removes the perk from the card (still owned, can
-  // set a new value later for free).
-  if (!String(value || '').trim()) {
-    delete card[perkId];
-    return { ok: true, perk: SHOP.find(p => p.id === perkId),
-      balance: ensureGame(rec).coins, charged: 0, removed: true };
-  }
-  const r = validatePerkValue(perkId, value);
-  if (!r.ok) return r;
-  card[perkId] = r.value; markOwned(rec, perkId);
-  return { ok: true, perk: r.perk, balance: ensureGame(rec).coins, charged: 0 };
-}
-export function buyPerk(rec, perkId, value) {
-  const perk = SHOP.find(p => p.id === perkId);
-  if (!perk) return { ok: false, reason: 'unknown-perk' };
-  const g = ensureGame(rec);
-  // Prestige is the repeatable coin sink: every purchase adds
-  // a star, so coins stay useful after every perk is owned.
-  if (perk.repeatable) {
-    if (g.coins < perk.price)
-      return { ok: false, reason: 'not-enough', price: perk.price, balance: g.coins };
-    g.coins -= perk.price;
-    const card = cardOf(rec);
-    card.prestige = (Number(card.prestige) || 0) + 1;
-    markOwned(rec, perkId);
-    return { ok: true, perk, balance: g.coins, charged: perk.price,
-      prestige: card.prestige };
-  }
-  // Already owned: buying again is just a free edit, never a
-  // second charge for the same perk.
-  if (ownedPerkIds(rec).includes(perkId)) {
-    const r = setPerkValue(rec, perkId, value);
-    return r.ok ? { ...r, alreadyOwned: true } : r;
-  }
-  const r = validatePerkValue(perkId, value);
-  if (!r.ok) return r;
-  if (g.coins < perk.price) return { ok: false, reason: 'not-enough', price: perk.price, balance: g.coins };
-  g.coins -= perk.price;
-  cardOf(rec)[perkId] = r.value; markOwned(rec, perkId);
-  return { ok: true, perk, balance: g.coins, charged: perk.price };
-}
-
-// Guilds live in db.guilds: { nameLower: {name, leader, members:[],
-// waitlist:[], joinedXp:{id:xpAtJoin}, createdAt} }
-// Max 5 members per guild (da, 2026-12-30). Guilds already
-// over 5 keep their members; no new joins until under cap.
-export const GUILD_MAX = 5;
-export const guildNameOk = (n) => /^[\p{L}\p{N}][\p{L}\p{N} -]{1,23}$/u
-  .test(String(n || '').trim()) && !abusiveText(n);
-// Lookalike names (0/o, 1/l, rn/m, spacing) cannot shadow an
-// existing guild.
-export const guildNameKey = (n) => String(n || '').toLowerCase()
-  .replace(/0/g, 'o').replace(/[1|]/g, 'l').replace(/rn/g, 'm')
-  .replace(/[^a-z0-9]/g, '');
-const guildKeyTaken = (db, name, exceptKey = null) => {
-  const key = guildNameKey(name);
-  return Object.entries(db.guilds || {}).some(([k, g]) =>
-    k !== exceptKey && guildNameKey(g.name) === key);
-};
-const snapshotJoin = (guild, userId, rec) => {
-  guild.joinedXp ??= {};
-  guild.joinedXp[userId] = rec?.xp || 0;
-  guild.joinedQuests ??= {};
-  guild.joinedQuests[userId] = rec?.game?.questsDone || 0;
-};
-export function createGuild(db, userId, name, rec) {
-  const g = ensureGame(rec);
-  if (g.guild) return { ok: false, reason: 'already-in-other',
-    current: db.guilds?.[g.guild]?.name || g.guild };
-  if (!guildNameOk(name)) return { ok: false, reason: 'bad-name' };
-  db.guilds ??= {};
-  const key = name.trim().toLowerCase();
-  if (db.guilds[key] || guildKeyTaken(db, name))
-    return { ok: false, reason: 'name-taken' };
-  db.guilds[key] = { name: name.trim(), leader: userId,
-    members: [userId], waitlist: [], createdAt: Date.now() };
-  snapshotJoin(db.guilds[key], userId, rec);
-  g.guild = key;
-  return { ok: true, guild: db.guilds[key] };
-}
-export function joinGuild(db, userId, name, rec) {
-  const g = ensureGame(rec);
-  const guild = db.guilds?.[String(name || '').trim().toLowerCase()];
-  // One guild at a time (da, 2026-12-30): no silent switching —
-  // leave the current guild first, then join the next one.
-  if (g.guild) {
-    const current = db.guilds?.[g.guild]?.name || g.guild;
-    if (guild && g.guild === guild.name.toLowerCase())
-      return { ok: false, reason: 'already-in-that', guild, current };
-    return { ok: false, reason: 'already-in-other', guild, current };
-  }
-  if (!guild) return { ok: false, reason: 'not-found' };
-  guild.waitlist ??= [];
-  if (guild.members.length >= GUILD_MAX) {
-    if (!guild.waitlist.includes(userId)) guild.waitlist.push(userId);
-    return { ok: false, reason: 'full', waitlisted: true,
-      position: guild.waitlist.indexOf(userId) + 1, guild };
-  }
-  guild.waitlist = guild.waitlist.filter(m => m !== userId);
-  guild.members.push(userId); g.guild = guild.name.toLowerCase();
-  snapshotJoin(guild, userId, rec);
-  return { ok: true, guild };
-}
-// Promote waitlisted members into freed seats (skips anyone who
-// joined another guild meanwhile).
-function promoteWaitlist(db, guild) {
-  guild.waitlist ??= [];
-  const promoted = [];
-  while (guild.members.length < GUILD_MAX && guild.waitlist.length) {
-    const next = guild.waitlist.shift();
-    const rec = db.users?.[next];
-    if (!rec || rec.game?.guild) continue;
-    guild.members.push(next);
-    ensureGame(rec).guild = guild.name.toLowerCase();
-    snapshotJoin(guild, next, rec);
-    promoted.push(next);
-  }
-  return promoted;
-}
-export function leaveGuild(db, userId, rec) {
-  const g = ensureGame(rec);
-  const guild = g.guild && db.guilds?.[g.guild];
-  if (!guild) { g.guild = null; return { ok: false, reason: 'not-in-guild' }; }
-  guild.members = guild.members.filter(m => m !== userId);
-  const name = guild.name, key = g.guild;
-  g.guild = null;
-  if (!guild.members.length) delete db.guilds[key];
-  else {
-    if (guild.leader === userId) guild.leader = guild.members[0];
-    promoteWaitlist(db, guild);
-  }
-  return { ok: true, name };
-}
-const leaderGuild = (db, userId, rec) => {
-  const g = ensureGame(rec);
-  const guild = g.guild && db.guilds?.[g.guild];
-  if (!guild) return { error: 'not-in-guild' };
-  if (guild.leader !== userId)
-    return { error: 'leader-only', guildName: guild.name };
-  return { guild, key: g.guild };
-};
-export function renameGuild(db, userId, name, rec) {
-  const { guild, key, error, guildName } = leaderGuild(db, userId, rec);
-  if (error) return { ok: false, reason: error, guildName };
-  if (!guildNameOk(name)) return { ok: false, reason: 'bad-name' };
-  const newKey = name.trim().toLowerCase();
-  if (newKey !== key && (db.guilds[newKey] ||
-      guildKeyTaken(db, name, key)))
-    return { ok: false, reason: 'name-taken' };
-  delete db.guilds[key];
-  guild.name = name.trim();
-  db.guilds[newKey] = guild;
-  for (const id of guild.members)
-    if (db.users?.[id]?.game) db.users[id].game.guild = newKey;
-  ensureGame(rec).guild = newKey;
-  return { ok: true, guild };
-}
-export function deleteGuild(db, userId, rec) {
-  const { guild, key, error, guildName } = leaderGuild(db, userId, rec);
-  if (error) return { ok: false, reason: error, guildName };
-  for (const id of guild.members)
-    if (db.users?.[id]?.game) db.users[id].game.guild = null;
-  delete db.guilds[key];
-  ensureGame(rec).guild = null;
-  return { ok: true, name: guild.name };
-}
-export function kickGuildMember(db, userId, targetId, rec) {
-  const { guild, error, guildName } = leaderGuild(db, userId, rec);
-  if (error) return { ok: false, reason: error, guildName };
-  if (targetId === userId) return { ok: false, reason: 'cannot-kick-self' };
-  if (!guild.members.includes(targetId))
-    return { ok: false, reason: 'not-member', guild };
-  guild.members = guild.members.filter(m => m !== targetId);
-  if (db.users?.[targetId]?.game) db.users[targetId].game.guild = null;
-  promoteWaitlist(db, guild);
-  return { ok: true, guild };
-}
-export function transferGuild(db, userId, targetId, rec) {
-  const { guild, error, guildName } = leaderGuild(db, userId, rec);
-  if (error) return { ok: false, reason: error, guildName };
-  if (targetId === userId)
-    return { ok: false, reason: 'cannot-transfer-self', guild };
-  if (!guild.members.includes(targetId))
-    return { ok: false, reason: 'not-member', guild };
-  guild.leader = targetId;
-  return { ok: true, guild };
-}
-// Invite guards (da, 2026-12-30): plain reasons the module
-// turns into clear member messages. Invite records live in
-// db.guildInvites: {id: {guildKey, guildName, inviterId,
-// inviteeId, createdAt, status}}.
-export const GUILD_INVITE_TTL_MS = 7 * 86_400_000;
-export function guildInviteBlock(db, guild, targetId) {
-  if (!guild) return { reason: 'not-in-guild' };
-  if (guild.members.includes(targetId))
-    return { reason: 'already-in-that', guild };
-  const otherKey = db.users?.[targetId]?.game?.guild;
-  if (otherKey) return { reason: 'already-in-other', guild,
-    current: db.guilds?.[otherKey]?.name || otherKey };
-  if (guild.members.length >= GUILD_MAX)
-    return { reason: 'full', guild };
-  return null;
-}
-export function guildInviteState(db, invite, userId, rec,
-    now = Date.now()) {
-  if (!invite) return { reason: 'invite-not-found' };
-  if (invite.inviteeId !== userId)
-    return { reason: 'not-invitee', invite };
-  if (invite.status === 'accepted')
-    return { reason: 'invite-accepted', invite };
-  if (invite.status === 'declined')
-    return { reason: 'invite-declined', invite };
-  if (now - (invite.createdAt || 0) > GUILD_INVITE_TTL_MS)
-    return { reason: 'invite-expired', invite };
-  const guild = db.guilds?.[invite.guildKey];
-  if (!guild) return { reason: 'guild-gone', invite };
-  const g = ensureGame(rec);
-  if (g.guild === invite.guildKey)
-    return { reason: 'already-in-that', invite, guild };
-  if (g.guild) return { reason: 'already-in-other', invite, guild,
-    current: db.guilds?.[g.guild]?.name || g.guild };
-  return { ok: true, invite, guild };
-}
-// Guild XP counts what members earned WHILE in the guild, so a
-// high-XP member joining does not inflate the score. Legacy
-// members without a snapshot count quests only.
-export const guildXp = (db, guild) =>
-  (guild?.members || []).reduce((a, id) => {
-    const rec = db.users[id];
-    if (!rec) return a;
-    const xpPart = guild.joinedXp && id in guild.joinedXp
-      ? Math.max(0, (rec.xp || 0) - guild.joinedXp[id]) : 0;
-    const questPart = guild.joinedQuests && id in guild.joinedQuests
-      ? Math.max(0, (rec.game?.questsDone || 0) -
-          guild.joinedQuests[id]) * 10
-      : (rec.game?.questsDone || 0) * 10;
-    return a + xpPart + questPart;
-  }, 0);
-export const guildLeaderboard = (db) =>
-  Object.values(db.guilds || {})
-    .map(guild => ({ guild, xp: guildXp(db, guild),
-      members: guild.members.length }))
-    .sort((a, b) => b.xp - a.xp || b.members - a.members ||
-      a.guild.name.localeCompare(b.guild.name));
 
 // Anti-cheat proof checks (pure parts). Real words only:
 // repeated filler ("a a a a...") and link/emoji spam never
