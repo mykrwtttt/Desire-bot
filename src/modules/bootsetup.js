@@ -11,6 +11,14 @@ import { logger } from '../lib/logger.js';
 // permissions, topics or slowmodes. Rank roles + nicknames
 // still sync for EVERY human, as catch-up does: rank role is
 // the base role now (no member role), exactly one per member.
+// Case-insensitive both sides: ROLES has 'rank E'..'rank SS' with a
+// capital letter, so lowercasing only the live role name made every
+// rank role look missing at boot (false report, 2026-12-31).
+export function missingRoleNames(roleNames, expected = ROLES) {
+  const have = new Set([...roleNames].map(n => String(n).toLowerCase()));
+  return expected.filter(name => !have.has(name.toLowerCase()));
+}
+
 async function setupGuild(guild, ctx) {
   const done = [], errors = [];
   const step = async (label, fn) => { try { await fn(); } catch (e) { errors.push(`${label}: ${e.message}`); } };
@@ -23,8 +31,8 @@ async function setupGuild(guild, ctx) {
   // 1. Roles: report missing expected roles, create NOTHING.
   // Grants that need a missing role are skipped by their callers
   // (autorole/rank sync already tolerate a missing role).
-  const missingRoles = ROLES.filter(name =>
-    !guild.roles.cache.find(r => r.name.toLowerCase() === name));
+  const missingRoles = missingRoleNames(
+    [...guild.roles.cache.values()].map(r => r.name));
   if (missingRoles.length) {
     const msg = `missing role(s), not created: ${missingRoles.map(n => '@' + n).join(', ')} — create them by hand in Server Settings > Roles if needed`;
     errors.push(msg);
