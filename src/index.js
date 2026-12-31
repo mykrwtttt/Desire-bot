@@ -19,6 +19,7 @@ import { logger } from './lib/logger.js';
 import { startOwnerApi } from './lib/ownerApi.js';
 import { cardPayload } from './lib/cardReply.js';
 import { healthProblems, emptyContentSignal } from './lib/health.js';
+import { getBootCache, hashValue, commandsCacheHit } from './lib/bootCache.js';
 const buttonGuard = new ButtonGuard();
 
 const client = new Client({ intents: [
@@ -36,16 +37,32 @@ for (const m of modules) {
 }
 logger.info('features', modules.map(m => m.name).join(', '));
 
-async function registerCommands(guild) {
+async function registerCommands(guild, force = false) {
+  // Saved-state fast path: the exact command definitions are hashed
+  // every boot and compared with the last successful registration.
+  // Unchanged (and registered within the cache TTL) = no Discord
+  // re-register call. Any change, doubt or expiry = register as
+  // before. A fresh guild join always registers (commands may not
+  // exist there yet, whatever the cache says).
+  const hash = hashValue(COMMANDS);
+  const cache = getBootCache(store.getDb());
+  if (!force && commandsCacheHit(cache, hash, guild.id)) {
+    logger.success('commands', 'Commands unchanged, saved setup used.');
+    logger.savedDataUsed();
+    logger.startupStep('commands', true);
+    return;
+  }
   try {
     const rest = new REST().setToken(config.token);
     const appId = config.clientId || client.user.id; // no hardcoded app/guild IDs
     await rest.put(Routes.applicationGuildCommands(appId, guild.id), { body: COMMANDS });
+    cache.commands = { hash, guildId: guild.id, at: Date.now() };
+    store.save();
     logger.success('commands', `slash commands registered in ${guild.name}`);
     logger.startupStep('commands', true);
   } catch (e) { logger.error('commands', 'command register failed', e.message);
     logger.startupStep('commands', false);
-    setTimeout(() => registerCommands(guild).catch(()=>{}), 30_000); }
+    setTimeout(() => registerCommands(guild, force).catch(()=>{}), 30_000); }
 }
 client.once(Events.ClientReady, async (c) => {
   logger.success('bot', `Desire bot online as ${c.user.tag}`);
@@ -66,7 +83,7 @@ client.once(Events.ClientReady, async (c) => {
   } else logger.success('health', 'channels, roles and permissions ok');
   startOwnerApi(client, config, ctx); // Brew-only owner DM/send route (BREW_API_KEY)
 });
-client.on(Events.GuildCreate, (g) => { if (g.id === config.guildId) registerCommands(g); });
+client.on(Events.GuildCreate, (g) => { if (g.id === config.guildId) registerCommands(g, true); });
 
 const emptyContentState = { times: [], warned: false };
 client.on(Events.MessageCreate, async (msg) => {

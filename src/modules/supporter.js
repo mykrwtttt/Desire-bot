@@ -4,6 +4,9 @@ import { mergeSupporterCounts } from '../lib/stateless.js';
 import { isMeaningful, contentHash, dailyCap, threadCap, ageGate } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
+import { getBootCache, isFresh, ensureMembers, planThreadScan,
+  storeThreadScan, pruneThreadScans, threadScanTotals,
+  countThreadHelp } from '../lib/bootCache.js';
 import { supporterCardPng } from '../lib/playerCard.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 const threadCounts = new Map();
@@ -65,32 +68,57 @@ export default {
       setTimeout(async () => {
         const guild = c.guilds.cache.get(ctx.config.guildId);
         if (!guild || !ctx.isEnabled('supporter')) return;
-        await guild.members.fetch().catch(() => {});
-        // Stateless rebuild: scan help/resources forums and rebuild
-        // counts from the server itself (fresh host = nothing lost).
+        await ensureMembers(guild);
+        // Supporter counts: saved per-thread scan + watermark.
+        // Threads whose last message is unchanged since the last
+        // scan reuse their saved contribution (no message fetch);
+        // new/changed threads are recounted in full, so counts
+        // move either way. A full rebuild runs on first boot, on
+        // any cache doubt, and at least every 7 days. Totals merge
+        // by the existing never-lower rule, so earned counts and
+        // the supporter role can never be lost to a re-scan.
         try {
-          const counts = {};
-          const bump = (id, k) => { if (id) (counts[id] ??= { help: 0, learn: 0 })[k]++; };
+          const cache = getBootCache(ctx.getDb());
+          const full = !isFresh(cache.supporterFullAt);
+          const seen = new Set(), listed = [];
+          let reused = 0, scanned = 0;
           for (const [key, kind] of [['help', 'help'], ['resources', 'learn']]) {
             const forum = ctx.channelOf(guild, key);
             if (!forum?.threads) continue;
             const active = await forum.threads.fetchActive().catch(() => null);
             const archived = await forum.threads.fetchArchived({ limit: 50 }).catch(() => null);
-            const threads = [...(active?.threads.values() ?? []), ...(archived?.threads.values() ?? [])];
-            for (const th of threads) {
-              if (th.ownerId === ctx.client.user.id) continue; // forum banner
-              if (kind === 'learn') bump(th.ownerId, 'learn');
+            if (!active && !archived) continue; // listing failed: saved entries stay, retry next boot
+            listed.push(key);
+            const threads = [...(active?.threads.values() ?? []), ...(archived?.threads.values() ?? [])]
+              .filter(th => th.ownerId !== ctx.client.user.id)
+              .map(th => ({ id: th.id, ownerId: th.ownerId,
+                lastMessageId: th.lastMessageId, forum: key, messages: th.messages }));
+            for (const th of threads) seen.add(th.id);
+            const plan = planThreadScan(cache, threads, { full });
+            reused += plan.reuse.length;
+            for (const th of plan.fetch) {
+              let help = {};
               if (kind === 'help') {
                 const msgs = await th.messages.fetch({ limit: 100 }).catch(() => null);
-                const perAuthor = {};
-                for (const m of msgs?.values() ?? [])
-                  if (!m.author.bot && !m.webhookId && m.author.id !== th.ownerId && isMeaningful(m.content,{minWords:4}) && (perAuthor[m.author.id]=(perAuthor[m.author.id]||0)+1) <= 3) bump(m.author.id, 'help');
+                if (!msgs) continue; // fetch failed: keep any saved entry, retry next boot
+                help = countThreadHelp([...msgs.values()], th.ownerId, isMeaningful);
               }
+              scanned++;
+              storeThreadScan(cache, th, help, ctx.client.user.id);
             }
           }
+          if (full && listed.length) {
+            pruneThreadScans(cache, listed, seen);
+            if (listed.length === 2) cache.supporterFullAt = Date.now();
+          }
+          cache.supporterWatermark = Date.now();
+          const { supporter: counts } = threadScanTotals(cache);
           for (const [id, c] of Object.entries(counts)) mergeSupporterCounts(ctx.user(id), c);
           ctx.save();
-          logger.info('supporter', `Supporter counts were rebuilt for ${Object.keys(counts).length} members.`);
+          if (reused && !scanned) logger.savedDataUsed();
+          logger.info('supporter', full
+            ? `Supporter counts were rebuilt for ${Object.keys(counts).length} members.`
+            : `Supporter counts checked: ${scanned} changed post(s) recounted, ${reused} unchanged post(s) loaded from saved data.`);
         } catch (e) { logger.error('supporter-forum-scan', 'Supporter counts could not be rebuilt.', e.message); }
         for (const member of guild.members.cache.values()) {
           if (member.user.bot) continue;

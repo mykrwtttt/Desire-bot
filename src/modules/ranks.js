@@ -3,6 +3,7 @@ import { EMBED_COLOR } from '../lib/ui.js';
 import { normalizeKey as norm } from '../lib/shared.js';
 import { rankUpCardPng } from '../lib/playerCard.js';
 import { logger } from '../lib/logger.js';
+import { getBootCache, isFresh } from '../lib/bootCache.js';
 
 // Ranks channel (da, 2026-12-30): ONLY rank-up announcements live
 // here, for rank upgrades only. No pinned info
@@ -55,6 +56,12 @@ export async function cleanupRanksCard(guild, ctx) {
   const ch = findRanksChannel(guild, ctx);
   if (!ch) return 0;
   const db = ctx.getDb(); db.ranks ??= {};
+  // Once a full pins+history scan verified no old card (and no
+  // tracked card id exists), skip re-scanning every restart; the
+  // bot never posts that card again. Re-verify weekly, and any
+  // tracked id or doubt runs the full cleanup as before.
+  const cache = getBootCache(db);
+  if (!db.ranks[guild.id] && isFresh(cache.ranksCardCleanAt)) return 0;
   const found = new Map();
   const pins = await ch.messages.fetchPins().catch(() => null);
   for (const i of pins?.items || [])
@@ -70,7 +77,11 @@ export async function cleanupRanksCard(guild, ctx) {
   let deleted = 0;
   for (const m of found.values())
     if (await m.delete().then(() => true).catch(() => false)) deleted++;
-  if (db.ranks[guild.id]) { delete db.ranks[guild.id]; ctx.save(); }
+  if (db.ranks[guild.id]) { delete db.ranks[guild.id]; }
+  // Only a scan that actually read pins AND history may mark clean.
+  if (pins && hist && deleted === found.size) {
+    cache.ranksCardCleanAt = Date.now(); ctx.save();
+  } else if (deleted) ctx.save();
   if (deleted) logger.info('ranks', `removed old pinned Ranks card (${deleted})`);
   return deleted;
 }

@@ -76,7 +76,7 @@ export const STARTUP_FAILURE_LINE =
   'Bot could not start fully. The logs above show the problem.';
 export const CLEAR_CONSOLE = '\x1b[2J\x1b[3J\x1b[H';
 
-export function formatStartupPanel({ photoCheck = false } = {}) {
+export function formatStartupPanel({ photoCheck = false, savedData = false } = {}) {
   const line = '─'.repeat(22);
   return [
     'Desire bot has started',
@@ -84,6 +84,8 @@ export function formatStartupPanel({ photoCheck = false } = {}) {
     '✓ Bot is online',
     '✓ Commands are ready',
     '✓ Server check passed',
+    // Cached/skipped boot steps count as passed; say so plainly.
+    ...(savedData ? ['✓ Saved data loaded. Only new changes were checked.'] : []),
     ...(photoCheck ? ['✓ Photo check is ready'] : []),
     line,
     'Process started',
@@ -120,6 +122,7 @@ export function createLogger({
   let startupError = false;
   let decided = false;
   let clean = false;
+  let savedData = false;
   const decide = (forceFail = false) => {
     if (decided) return;
     if (!forceFail && !STARTUP_STEPS.every(s => steps.has(s))) return;
@@ -129,7 +132,7 @@ export function createLogger({
     if (allOk) {
       clean = true;
       stream.write(CLEAR_CONSOLE +
-        formatStartupPanel({ photoCheck: photoCheckEnabled }) + '\n');
+        formatStartupPanel({ photoCheck: photoCheckEnabled, savedData }) + '\n');
     } else {
       errorStream.write(STARTUP_FAILURE_LINE + '\n');
     }
@@ -158,6 +161,9 @@ export function createLogger({
       if (steps.get(name) !== false) steps.set(name, !!ok);
       decide();
     },
+    // A boot step used saved data instead of re-checking: the
+    // clean panel says so. Never affects pass/fail by itself.
+    savedDataUsed() { savedData = true; },
     // Startup is over and it failed (login refused, another copy
     // already running, no token): keep the raw logs, say so plainly.
     startupFailed() { decide(true); },

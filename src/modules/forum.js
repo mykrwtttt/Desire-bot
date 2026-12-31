@@ -10,6 +10,7 @@ import { lookingRole, addLooking, partnerDone, addToPartnerWaitlist,
 import { userMentions } from '../lib/access.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
+import { getBootCache, newerSnowflake } from '../lib/bootCache.js';
 
 const forumOf = (ctx, guild, parentId) => FORUMS.find(f => ctx.channelId(guild, f) === parentId) || null;
 const buttons = (kind) => [new ActionRowBuilder().addComponents(
@@ -135,11 +136,18 @@ async function sweep(ctx) {
       }
       // Catch-up: db lost but bot already asked -> restore stage from
       // thread history instead of asking the same question again.
-      if (db.forums[thread.id].stage === 'new') {
+      if (db.forums[thread.id].stage === 'new' &&
+          db.forums[thread.id].promptCheckedFor !== thread.lastMessageId) {
+        // History is only re-read when the thread actually got a
+        // new message since the last check; an unchanged thread
+        // cannot have gained a bot prompt in the meantime.
         const msgs = await thread.messages.fetch({ limit: 50 }).catch(() => null);
-        const restored = msgs && forumPromptState([...msgs.values()], ctx.client.user.id);
-        if (restored) {
-          db.forums[thread.id] = { ...db.forums[thread.id], ...restored };
+        if (msgs) {
+          db.forums[thread.id].promptCheckedFor = thread.lastMessageId;
+          const restored = forumPromptState([...msgs.values()], ctx.client.user.id);
+          if (restored)
+            db.forums[thread.id] = { ...db.forums[thread.id], ...restored,
+              promptCheckedFor: thread.lastMessageId };
           ctx.save();
         }
       }
@@ -187,6 +195,8 @@ export default {
         }
         if (!user || user.bot) return;
         db.bumpMsgs = [...db.bumpMsgs.slice(-200), msg.id];
+        const cache = getBootCache(db);
+        cache.bumpLastMsgId = newerSnowflake(cache.bumpLastMsgId, msg.id);
         const rec = ctx.user(user.id);
         const { count, earned } = countBump(rec); ctx.save();
         const member = await msg.guild.members.fetch(user.id).catch(() => null);
