@@ -71,12 +71,12 @@ test('safe area: streak, welcome, info', () => {
     username: HINDI, count: 365, best: 365, doneToday: true }));
   check('streak-empty', PANEL_STREAK, () => streakFrameCardPng({
     username: LONG, count: 0, best: 0 }));
-  // Welcome template 1455x727: text stays in the right-hand
-  // placeholder bars, never over the artwork.
-  check('welcome', { x: 780, y: 300, w: 375, h: 300 },
-    () => welcomeCardPng({ username: HINDI, memberCount: 12345 }));
-  check('welcome-long', { x: 780, y: 300, w: 375, h: 300 },
-    () => welcomeCardPng({ username: LONG, memberCount: BIG }));
+  // Welcome template 1600x800 (da final 2026-12-31): text
+  // stays in the big profile circle + name bar on the right.
+  check('welcome', { x: 800, y: 320, w: 545, h: 385 },
+    () => welcomeCardPng({ username: HINDI }));
+  check('welcome-long', { x: 800, y: 320, w: 545, h: 385 },
+    () => welcomeCardPng({ username: LONG }));
   check('info', FRAME, () => infoCardPng({
     title: 'server guide',
     lines: Array.from({ length: 10 }, () =>

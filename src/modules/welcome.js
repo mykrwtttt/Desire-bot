@@ -3,7 +3,6 @@ import { Events } from 'discord.js';
 import { grantAutoRoles, syncRankRoleFor } from '../lib/autorole.js';
 import { welcomeCardPng } from '../lib/playerCard.js';
 import { cardPayload } from '../lib/cardReply.js';
-import { rankForXp } from '../lib/game.js';
 
 // Welcome (da, 2026-12-29 gamified): ONE channel message — mention
 // on top, welcome card below it, no repeated welcome text.
@@ -23,22 +22,18 @@ export default {
     async function sendWelcome(member) {
       const g = member.guild;
       const ch = channelOf(g, 'welcome') || channelOf(g, 'intro');
-      // da flow (2026-12-30): mention on top, his WELCOME TO
-      // DESIRE panel below it (pfp, name, Member #, @handle).
+      // da flow (2026-12-31): mention on top, WELCOME TO
+      // DESIRE card below it — big pfp circle, name bar only.
       let avatar = null;
       try {
-        const url = member.user.displayAvatarURL?.({ extension: 'png', size: 256 });
+        const url = member.user.displayAvatarURL?.({ extension: 'png', size: 512 });
         if (url) {
           const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
           if (res.ok) avatar = Buffer.from(await res.arrayBuffer());
         }
       } catch { /* placeholder initial on the card */ }
-      const rec = getDb().users?.[member.id];
-      const returning = !!(rec?.game?.goals?.length || rec?.xp > 0);
       const card = { attachment: welcomeCardPng(
-        { username: member.user.username, avatar, returning,
-          memberCount: g.memberCount,
-          rank: rankForXp(rec?.xp || 0) }),
+        { username: member.user.username, avatar }),
         name: 'welcome.png' };
       // Photo embed only: mention on top, card below — no
       // footer/text repeating what the card already says.

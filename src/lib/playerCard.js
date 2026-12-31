@@ -456,53 +456,39 @@ export function infoCardPng({ title = 'Desire', lines = [],
   return png(cv);
 }
 
-// Welcome card (da template 1455x727, 2026-12-30): member pfp
-// clipped in the circle, username centered in the top bar,
-// member count after "Member #", @username in the bottom bar.
-// Template bars are AI-drawn, so clean bars are redrawn on an
-// exact grid over the placeholders and
-// every detail is centered in OUR bars — alignment exact by
-// construction. One font family; long/Hindi names shrink to fit.
+// Welcome card (da final template 1600x800, 2026-12-31):
+// WELCOME TO DESIRE, ONE big profile circle, ONE name bar
+// below it — no member number, no @username, no footer.
+// Circle/bar measured from the artwork's purple glow:
+// circle center (1066,446) inner r118; name bar spans
+// x810-1322, y587-695, center (1066,641).
 export function welcomeCardPng(input) {
-  const { username, avatar = null, memberCount = null } =
+  const { username, avatar = null } =
     typeof input === 'string' ? { username: input } : (input || {});
   setup();
-  const W = 1455, H = 727;
+  const W = 1600, H = 800;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
   ctx.drawImage(welcomeTemplate, 0, 0, W, H);
-  // Pfp in the placeholder circle (center 967,363, inner r46).
   let drewPfp = false;
   if (avatar) {
     try {
       const img = new Image(); img.src = avatar;
       const side = Math.min(img.width, img.height);
       ctx.save();
-      ctx.beginPath(); ctx.arc(967, 363, 46, 0, Math.PI * 2); ctx.clip();
+      ctx.beginPath(); ctx.arc(1066, 446, 118, 0, Math.PI * 2); ctx.clip();
       ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2,
-        side, side, 967 - 46, 363 - 46, 92, 92);
+        side, side, 1066 - 118, 446 - 118, 236, 236);
       ctx.restore();
       drewPfp = true;
     } catch { /* initial letter below */ }
   }
   ctx.textBaseline = 'middle';
-  if (!drewPfp) {
-    ctx.textAlign = 'center';
-    text(ctx, clean(username, 2).slice(0, 1).toUpperCase(), 967, 373, 44,
+  ctx.textAlign = 'center';
+  if (!drewPfp)
+    text(ctx, clean(username, 2).slice(0, 1).toUpperCase(), 1066, 456, 110,
       { color: '#d8b4fe', glowColor: 'rgba(147,51,234,0.9)' });
-  }
   const name = clean(username, 32);
-  ctx.textAlign = 'center';
-  text(ctx, name, 967, 459, fit(ctx, name, 305, 30),
-    { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
-  // Template already prints 'Member #' and '@' — only add the
-  // values in the space da left, image itself untouched.
-  ctx.textAlign = 'left';
-  const count = memberCount > 0
-    ? Number(memberCount).toLocaleString('en-US') : '—';
-  ctx.textAlign = 'center';
-  text(ctx, count, 1005, 517, fit(ctx, count, 190, 26),
-    { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
-  text(ctx, name, 1005, 573, fit(ctx, name, 240, 26),
+  text(ctx, name, 1066, 645, fit(ctx, name, 460, 58),
     { color: '#ffffff', glowColor: 'rgba(147,51,234,0.9)' });
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
