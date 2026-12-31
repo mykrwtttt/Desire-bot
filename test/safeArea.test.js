@@ -26,7 +26,7 @@ const FRAME = { x: 220, y: 110, w: 1160, h: 700 };       // 1600x900
 const HUNTER = { x: 24, y: 16, w: 1112, h: 512 };        // 1160x544
 const RANKUP = { x: 760, y: 380, w: 680, h: 295 };       // panel 1600x800
 const PANEL_QUEST = { x: 690, y: 390, w: 760, h: 270 };
-const PANEL_STREAK = { x: 740, y: 360, w: 720, h: 380 };
+const PANEL_STREAK = { x: 730, y: 340, w: 730, h: 400 };
 
 function check(name, safe, render) {
   beginSafeAreaCapture(safe);

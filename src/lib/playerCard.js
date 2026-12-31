@@ -272,17 +272,18 @@ export function rankUpCardPng({ username, oldRank = '',
   return done();
 }
 
-// Streak panel: big count before the printed "days", name bar,
-// Best line. doneToday has no space on the panel; the count and
-// best are what da left room for.
+// Streak card (da final 2026-12-31): Rock Lee, "STREAK",
+// big count right-aligned before printed "days" (x1141,
+// center y430), purple name bar (center 1095,572), best
+// value after printed "Best" (ends x919, center y700).
 export function streakFrameCardPng({ username, count = 0, best = 0,
   doneToday = false, avatar = null } = {}) {
   const { put, done } = panelStage('streak');
   const day = Math.max(0, Math.floor(Number(count) || 0));
   const bestDay = Math.max(day, Math.floor(Number(best) || 0));
-  put(String(day), 1228, 428, 330, 96, 'right');
-  put(clean(username, 32), 1090, 558, 660, 42);
-  put(`${bestDay} day${bestDay === 1 ? '' : 's'}`, 1147, 690, 400, 38);
+  put(String(day), 1110, 438, 340, 110, 'right');
+  put(clean(username, 32), 1095, 576, 640, 54);
+  put(`${bestDay} day${bestDay === 1 ? '' : 's'}`, 945, 704, 420, 44, 'left');
   return done();
 }
 
