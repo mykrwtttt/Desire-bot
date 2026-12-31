@@ -26,7 +26,7 @@ const FRAME = { x: 220, y: 110, w: 1160, h: 700 };       // 1600x900
 const HUNTER = { x: 24, y: 16, w: 1112, h: 512 };        // 1160x544
 const RANKUP = { x: 760, y: 380, w: 680, h: 295 };       // panel 1600x800
 const PANEL_QUEST = { x: 690, y: 390, w: 760, h: 270 };
-const PANEL_STREAK = { x: 740, y: 360, w: 720, h: 380 };
+const PANEL_STREAK = { x: 730, y: 340, w: 730, h: 400 };
 
 function check(name, safe, render) {
   beginSafeAreaCapture(safe);
@@ -99,9 +99,9 @@ test('one format: cardPayload is embed-only, edit clears photo', () => {
 test('safe area: da panels worst case (2026-12-30)', () => {
   const rows5 = Array.from({ length: 5 }, (_, i) => ({
     name: i % 2 ? HINDI : `${LONG} [SS Rank]`, xp: BIG - i, rank: 'SS' }));
-  check('leaderboard', { x: 770, y: 300, w: 690, h: 450 }, () =>
+  check('leaderboard', { x: 790, y: 310, w: 670, h: 440 }, () =>
     leaderboardCardPng({ rows: rows5 }));
-  check('leaderboard-empty', { x: 770, y: 300, w: 690, h: 450 }, () =>
+  check('leaderboard-empty', { x: 790, y: 310, w: 670, h: 440 }, () =>
     leaderboardCardPng({ rows: [] }));
   check('supporter', { x: 660, y: 470, w: 780, h: 200 }, () =>
     supporterCardPng({ username: HINDI, since: '30 Dec 2026' }));
