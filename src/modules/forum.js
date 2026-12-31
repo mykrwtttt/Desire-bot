@@ -235,7 +235,7 @@ export default {
     if (!dailyCap(rec, 'helpDay', istDateString(), 10)) return true;
     rec.lastHelpHash = hash;
     const { count, earned } = countContribution(rec, forum); ctx.save();
-    if (earned && msg.member) await grantRole(msg.member, HELPER_ROLE[forum], ctx, `${count} helpful replies in #${forum}`);
+    if (earned && msg.member && HELPER_ROLE[forum]) await grantRole(msg.member, HELPER_ROLE[forum], ctx, `${count} helpful replies in #${forum}`);
     return true;
   },
   async onButton(interaction, ctx) {
@@ -269,7 +269,7 @@ export default {
       await thread.send(cardPayload(ctx, {
         content: `<@${st.owner}>`, allowedMentions: userMentions([st.owner]),
         title: 'do you still need help?',
-        desc: `${ctx.SEP}\n\n» **Yes** — we will bring helpers here\n\n» **No** — we will check again in 7 days\n\n${ctx.SEP}`,
+        desc: `${ctx.SEP}\n\n» **Yes** — we will bring mentors here\n\n» **No** — we will check again in 7 days\n\n${ctx.SEP}`,
         components: buttons('need') })).catch(() => {});
       return true;
     }

@@ -251,7 +251,7 @@ test('forum roles + lifecycle', () => {
   assert.equal(dueAction({stage:'new',forum:'partner',askedAt:0},FIRST_PROMPT_MS),'ask-partner');
   // choice roles only: country/interests count, lvl/member/helper do not
   assert.equal(isChoiceRole('india'),true); assert.equal(isChoiceRole('lvl 10'),false);
-  assert.equal(isChoiceRole('member'),false); assert.equal(isChoiceRole('help helper'),false);
+  assert.equal(isChoiceRole('member'),false); assert.equal(isChoiceRole('mentor'),false);
   const ownerRoles=['india','study','member','lvl 10','looking for partner'];
   const pool=[
     {id:'a',online:true,roles:['india','study','supporter']},
@@ -303,7 +303,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   const guide=guideText(mention,'---');
   for(const f of ['features & commands','what posting earns you','roles & ranks','Partner','Ranks','Rank E','SS** at 1,192,550'])
     assert.match(guide,new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
-  for(const c of ['help, partner, bump and mentions','After 2 days, the bot asks if it is resolved','mentions 2–3 helpers, online first, best match first','No reply for 7 days — the post closes','selected looking for a partner in onboarding','your role is removed and the post closes','the post closes, but your role stays','Bump 5 times and the bot gives you supporter','Vote on Top.gg'])
+  for(const c of ['help, partner, bump and mentions','After 2 days, the bot asks if it is resolved','mentions 2–3 mentors, online first, best match first','No reply for 7 days — the post closes','selected looking for a partner in onboarding','your role is removed and the post closes','the post closes, but your role stays','Bump 5 times and the bot gives you supporter','Vote on Top.gg'])
     assert.ok(guide.includes(c),c);
   assert.doesNotMatch(guide,/buddy/i);
   // Guide names only existing member commands (/bump is DISBOARD's).
@@ -313,7 +313,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     '/partner looking','/partner found','/supporter','/translate','/ping','/stats',
     '/play','/skip','/stop','/pause','/resume','/queue','/volume','/nowplaying','/loop','/shuffle'])
     assert.equal(guide.includes(c),false,c+' gone from guide');
-  for(const r of ['@help helper','@resources helper','@partner helper','@supporter','@looking for partner','5 successful bumps','10 helpful replies'])
+  for(const r of ['@mentor','@partner guide','@supporter','@looking for partner','5 successful bumps','10 helpful replies'])
     assert.ok(guide.includes(r),r);
   // da trim: no member-role explanation in the guide.
   assert.doesNotMatch(guide,/@lvl|@member/);
@@ -569,11 +569,11 @@ test('profile plain + merged /warn give/show/clear',async()=>{
       progressStreak:{count:2,lastDate:'2027-01-10',best:4}},
     u2:{xp:100},u3:{xp:300}}};
   const d=profileData(db,'u1',{today:'2027-01-10',
-    held:{supporter:true,lookingPartner:true,helpers:['help-helper','partner-helper']}});
+    held:{supporter:true,lookingPartner:true,helpers:['mentor','partner-guide']}});
   assert.equal(d.hunterRank,'E'); assert.equal(d.nextRank,'D'); assert.equal(d.xpToNextRank,850); assert.equal(d.rank,1); assert.equal(d.total,3);
   assert.equal(d.streak,2); assert.equal(d.bestStreak,4);
   assert.equal(d.supporter.isSupporter,true); assert.equal(d.bumps,5);
-  assert.deepEqual(d.helpers,['help helper','partner helper']);
+  assert.deepEqual(d.helpers,['mentor','partner guide']);
   assert.equal(d.lookingForPartner,true);
   const none=profileData(db,'ghost',{today:'2026-12-29'});
   assert.equal(none.hasData,false); assert.equal(none.hunterRank,'E');
@@ -584,7 +584,7 @@ test('profile plain + merged /warn give/show/clear',async()=>{
   const pctx={getDb:()=>db,config:{supporterHelpTarget:50,supporterLearnTarget:3},
     embed:(title,description,opts={})=>({title,description,...opts}),SEP:'---',
     roleOf:(g,k)=>({id:'r-'+k})};
-  const member={displayName:'Da',roles:{cache:{has:id=>['r-supporter','r-help-helper'].includes(id)}}};
+  const member={displayName:'Da',roles:{cache:{has:id=>['r-supporter','r-mentor'].includes(id)}}};
   let payload=null;
   await profileModule.onCommand({
     user:{id:'u1',username:'da',displayAvatarURL:()=>'ava'},

@@ -6,12 +6,11 @@ import { supporterProgress, SUPPORTER_TARGET } from './supporter.js';
 import { effectiveStreak, effectiveBest } from './streak.js';
 import { SUPPORTER_BUMPS } from './forum.js';
 
-export const HELPER_ROLE_KEYS = ['help-helper', 'resources-helper', 'partner-helper'];
+export const HELPER_ROLE_KEYS = ['mentor', 'partner-guide'];
 
 export const HELPER_ROLE_LABELS = {
-  'help-helper': 'help helper',
-  'resources-helper': 'resources helper',
-  'partner-helper': 'partner helper',
+  'mentor': 'mentor',
+  'partner-guide': 'partner guide',
 };
 
 // db: whole store ({users}); held: {supporter, lookingPartner, helpers:[keys]}

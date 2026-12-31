@@ -122,7 +122,7 @@ async function reconcile(ctx) {
       }
       return null;
     });
-    await step('helper roles', async () => {
+    await step('mentor roles', async () => {
       let granted = 0;
       for (const [id, scanned] of Object.entries(helperScan)) {
         const rec = ctx.user(id);
@@ -130,11 +130,11 @@ async function reconcile(ctx) {
         const member = guild.members.cache.get(id);
         if (!member) continue;
         for (const f of earned)
-          if (await grantAnnounced(member, HELPER_ROLE[f], ctx,
+          if (HELPER_ROLE[f] && await grantAnnounced(member, HELPER_ROLE[f], ctx,
             `${rec.forumHelp[f]} helpful replies in #${f}`)) granted++;
       }
       ctx.save();
-      return granted ? `${granted} helper role(s) granted` : null;
+      return granted ? `${granted} mentor role(s) granted` : null;
     });
     await step('streaks', async () => {
       let changed = 0;
