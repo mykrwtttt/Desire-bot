@@ -1,9 +1,9 @@
-// Partner loop: posting in #partner (or /partner looking, or onboarding)
-// gives the looking-for-partner role; finding a partner (forum "No",
-// /partner found, ) removes the role AND closes the
-// member's open #partner posts, so mentions/prompts stop. Auto-close
-// after 7 days of no reply deliberately keeps the role: silence is not
-// "found one", and /partner found is always there to leave the loop.
+// Partner loop: posting in #partner (or picking it in onboarding)
+// gives the looking-for-partner role; finding a partner (answering
+// "No" when the bot checks in on the post) removes the role AND
+// closes the member's open #partner posts, so mentions/prompts
+// stop. Auto-close after 7 days of no reply deliberately keeps the
+// role: silence is not "found one".
 export const lookingRole = (guild, ctx) =>
   guild?.roles?.cache?.find(r => /looking for (a )?partner/i.test(r.name)) ||
   ctx.roleOf(guild, 'looking-partner');

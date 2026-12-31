@@ -1,6 +1,5 @@
 import { EmbedBuilder, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } from 'discord.js';
 import { SEP, EMBED_COLOR, AUTHOR, cleanTitle, polishedBody, channelButton, buttonRow } from '../lib/ui.js';
-import { AutomodDeleteGuard } from '../lib/logs.js';
 import { Cooldowns, NO_MENTIONS, canUseCommand, accessFor, cooldownKey } from '../lib/access.js';
 import { normalizeKey as norm } from '../lib/shared.js';
 
@@ -8,7 +7,7 @@ export { SEP };
 // Every Desire embed: author 'Desire' + bot logo, dark colour, NO date/timestamp,
 // NO footer unless explicitly asked (da: no bot name in the footer).
 export const embed = (title, description, opts = {}) => {
-  const e = new EmbedBuilder().setColor(opts.color ?? EMBED_COLOR); // no timestamp (da)
+  const e = new EmbedBuilder().setColor(EMBED_COLOR); // one color everywhere (da); no timestamp
   let desc = opts.sections ? polishedBody(opts.sections) : description;
   // Discord embed description cap: truncate instead of the
   // whole message failing to send.
@@ -57,6 +56,12 @@ export function makeContext(client, config, store, extra = {}) {
     return found;
   };
   const channelId = (guild, key) => channelOf(guild, key)?.id || config.channels[key]?.id || '';
+  // Clickable channel mention for member text (da: blue, never plain
+  // "#progress"). Unresolvable id -> plain words, never a dead #link.
+  const chanMention = (guild, key) => {
+    const id = channelId(guild, key);
+    return id ? `<#${id}>` : `the ${config.channels[key]?.name || key} channel`;
+  };
   // ctx.embed carries the bot logo automatically.
   const ctxEmbed = (title, description, opts = {}) =>
     embed(title, description, { authorIcon: client.user?.displayAvatarURL?.(), footerIcon: client.user?.displayAvatarURL?.(), ...opts });
@@ -82,12 +87,11 @@ export function makeContext(client, config, store, extra = {}) {
   const channelButtons = (guild, pairs) => buttonRow(pairs.map(([label, key]) =>
     channelButton(label, guild?.id, channelId(guild, key))));
   // Log routing: one event, one log message, one correct channel
-  // (lib/logs.js). Kinds: mod | message | join | voice | bot | transcripts.
+  // (lib/logs.js). Kinds: mod | join | bot.
   // General #logs is deleted: unknown/general events go to #bot-logs,
   // and a missing specific channel falls back to #bot-logs only.
   const LOG_KEYS = { general: 'bot-logs', mod: 'mod-logs', join: 'join-logs',
-    message: 'message-logs', voice: 'voice-logs', bot: 'bot-logs',
-    transcripts: 'transcripts' };
+    bot: 'bot-logs' };
   async function logTo(guild, kind, title, desc, opts = {}) {
     const ch = channelOf(guild, LOG_KEYS[kind] || 'bot-logs') || channelOf(guild, 'bot-logs');
     if (!ch?.isTextBased()) return null;
@@ -114,7 +118,7 @@ export function makeContext(client, config, store, extra = {}) {
   };
   const isAdmin = (member) => !!member && (isOwner(member) ||
     member.permissions?.has?.(PermissionFlagsBits.Administrator) || hasAdminRole(member));
-  // One shared cooldown store for slash, context, prefix and buttons.
+  // One shared cooldown store for slash commands and buttons.
   const cooldowns = new Cooldowns();
   const canUse = (command, member) =>
     canUseCommand(command, member, { isOwner, isStaff, hasAdminRole });
@@ -126,9 +130,7 @@ export function makeContext(client, config, store, extra = {}) {
   };
   const checkButtonCooldown = (key, seconds, userId) =>
     cooldowns.check(`button:${key}:${userId}`, seconds);
-  // Shared dedupe guards: automod/purge deletions must not also create
+  // Shared dedupe guard: automod deletions must not also create
   // ordinary message-delete logs (one event, one log message).
-  const automodDeletes = new AutomodDeleteGuard();
-  const purgeDeletes = new AutomodDeleteGuard();
-  return { client, config, ...store, ...extra, embed: ctxEmbed, SEP, buttons, channelButtons, roleOf, channelOf, channelId, log, logTo, isStaff, isOwner, isAdmin, hasAdminRole, canUse, cooldowns, checkCooldown, checkButtonCooldown, isEnabled, automodDeletes, purgeDeletes };
+  return { client, config, ...store, ...extra, embed: ctxEmbed, SEP, buttons, channelButtons, roleOf, channelOf, channelId, chanMention, log, logTo, isStaff, isOwner, isAdmin, hasAdminRole, canUse, cooldowns, checkCooldown, checkButtonCooldown, isEnabled };
 }

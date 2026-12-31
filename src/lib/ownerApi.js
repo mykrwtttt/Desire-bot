@@ -50,7 +50,7 @@ export function payloadsFrom(body) {
   const e = body.embed || (body.banner ? {} : null);
   if (e) {
     const embed = new EmbedBuilder()
-      .setColor(Number.isInteger(e.color) ? e.color : EMBED_COLOR)
+      .setColor(EMBED_COLOR) // one color everywhere (da)
       .setAuthor({ name: AUTHOR });
     if (e.title) embed.setTitle(String(e.title).slice(0, 256));
     if (e.description) embed.setDescription(String(e.description).slice(0, 4000));
@@ -105,8 +105,8 @@ export function startOwnerApi(client, config, ctx) {
       const path = new URL(req.url, 'http://x').pathname;
       if (req.method === 'GET' && path === '/latest') {
         const q = ctx.getDb().photoQueue || [];
-        return send(200, { ok: true, seq: q.length ? q[q.length-1].id : '0',
-          at: q.length ? q[q.length-1].at : 0, reason: q.length ? 'photo' : '' });
+        return send(200, { ok: true, seq: q.length ? q[q.length - 1].id : '0',
+          at: q.length ? q[q.length - 1].at : 0, reason: q.length ? 'photo' : '' });
       }
       if (req.method === 'GET' && path === '/health')
         return send(200, { ok: true, bot: client.user?.tag || null });
@@ -128,12 +128,20 @@ export function startOwnerApi(client, config, ctx) {
           const ch = g?.channels.cache.get(item.channelId);
           const msg = ch ? await ch.messages.fetch(item.msgId).catch(() => null) : null;
           if (!msg) return send(200, { ok: true, gone: true });
-          logger.info('photo-check', `verdict ${body.id} match=${!!body.match}`);
           if (body.match) {
             const ticked = await finishQuest(msg, ctx, 'progress-photo',
               item.key, body.kind || item.named, item.proofMeta);
+            // Always react on a match (da, 2026-12-31): finishQuest
+            // only reacts after a successful tick, so an already-
+            // ticked / no-item-left proof got no reaction at all.
+            await msg.react('✅').catch(() => {});
+            logger.info('photo-check',
+              `verdict ${body.id} match=true ticked=${!!ticked}`);
             return send(200, { ok: true, ticked: !!ticked });
           }
+          await msg.react('❌').catch(() => {});
+          logger.info('photo-check',
+            `verdict ${body.id} match=false ticked=false`);
           await msg.reply({ allowedMentions: { users: [item.userId] },
             content: `<@${item.userId}> this proof did not match today's quest task, so it did not count. Post a photo of today's task.` }).catch(() => {});
           return send(200, { ok: true, ticked: false });

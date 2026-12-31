@@ -1,7 +1,7 @@
 import { logger } from './lib/logger.js';
 // Desire bot — hardcoded for Desire | Self Improvement (da's server).
 // Migration to a new host = copy files + set DISCORD_TOKEN only.
-// Env vars / /setup can still override, but nothing needs setting up.
+// Env vars can still override, but nothing needs setting up.
 const env = (k, d = '') => process.env[k] || d;
 const chan = (seedEnv, name) => ({ id: env(seedEnv), name });
 const role = (seedEnv, name) => ({ id: env(seedEnv), name });
@@ -19,10 +19,7 @@ export const config = {
     cmds: chan('COMMAND_CHANNEL_ID', 'cmds'),
     'mod-logs': chan('MOD_LOG_CHANNEL_ID', 'mod-logs'),
     'join-logs': chan('JOIN_LOG_CHANNEL_ID', 'join-logs'),
-    'message-logs': chan('MESSAGE_LOG_CHANNEL_ID', 'message-logs'),
-    'voice-logs': chan('VOICE_LOG_CHANNEL_ID', 'voice-logs'),
     'bot-logs': chan('BOT_LOG_CHANNEL_ID', 'bot-logs'),
-    transcripts: chan('TRANSCRIPTS_CHANNEL_ID', 'transcripts'),
     storage: chan('STORAGE_CHANNEL_ID', 'storage'),
     help: chan('HELP_CHANNEL_ID', 'help'),
     resources: chan('RESOURCES_CHANNEL_ID', 'resources'),
@@ -40,19 +37,17 @@ export const config = {
     focus: chan('FOCUS_CHANNEL_ID', 'focus'),
     quest: chan('QUEST_CHANNEL_ID', 'quest'),
     ranks: chan('RANKS_CHANNEL_ID', 'ranks'),
-    guild: chan('GUILD_CHANNEL_ID', 'guild'),
     'ticket-category': chan('TICKET_CATEGORY_ID', '《 tickets 》'),
   },
   roles: {
-    member: role('ROLE_MEMBER_ID', 'member'),
+    'rank-e': role('ROLE_RANK_E_ID', 'rank e'),
     updates: role('ROLE_UPDATES_ID', 'updates'),
     supporter: role('ROLE_SUPPORTER_ID', 'supporter'),
     mod: role('ROLE_MOD_ID', 'mod'),
     admin: role('ROLE_ADMIN_ID', 'admin'),
     bump: role('ROLE_BUMP_ID', 'bump'),
-    'help-helper': role('ROLE_HELP_HELPER_ID', 'help helper'),
-    'resources-helper': role('ROLE_RESOURCES_HELPER_ID', 'resources helper'),
-    'partner-helper': role('ROLE_PARTNER_HELPER_ID', 'partner helper'),
+    'mentor': role('ROLE_HELP_HELPER_ID', 'mentor'),
+    'partner-guide': role('ROLE_PARTNER_HELPER_ID', 'partner guide'),
     'looking-partner': role('ROLE_LOOKING_PARTNER_ID', 'looking for partner'),
   },
   invite: env('INVITE_URL', 'https://discord.gg/ZUUQAH487w'),
