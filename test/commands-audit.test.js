@@ -156,14 +156,14 @@ function fakeCtx(db, extra = {}) {
     ...extra,
   };
 }
-const GOAL_ROLES = [['r-study', 'Study'], ['r-chess', 'Chess'],
-  ['r-coding', 'Coding'], ['r-member', 'member']];
+const GOAL_ROLES = [['r-study', 'Study'], ['r-coding', 'Coding'],
+  ['r-business', 'Business'], ['r-member', 'member']];
 
 test('da flow: onboarding roles lock goals, /quest card, self-change reverts', async () => {
   const db = { users: { u1: { xp: 0 } } };
   const ctx = fakeCtx(db);
   const guild = fakeGuild('g-audit-flow', GOAL_ROLES);
-  const member = fakeMember(guild, 'u1', ['r-study', 'r-chess', 'r-member']);
+  const member = fakeMember(guild, 'u1', ['r-study', 'r-coding', 'r-member']);
   let reply = null, deferred = false;
   const questIx = () => ({ commandName: 'quest',
     user: member.user, member, guild,
@@ -174,9 +174,9 @@ test('da flow: onboarding roles lock goals, /quest card, self-change reverts', a
   assert.equal(reply.files[0].name, 'quest-card.png');
   assert.ok(reply.files[0].attachment.length > 1000, 'quest card image');
   assert.equal(reply.content, '<@u1>');
-  assert.deepEqual(db.users.u1.game.lockedGoals, ['study', 'chess'],
+  assert.deepEqual(db.users.u1.game.lockedGoals, ['study', 'coding'],
     'goals locked from onboarding roles');
-  assert.match(reply.embeds[0].data.description, /Locked goals: Study · Chess/);
+  assert.match(reply.embeds[0].data.description, /Locked goals: Study · Coding/);
   assert.match(reply.embeds[0].data.description, /no proof, no XP/);
   const todayItems = db.users.u1.game.quests[0].items.map(i => i.text);
   assert.equal(todayItems.length, 4, '2 goals = 4 tasks');
@@ -189,7 +189,7 @@ test('da flow: onboarding roles lock goals, /quest card, self-change reverts', a
   assert.deepEqual(db.users.u1.game.quests[0].items.map(i => i.text),
     todayItems);
   assert.equal(reply.components, undefined, 'no goal picker buttons');
-  // Member re-picks onboarding answers (drops Study, adds Coding):
+  // Member re-picks onboarding answers (drops Study):
   // the GuildMemberUpdate listener reverts to the locked set.
   const handlers = {};
   game.register(fakeCtx(db, { config: { guildId: guild.id },
@@ -201,9 +201,9 @@ test('da flow: onboarding roles lock goals, /quest card, self-change reverts', a
   member.roles.cache.delete('r-study');
   member.roles.cache.set('r-coding', guild.roles.cache.get('r-coding'));
   await handlers.guildMemberUpdate(oldM, member);
-  assert.deepEqual(roleIdsOf(member), ['r-chess', 'r-member', 'r-study'],
+  assert.deepEqual(roleIdsOf(member), ['r-coding', 'r-member', 'r-study'],
     'self-change reverted to locked goal roles');
-  assert.deepEqual(db.users.u1.game.lockedGoals, ['study', 'chess'],
+  assert.deepEqual(db.users.u1.game.lockedGoals, ['study', 'coding'],
     'lock itself never moved');
   // No goals anywhere: clear message, no quest is created.
   db.users.u2 = { xp: 0 };
@@ -224,7 +224,7 @@ test('da flow: onboarding roles lock goals, /quest card, self-change reverts', a
     assert.match(out.embeds[0].description, /old card/);
     assert.match(out.embeds[0].description, /\/quest/);
   }
-  assert.deepEqual(db.users.u1.game.lockedGoals, ['study', 'chess']);
+  assert.deepEqual(db.users.u1.game.lockedGoals, ['study', 'coding']);
 });
 
 test('/quest-change: admin only, picker, role sync, today rebuild/keep', async () => {
@@ -269,7 +269,7 @@ test('/quest-change: admin only, picker, role sync, today rebuild/keep', async (
   assert.match(picker.embeds[0].description, /Current: \*\*Study\*\*/);
   const select = picker.components[0].components[0];
   assert.match(select.data.custom_id, /^questchange:select:a1:u1:\d+$/);
-  assert.equal(select.options.length, 16, 'all goals pickable by staff');
+  assert.equal(select.options.length, 8, 'all 8 goals pickable by staff');
   assert.deepEqual(select.options.filter(o => o.data.default)
     .map(o => o.data.value), ['study']);
   // Another staff member cannot drive someone else's picker.
@@ -279,27 +279,27 @@ test('/quest-change: admin only, picker, role sync, today rebuild/keep', async (
     reply: async (p) => { out = p; } }, ctx);
   assert.match(out.embeds[0].description, /another staff member/);
   assert.deepEqual(db.users.u1.game.lockedGoals, ['study']);
-  // Select Chess + Coding, then confirm: lock + roles sync,
+  // Select Business + Coding, then confirm: lock + roles sync,
   // untouched today quest rebuilds from the new goals.
   out = null;
   await game.onButton({ customId: select.data.custom_id,
-    values: ['chess', 'coding'], user: admin.user, member: admin, guild,
+    values: ['business', 'coding'], user: admin.user, member: admin, guild,
     deferUpdate: async () => {}, editReply: async (p) => { out = p; } }, ctx);
-  assert.match(out.embeds[0].description, /Chess · Coding/);
+  assert.match(out.embeds[0].description, /Business · Coding/);
   const confirm = out.components[0].components[0];
   assert.match(confirm.data.custom_id,
-    /^questchange:confirm:a1:u1:\d+:chess,coding$/);
+    /^questchange:confirm:a1:u1:\d+:business,coding$/);
   out = null;
   await game.onButton({ customId: confirm.data.custom_id,
     user: admin.user, member: admin, guild,
     deferUpdate: async () => {}, editReply: async (p) => { out = p; } }, ctx);
-  assert.match(out.embeds[0].description, /locked goals are now \*\*Chess · Coding\*\*/);
-  assert.deepEqual(db.users.u1.game.lockedGoals, ['chess', 'coding']);
-  assert.deepEqual(db.users.u1.game.goals, ['chess', 'coding'],
+  assert.match(out.embeds[0].description, /locked goals are now \*\*Business · Coding\*\*/);
+  assert.deepEqual(db.users.u1.game.lockedGoals, ['business', 'coding']);
+  assert.deepEqual(db.users.u1.game.goals, ['business', 'coding'],
     'mirror stays in sync');
-  assert.deepEqual(roleIdsOf(member), ['r-chess', 'r-coding', 'r-member'],
-    'goal roles synced: Study removed, Chess + Coding added');
-  assert.deepEqual(db.users.u1.game.quests[0].goals, ['chess', 'coding'],
+  assert.deepEqual(roleIdsOf(member), ['r-business', 'r-coding', 'r-member'],
+    'goal roles synced: Study removed, Business + Coding added');
+  assert.deepEqual(db.users.u1.game.quests[0].goals, ['business', 'coding'],
     "today's untouched quest rebuilt");
   // Started quest: lock + roles change, today stays, tomorrow new.
   const { out: picker2 } = await openPicker(admin, started);

@@ -57,8 +57,12 @@ test('rank label is plain, no prestige star (prestige removed)', () => {
 });
 
 test('locked goals win over legacy mirrors, junk goals dropped', () => {
-  assert.deepEqual(cleanGoals(['chess', 'nope', 'study', 'chess']),
-    ['study', 'chess']);
+  assert.deepEqual(cleanGoals(['coding', 'nope', 'study', 'coding']),
+    ['study', 'coding']);
+  // Legacy 16-goal names migrate onto the 8, deduped.
+  assert.deepEqual(cleanGoals(['body', 'fitness', 'exam', 'chess',
+    'discipline', 'mindfulness', 'money', 'music', 'writing']),
+    ['study', 'workout', 'business', 'reading', 'habits', 'art']);
   assert.deepEqual(cleanGoals('study'), []);
   // Locked set (onboarding / staff quest-change) is authoritative.
   assert.deepEqual(activeGoals({ game: {
@@ -66,7 +70,7 @@ test('locked goals win over legacy mirrors, junk goals dropped', () => {
     ['coding']);
   // Pre-lock records keep working from the mirror fields.
   assert.deepEqual(activeGoals({ game: { goals: ['study'] } }), ['study']);
-  assert.deepEqual(activeGoals({ game: { goal: 'chess' } }), ['chess']);
+  assert.deepEqual(activeGoals({ game: { goal: 'chess' } }), ['study']);
   assert.deepEqual(activeGoals({ game: {} }), []);
 });
 

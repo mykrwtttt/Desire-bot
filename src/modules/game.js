@@ -106,7 +106,7 @@ async function buildGoalRoleMap(guild) {
     if (!loggedUnmapped.has(`${guild.id}:${name}`)) {
       loggedUnmapped.add(`${guild.id}:${name}`);
       logger.info('onboarding',
-        `onboarding role "${name}" does not map to a quest goal — rename it after a goal (study, body, coding…) if it should set one`);
+        `onboarding role "${name}" does not map to a quest goal — rename it after a goal (study, workout, coding…) if it should set one`);
     }
   // Primary role per goal: the role staff sync adds. Prefer a
   // role named exactly after the goal, else the first mapped.

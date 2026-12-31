@@ -307,7 +307,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     assert.match(guide,new RegExp(`<#${ch}>`));
   // Quest system explained in full in the guide (da, 2026-12-30) —
   // the morning guide embed in #quest is gone, this is its home.
-  for(const c of ['daily quest — how Desire works','choices you made when you joined','they stay locked','staff can change them for you',"today's quest",'Every morning','More goals = more tasks','Total load matches your rank','SS** about 6 hours in total','no proof, no XP','+50 XP','-20 XP','15–25 XP','level you up only **once a day**','Chat gives no XP','completion bonus'])
+  for(const c of ['daily quest — how Desire works','study, workout, business, coding, reading, habits, language, art','Those picks help us make your daily tasks','they stay locked','staff can change them for you',"today's quest",'Every morning','More goals = more tasks','Total load matches your rank','SS** about 6 hours in total','no proof, no XP','+50 XP','-20 XP','15–25 XP','level you up only **once a day**','Chat gives no XP','completion bonus'])
     assert.ok(guide.includes(c),c);
   assert.doesNotMatch(guide,/coins|prestige/i); // XP only
   // Trimmed guide: every split chunk still fits Discord's 4096

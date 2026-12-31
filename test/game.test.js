@@ -33,15 +33,20 @@ test('quest reward once only, penalty once only', () => {
 test('onboarding role names map to goals by keyword', () => {
   assert.deepEqual(goalsForRoleName('Study'), ['study']);
   assert.deepEqual(goalsForRoleName('📚 Studying'), ['study']);
-  assert.deepEqual(goalsForRoleName('Board Exam'), ['exam']);
-  assert.deepEqual(goalsForRoleName('Gym / Fitness'), ['fitness']);
+  assert.deepEqual(goalsForRoleName('Board Exam'), ['study']);
+  assert.deepEqual(goalsForRoleName('Gym / Fitness'), ['workout']);
+  assert.deepEqual(goalsForRoleName('Workout'), ['workout']);
   assert.deepEqual(goalsForRoleName('Web Dev'), ['coding']);
-  assert.deepEqual(goalsForRoleName('Mental Health'), ['mindfulness']);
-  assert.deepEqual(goalsForRoleName('Chess Club'), ['chess']);
-  assert.deepEqual(goalsForRoleName('Self-Discipline'), ['discipline']);
+  assert.deepEqual(goalsForRoleName('Mental Health'), ['habits']);
+  assert.deepEqual(goalsForRoleName('Chess Club'), ['study']);
+  assert.deepEqual(goalsForRoleName('Self-Discipline'), ['habits']);
   // One role may carry two goals.
-  assert.deepEqual(goalsForRoleName('Discipline & Habits'),
-    ['habits', 'discipline']);
+  assert.deepEqual(goalsForRoleName('Study & Coding'),
+    ['study', 'coding']);
+  // The exact 8 onboarding goal names map to themselves.
+  for (const g of ['study', 'workout', 'business', 'coding',
+      'reading', 'habits', 'language', 'art'])
+    assert.deepEqual(goalsForRoleName(g), [g], g);
   // "Language learning" is language, not study too; saying study
   // outright keeps both.
   assert.deepEqual(goalsForRoleName('Language Learning'), ['language']);
@@ -55,7 +60,7 @@ test('onboarding role names map to goals by keyword', () => {
   assert.deepEqual(goalsForRoleName('member'), []);
   assert.deepEqual(goalsForRoleName(''), []);
   assert.deepEqual(goalsFromRoleNames(['Study', 'Gym', 'Study', 'member']),
-    ['study', 'fitness']);
+    ['study', 'workout']);
 });
 
 test('quest is XP only: scaling, no coin fields, revoke takes XP back', () => {
@@ -65,7 +70,7 @@ test('quest is XP only: scaling, no coin fields, revoke takes XP back', () => {
     [4, 4, 5, 6, 7, 8, 8]);
   assert.deepEqual([4, 5, 8].map(questReward),
     [{ xp: 50 }, { xp: 60 }, { xp: 90 }]);
-  const rec = { xp: 100, game: { lockedGoals: ['study', 'chess'],
+  const rec = { xp: 100, game: { lockedGoals: ['study', 'coding'],
     coins: 7 } }; // legacy coin balance: never paid into any more
   const q = questFor('u1', '2026-12-30', rec);
   assert.equal(q.items.length, 4); assert.equal(q.xp, 50);
@@ -100,26 +105,68 @@ test('quest is XP only: scaling, no coin fields, revoke takes XP back', () => {
 
 test('goals are locked: lock mirrors, locked set wins, drafts ignored', () => {
   const rec = { xp: 0, game: {} };
-  assert.deepEqual(lockGoals(rec, ['chess', 'study', 'nope', 'chess']),
-    ['study', 'chess'], 'cleaned to known goals, canonical order');
-  assert.deepEqual(lockedGoals(rec), ['study', 'chess']);
-  assert.deepEqual(rec.game.goals, ['study', 'chess'], 'mirror synced');
+  assert.deepEqual(lockGoals(rec, ['coding', 'study', 'nope', 'coding']),
+    ['study', 'coding'], 'cleaned to known goals, canonical order');
+  assert.deepEqual(lockedGoals(rec), ['study', 'coding']);
+  assert.deepEqual(rec.game.goals, ['study', 'coding'], 'mirror synced');
   assert.equal(rec.game.goal, 'study', 'legacy mirror synced');
   assert.equal(lockGoals(rec, ['nope']), null, 'empty set never locks');
-  assert.deepEqual(lockedGoals(rec), ['study', 'chess'], 'lock unchanged');
+  assert.deepEqual(lockedGoals(rec), ['study', 'coding'], 'lock unchanged');
   // Locked set beats every older/draft field a member could set.
   rec.game.draftGoals = ['coding'];
-  rec.game.nextGoals = ['coding', 'music'];
+  rec.game.nextGoals = ['business', 'art'];
   rec.game.goals = ['coding'];
-  assert.deepEqual(activeGoals(rec), ['study', 'chess']);
+  assert.deepEqual(activeGoals(rec), ['study', 'coding']);
   assert.deepEqual(questFor('u1', '2026-12-30', rec).goals,
-    ['study', 'chess']);
+    ['study', 'coding']);
   // Pre-lock records still resolve: goals mirror, then single goal.
-  assert.deepEqual(activeGoals({ game: { goals: ['music'] } }), ['music']);
+  assert.deepEqual(activeGoals({ game: { goals: ['music'] } }), ['art'],
+    'legacy music migrates to art');
   assert.deepEqual(activeGoals({ game: { goal: 'art' } }), ['art']);
   assert.deepEqual(activeGoals({ game: {} }), []);
   assert.deepEqual(cleanGoals('study'), []);
   assert.deepEqual(cleanGoals(null), []);
+});
+
+test('16-goal records migrate to 8, today quest sane', () => {
+  // Locked legacy goals merge/dedupe; XP and history untouched.
+  const rec = { xp: 500, game: { lockedGoals: ['body', 'fitness',
+    'exam', 'money'], goals: ['body'], goal: 'fitness',
+    questsDone: 9, recentTasks: ['body:E:1', 'fitness:E:1',
+      'exam:E:2'] } };
+  const q = ensureQuests(rec, 'u1', '2026-12-31')[0];
+  assert.deepEqual(rec.game.lockedGoals,
+    ['study', 'workout', 'business']);
+  assert.deepEqual(q.goals, ['study', 'workout', 'business']);
+  assert.equal(rec.xp, 500); assert.equal(rec.game.questsDone, 9);
+  assert.ok(rec.game.recentTasks.includes('workout:E:1'));
+  assert.ok(rec.game.recentTasks.includes('study:E:2'));
+  // Untouched quest issued under old goals rebuilds today.
+  const stale = { xp: 0, game: { lockedGoals: ['chess'], quests: [{
+    date: '2026-12-31', xp: 50, goals: ['chess'], items: [
+      { kind: 'body', proof: 'progress-photo', text: 'x', done: false },
+      { kind: 'chess', proof: 'progress-photo', text: 'y', done: false },
+      { kind: 'server', proof: 'focus-25', text: 'z', done: false },
+      { kind: 'discipline', proof: 'progress-photo', text: 'w',
+        done: false }] }] } };
+  const rebuilt = ensureQuests(stale, 'u2', '2026-12-31')[0];
+  assert.deepEqual(rebuilt.goals, ['study']);
+  assert.ok(rebuilt.items.every(i =>
+    ['study', 'workout', 'habits', 'server'].includes(i.kind)));
+  // Started quest keeps its items; only labels migrate.
+  const started = { xp: 0, game: { lockedGoals: ['music'], quests: [{
+    date: '2026-12-31', xp: 50, goals: ['music'], items: [
+      { kind: 'body', proof: 'progress-photo', text: 'x', done: true,
+        paidXp: 8 },
+      { kind: 'music', proof: 'progress-photo', text: 'y', done: false },
+      { kind: 'server', proof: 'focus-25', text: 'z', done: false },
+      { kind: 'mindfulness', proof: 'progress-photo', text: 'w',
+        done: false }] }] } };
+  const kept = ensureQuests(started, 'u3', '2026-12-31')[0];
+  assert.deepEqual(kept.items.map(i => i.text), ['x', 'y', 'z', 'w']);
+  assert.deepEqual(kept.items.map(i => i.kind),
+    ['workout', 'art', 'server', 'habits']);
+  assert.deepEqual(kept.goals, ['art']);
 });
 
 test('anti-cheat proof rules', () => {
@@ -143,8 +190,9 @@ test('nickname bracket rank clear', () => {
 });
 import { GOALS, QUEST_DB } from '../src/lib/game.js';
 import { welcomeCardPng, hunterCardPng } from '../src/lib/playerCard.js';
-test('16 goals, quest db every goal x rank, cards render', () => {
-  assert.equal(GOALS.length, 16);
+test('8 goals, quest db every goal x rank, cards render', () => {
+  assert.deepEqual(GOALS, ['study', 'workout', 'business', 'coding',
+    'reading', 'habits', 'language', 'art']);
   for (const g of GOALS) for (const r of ['E','D','C','B','A','S','SS'])
     assert.equal(QUEST_DB[g][r].length, 8);
   assert.equal(welcomeCardPng('mykrwt').subarray(1,4).toString(), 'PNG');
@@ -294,7 +342,7 @@ test('one daily list, reward once when all done; progress level-up once a day', 
   assert.equal(completeQuest(rec, '2026-12-30').reason, 'all-done');
   assert.equal(rec.xp, 50); // reward paid once only
   // Staff goal change cannot farm a second reward: done list kept.
-  lockGoals(rec, ['chess']);
+  lockGoals(rec, ['coding']);
   assert.equal(ensureQuests(rec, 'u1', '2026-12-30',
     { regenerate: true })[0].done, true);
   // Penalty: only when no item of the day was done.
@@ -336,7 +384,7 @@ test('one daily list, reward once when all done; progress level-up once a day', 
 });
 
 // 2026-12-30 (da): one card, mixed DO THIS list of 4 real
-// tasks — body item, goal/study bank item, one server-activity
+// tasks — workout item, goal/study bank item, one server-activity
 // item, one more bank task from another area. Proof is a small
 // note under the list, never a list task. No goal label or
 // quest-count text on the card.
@@ -348,7 +396,7 @@ test('daily list: 4 real tasks, proof as small note only', () => {
     for (const t of QUEST_DB[g][r])
       assert.doesNotMatch(t, /#help|#progress|#quest|help|mentor|teach/i, t);
   const q = questFor('u1', '2026-12-30', { xp: 0, game: { goal: 'study' } });
-  assert.equal(q.items[0].kind, 'body');
+  assert.equal(q.items[0].kind, 'workout');
   assert.ok(q.items[0].minutes >= 20);
   assert.equal(q.items[1].kind, 'study');
   assert.ok(q.totalMinutes <= 100, 'E load budget');
@@ -368,23 +416,19 @@ test('daily list: 4 real tasks, proof as small note only', () => {
   assert.equal(q.proofNote,
     'Note: post a proof photo in ﹒progress for each task — no proof, no XP');
   assert.equal(QUEST_PROOF_NOTE, q.proofNote);
-  // Only body/fitness/habits/discipline picked: a second task
-  // from the picked area, never a forced study/discipline task.
+  // Only workout/habits picked: a second task from the picked
+  // area, never a forced other-area task.
   for (const [goal, kinds] of [
-      ['body', ['body', 'habits', 'server', 'body']],
-      ['chess', ['body', 'chess', 'server', 'habits']],
-      ['habits', ['body', 'habits', 'server', 'habits']],
-      ['discipline', ['body', 'discipline', 'server', 'discipline']],
-      ['mindfulness', ['body', 'mindfulness', 'server', 'habits']],
-      ['fitness', ['fitness', 'habits', 'server', 'fitness']]]) {
+      ['workout', ['workout', 'habits', 'server', 'workout']],
+      ['coding', ['workout', 'coding', 'server', 'habits']],
+      ['habits', ['workout', 'habits', 'server', 'habits']]]) {
     const qq = questFor('u1', '2026-12-30', { xp: 0, game: { goal } });
-    // Filler area rotates habits/discipline for mixed lists.
     assert.equal(qq.items[0].kind, kinds[0], goal);
     assert.equal(qq.items[2].kind, 'server', goal);
-    if (['body', 'fitness'].includes(goal))
+    if (goal === 'workout')
       assert.ok(EXTRA_GOALS.includes(qq.items[1].kind), goal);
     else assert.equal(qq.items[1].kind, kinds[1], goal);
-    if (['body', 'habits', 'discipline', 'fitness'].includes(goal))
+    if (['workout', 'habits'].includes(goal))
       assert.equal(qq.items[3].kind, kinds[3], goal);
     else assert.ok(EXTRA_GOALS.includes(qq.items[3].kind), goal);
     assert.equal(new Set(qq.items.map(i => i.text)).size, 4, goal);
@@ -403,31 +447,31 @@ test('daily list: 4 real tasks, proof as small note only', () => {
   }
   assert.deepEqual([...seen].sort(),
     ['focus-25', 'help-reply', 'progress-reply']);
-  assert.ok(extraSeen.size >= 2, [...extraSeen].join(',')); // 4th area rotates
+  assert.deepEqual([...extraSeen], ['habits']); // 4th area is habits
   // Multi-goal locked set: bank slots rotate through every
   // locked goal; draft/next-goal fields change nothing.
-  const multi = { xp: 0, game: { lockedGoals: ['study', 'chess', 'coding'],
-    goal: 'study', nextGoals: ['music'], draftGoals: ['art'] } };
+  const multi = { xp: 0, game: { lockedGoals: ['study', 'business', 'coding'],
+    goal: 'study', nextGoals: ['art'], draftGoals: ['art'] } };
   const kindsSeen = new Set();
   for (let d = 0; d < 14; d++) {
     const date = new Date(Date.UTC(2027, 0, 1 + d)).toISOString().slice(0, 10);
     const day = questFor('u1', date, multi);
-    assert.deepEqual(day.goals, ['study', 'chess', 'coding']);
+    assert.deepEqual(day.goals, ['study', 'business', 'coding']);
     assert.equal(day.items.length, 5); // 3 goals = 5 tasks
     assert.equal(day.xp, 60);
     assert.equal(new Set(day.items.map(i => i.kind)).size, 5);
     day.items.forEach(i => kindsSeen.add(i.kind));
   }
-  for (const g of ['study', 'chess', 'coding'])
+  for (const g of ['study', 'business', 'coding'])
     assert.ok(kindsSeen.has(g), `${g} gets its turn`);
   // Staff lock change: an untouched today list rebuilds from the
   // new goals; a started list is kept and new goals start tomorrow.
   const untouched = { xp: 0, game: { lockedGoals: ['study'] } };
   ensureQuests(untouched, 'u5', '2026-12-30');
-  lockGoals(untouched, ['chess', 'coding']);
+  lockGoals(untouched, ['business', 'coding']);
   const rebuilt = ensureQuests(untouched, 'u5', '2026-12-30')[0];
-  assert.deepEqual(rebuilt.goals, ['chess', 'coding']);
-  assert.ok(rebuilt.items.some(i => i.kind === 'chess'));
+  assert.deepEqual(rebuilt.goals, ['business', 'coding']);
+  assert.ok(rebuilt.items.some(i => i.kind === 'business'));
   const startedRec = { xp: 0, game: { lockedGoals: ['study'] } };
   const startedQ = ensureQuests(startedRec, 'u6', '2026-12-30')[0];
   completeQuest(startedRec, '2026-12-30', 'progress-photo');
@@ -441,7 +485,7 @@ test('daily list: 4 real tasks, proof as small note only', () => {
     ['coding'], 'new locked goals from tomorrow');
   // Old-format stored quests convert: done items stay done, a
   // fully done old day pays nothing again.
-  const old = { xp: 0, game: { goal: 'body', questsDone: 0, quests: [
+  const old = { xp: 0, game: { goal: 'workout', questsDone: 0, quests: [
     { date: '2026-12-30', slot: 0, done: true, type: 'photo' },
     { date: '2026-12-30', slot: 1, done: true, type: 'help' },
     { date: '2026-12-30', slot: 2, done: true, type: 'reply' },
@@ -503,9 +547,9 @@ test('quest bank coverage, scaling, rotation without repeats', () => {
     assert.equal(new Set(pool.map(t => t.text)).size, 8);
     total += pool.length;
   }
-  assert.equal(total, 16 * 7 * 8);
+  assert.equal(total, 8 * 7 * 8);
   // Difficulty scales with rank for every goal; study 1h -> 6h,
-  // body 30min light -> 2h split hard training.
+  // workout 30min light -> 2h split hard training.
   for (const g of GOALS) {
     const mins = ranks.map(r => QUEST_BANK[g][r][0].minutes);
     assert.deepEqual(mins, [...mins].sort((a, b) => a - b), g);
@@ -515,26 +559,26 @@ test('quest bank coverage, scaling, rotation without repeats', () => {
   assert.equal(QUEST_BANK.study.SS[0].minutes, 360);
   assert.match(QUEST_BANK.study.E[0].text, /1 hour/);
   assert.match(QUEST_BANK.study.SS[0].text, /6 hours/);
-  assert.equal(QUEST_BANK.body.E[0].minutes, 30);
-  assert.equal(QUEST_BANK.body.SS[0].minutes, 120);
-  // Rotation: 30 days at E rank study, the study and body tasks
+  assert.equal(QUEST_BANK.workout.E[0].minutes, 30);
+  assert.equal(QUEST_BANK.workout.SS[0].minutes, 120);
+  // Rotation: 30 days at E rank study, the study and workout tasks
   // never repeat within any 8 days in a row; a task returns only
   // once its pool is exhausted, least-recent first.
   const rec = { xp: 0, game: { goal: 'study', questsDone: 0 } };
-  const ids = [], bodyIds = [];
+  const ids = [], workoutIds = [];
   for (let d = 0; d < 30; d++) {
     const date = new Date(Date.UTC(2027, 0, 1 + d)).toISOString().slice(0, 10);
     const q = ensureQuests(rec, 'u1', date)[0];
-    ids.push(q.items[1].taskId); bodyIds.push(q.items[0].taskId);
+    ids.push(q.items[1].taskId); workoutIds.push(q.items[0].taskId);
     // Same day again: identical list, history not re-recorded.
     const hist = [...rec.game.recentTasks];
     assert.deepEqual(ensureQuests(rec, 'u1', date)[0].items.map(i => i.taskId),
       q.items.map(i => i.taskId));
     assert.deepEqual(rec.game.recentTasks, hist);
   }
-  for (let i = 0; i + 8 <= bodyIds.length; i++)
-    assert.equal(new Set(bodyIds.slice(i, i + 8)).size, 8,
-      `body repeat inside rotation window at ${i}`);
+  for (let i = 0; i + 8 <= workoutIds.length; i++)
+    assert.equal(new Set(workoutIds.slice(i, i + 8)).size, 8,
+      `workout repeat inside rotation window at ${i}`);
   assert.equal(new Set(ids.slice(0, 8)).size, 8); // full pool first
   for (let i = 0; i + 8 <= ids.length; i++)
     assert.equal(new Set(ids.slice(i, i + 8)).size, 8,
@@ -545,7 +589,7 @@ test('quest bank coverage, scaling, rotation without repeats', () => {
   const recent = ['study:E:3'];
   assert.notEqual(pickBankTask(QUEST_BANK.study.D, recent, 3).index, 3);
   // Regeneration cannot bring the replaced task back.
-  const sw = { xp: 0, game: { goal: 'body', questsDone: 0 } };
+  const sw = { xp: 0, game: { goal: 'workout', questsDone: 0 } };
   const first = ensureQuests(sw, 'u2', '2027-02-01')[0];
   const again = ensureQuests(sw, 'u2', '2027-02-01',
     { regenerate: true })[0];
@@ -624,7 +668,7 @@ test('plain /profile: hunter card only, stale edit/shop buttons dead', async () 
   assert.equal(welcomeCardPng({ username: 'mykrwt' })
     .subarray(1, 4).toString(), 'PNG');
   assert.equal(hunterCardPng({ username: 'mykrwt', level: 5, rank: 'D',
-    goals: ['study', 'chess'], questsDone: 12 })
+    goals: ['study', 'coding'], questsDone: 12 })
     .subarray(1, 4).toString(), 'PNG');
   const db = { users: {
     u1: { xp: 300, game: { lockedGoals: ['study'], questsDone: 3,

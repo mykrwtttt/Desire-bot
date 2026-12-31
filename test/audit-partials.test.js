@@ -194,7 +194,7 @@ test('empty state shape and card text without tofu boxes', () => {
 test('cards: Hindi name, SS rank, not-started, 8-task height', () => {
   for (const png of [
     hunterCardPng({ username: 'नमस्ते दुनिया', level: 90, rank: 'SS',
-      goals: ['study', 'fitness'], questsDone: 12 }),
+      goals: ['study', 'workout'], questsDone: 12 }),
     hunterCardPng({ username: 'newmember', notStarted: true }),
     questCardPng({ username: 'नमस्ते', rank: 'SS',
       lines: Array.from({ length: 8 }, (_, i) =>
