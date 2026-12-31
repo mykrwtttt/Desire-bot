@@ -25,5 +25,5 @@ export function createSemaphore(max = 2) {
     stats: () => ({ active, waiting: waiters.length, max }),
   };
 }
-const renderSlots = createSemaphore(2);
+const renderSlots = createSemaphore(4);
 export const withRenderSlot = (fn) => renderSlots.run(fn);

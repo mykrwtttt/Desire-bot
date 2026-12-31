@@ -132,6 +132,17 @@ export default {
     if (st.mentions.length > 9 && mentionCount > 0 &&
         !reasons.some(r => r.startsWith('mention spam')))
       reasons.push('mention spam (repeated mentions)');
+    // Progress is photo/video only (da, 2026-12-31): text-only
+    // messages are deleted and the member gets a simple DM.
+    const progId = ctx.channelId?.(msg.guild, 'progress');
+    const atts = [...(msg.attachments?.values?.() || [])];
+    const hasMedia = atts.some(a => /^(image|video)\//.test(a.contentType || '') ||
+      /\.(png|jpe?g|webp|gif|mp4|mov|webm)$/i.test(a.name || ''));
+    if (progId && msg.channel.id === progId && !hasMedia && !isStaff(msg.member)) {
+      queueDelete(ctx, msg, ['progress is photo/video only']);
+      msg.author.send('Sending messages in #progress is not allowed. That channel is only for proof photos and videos.').catch(() => {});
+      return false;
+    }
     if (isFlooding(st.times, now)) reasons.push('message flood');
     if (st.dup >= 2) reasons.push('repeated same message');
     deleteScheduler.recordDetection(performance.now() - started);
