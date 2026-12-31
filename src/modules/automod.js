@@ -138,7 +138,7 @@ export default {
     const atts = [...(msg.attachments?.values?.() || [])];
     const hasMedia = atts.some(a => /^(image|video)\//.test(a.contentType || '') ||
       /\.(png|jpe?g|webp|gif|mp4|mov|webm)$/i.test(a.name || ''));
-    if (progId && msg.channel.id === progId && !hasMedia && !isStaff(msg.member)) {
+    if (progId && msg.channel.id === progId && !hasMedia) {
       queueDelete(ctx, msg, ['progress is photo/video only']);
       msg.author.send('Sending messages in #progress is not allowed. That channel is only for proof photos and videos.').catch(() => {});
       return false;
