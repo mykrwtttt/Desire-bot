@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rankForLevel, questFor, completeQuest, applyPenalty, awardCoins,
-  buyPerk, createGuild, joinGuild, leaveGuild, renameGuild,
-  deleteGuild, kickGuildMember, transferGuild, guildInviteBlock,
-  guildInviteState, GUILD_INVITE_TTL_MS,
+import { rankForLevel, questFor, completeQuest, applyPenalty,
+  revokeQuestItem, goalsForRoleName, goalsFromRoleNames,
+  lockGoals, lockedGoals, activeGoals, cleanGoals,
+  questTaskCount, questReward,
   helpProofOk, replyProofOk } from '../src/lib/game.js';
 import { normalizeName, STRUCTURE } from '../src/lib/structure.js';
 
@@ -30,110 +30,96 @@ test('quest reward once only, penalty once only', () => {
   assert.equal(rec2.xp, 0);
   assert.equal(applyPenalty(rec2, '2026-12-30').ok, false);
 });
-test('coins cooldown and shop', () => {
-  const rec = {};
-  assert.equal(awardCoins(rec, 'bump', 1000).ok, true);
-  assert.equal(awardCoins(rec, 'bump', 2000).ok, false);
-  assert.equal(buyPerk(rec, 'bio', 'hi').ok, false); // only 10 coins
-  rec.game.coins = 150;
-  assert.equal(buyPerk(rec, 'bio', 'boards 2027').ok, true);
-  assert.equal(rec.game.card.bio, 'boards 2027');
-  assert.equal(buyPerk(rec, 'photo', 'http://x').ok, false);
-});
-test('guild create join leave, one guild only', () => {
-  const db = { users: {}, guilds: {} };
-  const a = {}, b = {};
-  assert.equal(createGuild(db, 'u1', 'Night Owls', a).ok, true);
-  assert.equal(createGuild(db, 'u1', 'Other', a).ok, false);
-  assert.equal(joinGuild(db, 'u2', 'night owls', b).ok, true);
-  assert.equal(leaveGuild(db, 'u1', a).ok, true);
-  assert.equal(db.guilds['night owls'].leader, 'u2');
-});
-test('guild guards: every blocked case has a clear reason', () => {
-  const db = { users: {}, guilds: {} };
-  const mk = (id) => (db.users[id] = { xp: 0, game: {} });
-  const a = mk('a'), b = mk('b'), c = mk('c'), d = mk('d');
-  createGuild(db, 'a', 'Night Owls', a);
-  createGuild(db, 'c', 'Solo Club', c);
-  // Already in a guild: create another / join another / rejoin own.
-  let r = createGuild(db, 'a', 'Second Guild', a);
-  assert.equal(r.reason, 'already-in-other');
-  assert.equal(r.current, 'Night Owls');
-  r = joinGuild(db, 'a', 'solo club', a);
-  assert.equal(r.reason, 'already-in-other');
-  assert.equal(r.current, 'Night Owls');
-  assert.equal(joinGuild(db, 'a', 'night owls', a).reason,
-    'already-in-that');
-  assert.equal(joinGuild(db, 'b', 'nope guild', b).reason, 'not-found');
-  // Invite blocks: same guild, other guild, full guild, free member.
-  joinGuild(db, 'b', 'night owls', b);
-  const owls = db.guilds['night owls'];
-  assert.equal(guildInviteBlock(db, owls, 'b').reason,
-    'already-in-that');
-  r = guildInviteBlock(db, owls, 'c');
-  assert.equal(r.reason, 'already-in-other');
-  assert.equal(r.current, 'Solo Club');
-  assert.equal(guildInviteBlock(db, owls, 'd'), null);
-  owls.members = Array.from({ length: 5 }, (_, i) => `m${i}`);
-  owls.members[0] = 'a'; owls.members[1] = 'b';
-  assert.equal(guildInviteBlock(db, owls, 'd').reason, 'full');
-  r = joinGuild(db, 'd', 'night owls', d);
-  assert.equal(r.reason, 'full'); assert.equal(r.position, 1);
-  owls.members = ['a', 'b'];
-  // Not in a guild / not leader / self / non-member.
-  assert.equal(leaveGuild(db, 'd', d).reason, 'not-in-guild');
-  assert.equal(renameGuild(db, 'd', 'New Name', d).reason,
-    'not-in-guild');
-  assert.equal(deleteGuild(db, 'd', d).reason, 'not-in-guild');
-  assert.equal(kickGuildMember(db, 'd', 'a', d).reason, 'not-in-guild');
-  assert.equal(transferGuild(db, 'd', 'a', d).reason, 'not-in-guild');
-  r = renameGuild(db, 'b', 'Day Owls', b);
-  assert.equal(r.reason, 'leader-only');
-  assert.equal(r.guildName, 'Night Owls');
-  assert.equal(deleteGuild(db, 'b', b).reason, 'leader-only');
-  assert.equal(kickGuildMember(db, 'b', 'a', b).reason, 'leader-only');
-  assert.equal(transferGuild(db, 'b', 'a', b).reason, 'leader-only');
-  assert.equal(kickGuildMember(db, 'a', 'a', a).reason,
-    'cannot-kick-self');
-  assert.equal(transferGuild(db, 'a', 'a', a).reason,
-    'cannot-transfer-self');
-  assert.equal(kickGuildMember(db, 'a', 'c', a).reason, 'not-member');
-  assert.equal(transferGuild(db, 'a', 'c', a).reason, 'not-member');
+test('onboarding role names map to goals by keyword', () => {
+  assert.deepEqual(goalsForRoleName('Study'), ['study']);
+  assert.deepEqual(goalsForRoleName('📚 Studying'), ['study']);
+  assert.deepEqual(goalsForRoleName('Board Exam'), ['exam']);
+  assert.deepEqual(goalsForRoleName('Gym / Fitness'), ['fitness']);
+  assert.deepEqual(goalsForRoleName('Web Dev'), ['coding']);
+  assert.deepEqual(goalsForRoleName('Mental Health'), ['mindfulness']);
+  assert.deepEqual(goalsForRoleName('Chess Club'), ['chess']);
+  assert.deepEqual(goalsForRoleName('Self-Discipline'), ['discipline']);
+  // One role may carry two goals.
+  assert.deepEqual(goalsForRoleName('Discipline & Habits'),
+    ['habits', 'discipline']);
+  // "Language learning" is language, not study too; saying study
+  // outright keeps both.
+  assert.deepEqual(goalsForRoleName('Language Learning'), ['language']);
+  assert.deepEqual(goalsForRoleName('Language + Study'),
+    ['study', 'language']);
+  // Whole-word matching: no match inside other words, and
+  // non-goal roles map to nothing.
+  assert.deepEqual(goalsForRoleName('Smart'), []);
+  assert.deepEqual(goalsForRoleName('already'), []);
+  assert.deepEqual(goalsForRoleName('rank E'), []);
+  assert.deepEqual(goalsForRoleName('member'), []);
+  assert.deepEqual(goalsForRoleName(''), []);
+  assert.deepEqual(goalsFromRoleNames(['Study', 'Gym', 'Study', 'member']),
+    ['study', 'fitness']);
 });
 
-test('guild invite button states: expired/accepted/declined/etc', () => {
-  const db = { users: {}, guilds: {}, guildInvites: {} };
-  const mk = (id) => (db.users[id] = { xp: 0, game: {} });
-  const a = mk('a'), b = mk('b'), c = mk('c');
-  createGuild(db, 'a', 'Night Owls', a);
-  createGuild(db, 'c', 'Solo Club', c);
-  const inv = (over = {}) => ({ guildKey: 'night owls',
-    guildName: 'Night Owls', inviterId: 'a', inviteeId: 'b',
-    createdAt: Date.now(), status: 'pending', ...over });
-  assert.equal(guildInviteState(db, null, 'b', b).reason,
-    'invite-not-found');
-  assert.equal(guildInviteState(db, inv(), 'a', a).reason,
-    'not-invitee');
-  assert.equal(guildInviteState(db,
-    inv({ status: 'accepted' }), 'b', b).reason, 'invite-accepted');
-  assert.equal(guildInviteState(db,
-    inv({ status: 'declined' }), 'b', b).reason, 'invite-declined');
-  assert.equal(guildInviteState(db,
-    inv({ createdAt: Date.now() - GUILD_INVITE_TTL_MS - 1 }),
-    'b', b).reason, 'invite-expired');
-  assert.equal(guildInviteState(db,
-    inv({ guildKey: 'gone guild', guildName: 'Gone' }), 'b', b)
-    .reason, 'guild-gone');
-  // Invitee in another guild / already in this guild / free.
-  b.game.guild = 'solo club';
-  let r = guildInviteState(db, inv(), 'b', b);
-  assert.equal(r.reason, 'already-in-other');
-  assert.equal(r.current, 'Solo Club');
-  b.game.guild = 'night owls';
-  assert.equal(guildInviteState(db, inv(), 'b', b).reason,
-    'already-in-that');
-  b.game.guild = null;
-  assert.equal(guildInviteState(db, inv(), 'b', b).ok, true);
+test('quest is XP only: scaling, no coin fields, revoke takes XP back', () => {
+  // 1-2 goals = 4 tasks, then +1 per goal up to 8; reward is
+  // +50 XP at 4 tasks, +10 XP per extra task, nothing else.
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 16].map(questTaskCount),
+    [4, 4, 5, 6, 7, 8, 8]);
+  assert.deepEqual([4, 5, 8].map(questReward),
+    [{ xp: 50 }, { xp: 60 }, { xp: 90 }]);
+  const rec = { xp: 100, game: { lockedGoals: ['study', 'chess'],
+    coins: 7 } }; // legacy coin balance: never paid into any more
+  const q = questFor('u1', '2026-12-30', rec);
+  assert.equal(q.items.length, 4); assert.equal(q.xp, 50);
+  assert.equal('coins' in q, false);
+  assert.ok(q.items.every(i => !('coins' in i) && !('paidCoins' in i)));
+  rec.game.quests = [q];
+  let last;
+  for (let i = 0; i < 4; i++) {
+    last = completeQuest(rec, '2026-12-30');
+    assert.equal('coins' in last, false);
+    assert.equal('totalCoins' in last, false);
+  }
+  assert.equal(last.complete, true); assert.equal(last.totalXp, 50);
+  assert.equal(rec.xp, 150); assert.equal(rec.game.coins, 7,
+    'legacy coins untouched');
+  // Proof deleted: that task un-ticks and its paid share (plus
+  // the completion bonus on the finishing task) comes back off.
+  const paid = last.item.paidXp;
+  const r = revokeQuestItem(rec, q, last.item);
+  assert.equal(r.ok, true); assert.equal(r.xp, paid);
+  assert.equal(rec.xp, 150 - paid);
+  assert.equal(last.item.done, false); assert.equal(q.done, false);
+  assert.equal(rec.game.questsDone, 0);
+  assert.equal(revokeQuestItem(rec, q, last.item).ok, false,
+    'cannot revoke twice');
+  // Floor at zero: revoking never makes XP negative.
+  rec.xp = 3;
+  const doneItem = q.items.find(i => i.done);
+  revokeQuestItem(rec, q, doneItem);
+  assert.equal(rec.xp, 0);
+});
+
+test('goals are locked: lock mirrors, locked set wins, drafts ignored', () => {
+  const rec = { xp: 0, game: {} };
+  assert.deepEqual(lockGoals(rec, ['chess', 'study', 'nope', 'chess']),
+    ['study', 'chess'], 'cleaned to known goals, canonical order');
+  assert.deepEqual(lockedGoals(rec), ['study', 'chess']);
+  assert.deepEqual(rec.game.goals, ['study', 'chess'], 'mirror synced');
+  assert.equal(rec.game.goal, 'study', 'legacy mirror synced');
+  assert.equal(lockGoals(rec, ['nope']), null, 'empty set never locks');
+  assert.deepEqual(lockedGoals(rec), ['study', 'chess'], 'lock unchanged');
+  // Locked set beats every older/draft field a member could set.
+  rec.game.draftGoals = ['coding'];
+  rec.game.nextGoals = ['coding', 'music'];
+  rec.game.goals = ['coding'];
+  assert.deepEqual(activeGoals(rec), ['study', 'chess']);
+  assert.deepEqual(questFor('u1', '2026-12-30', rec).goals,
+    ['study', 'chess']);
+  // Pre-lock records still resolve: goals mirror, then single goal.
+  assert.deepEqual(activeGoals({ game: { goals: ['music'] } }), ['music']);
+  assert.deepEqual(activeGoals({ game: { goal: 'art' } }), ['art']);
+  assert.deepEqual(activeGoals({ game: {} }), []);
+  assert.deepEqual(cleanGoals('study'), []);
+  assert.deepEqual(cleanGoals(null), []);
 });
 
 test('anti-cheat proof rules', () => {
@@ -145,7 +131,9 @@ test('anti-cheat proof rules', () => {
 test('emoji channel names normalize, quest channel in structure', () => {
   assert.equal(normalizeName('📜・rules'), 'rules');
   const names = STRUCTURE.flatMap(g => g.channels.map(c => c.name));
-  assert.ok(names.includes('quest') && names.includes('guild') && !names.includes('guilds'));
+  assert.ok(names.includes('quest'));
+  assert.ok(!names.includes('guild') && !names.includes('guilds'),
+    'guild channel left the structure with guilds');
   assert.equal(new Set(names).size, names.length);
 });
 import { nicknameWithRank } from '../src/lib/game.js';
@@ -155,7 +143,7 @@ test('nickname bracket rank clear', () => {
 });
 import { GOALS, QUEST_DB } from '../src/lib/game.js';
 import { welcomeCardPng, hunterCardPng } from '../src/lib/playerCard.js';
-test('quest buttons 12 goals, quest db every goal x rank, cards render', () => {
+test('16 goals, quest db every goal x rank, cards render', () => {
   assert.equal(GOALS.length, 16);
   for (const g of GOALS) for (const r of ['E','D','C','B','A','S','SS'])
     assert.equal(QUEST_DB[g][r].length, 8);
@@ -163,56 +151,53 @@ test('quest buttons 12 goals, quest db every goal x rank, cards render', () => {
   assert.equal(hunterCardPng({username:'mykrwt',level:5,rank:'D'}).subarray(1,4).toString(), 'PNG');
 });
 
-test('quest button acknowledges before slow work', async () => {
+test('stale picker/shop/guild buttons answer, change nothing', async () => {
   const game = (await import('../src/modules/game.js')).default;
-  const order = [];
-  const rec = {};
-  const ctx = { user: () => rec, save: () => order.push('save'),
+  const rec = { xp: 0, game: { lockedGoals: ['study'] } };
+  const ctx = { user: () => rec, save: () => {},
     buttons: (...rows) => rows,
     embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
-    getDb: () => ({ users: {} }) };
-  let legacyReply = null;
-  const ix = { customId: 'quest:goal:exam', user: { id: 'u9', username: 'mykrwt' },
-    member: null,
-    reply: async (p) => { legacyReply = p; },
-    deferUpdate: async () => order.push('defer'),
-    editReply: async (p) => { order.push('edit'); } };
-  assert.equal(await game.onButton(ix, ctx), true);
-  // Owner-less legacy buttons are dead: nothing toggles.
-  assert.match(JSON.stringify(legacyReply), /old quest card/);
-  assert.deepEqual(rec.game?.draftGoals || [], []);
+    getDb: () => ({ users: { u9: rec } }) };
+  for (const customId of ['quest:goal:exam', 'quest:goal:exam:u9',
+      'quest:start:u9', 'quest:today:u9', 'shop:buy:bio:u9',
+      'guild:join:night-owls:u9', 'guildinvite:accept:x:u9']) {
+    let out = null;
+    const ix = { customId, user: { id: 'u9', username: 'mykrwt' },
+      member: null, reply: async (pl) => { out = pl; } };
+    assert.equal(await game.onButton(ix, ctx), true, customId);
+    assert.equal(out.flags, 64, 'ephemeral');
+    assert.match(out.embeds[0].description, /old card/, customId);
+    assert.match(out.embeds[0].description, /\/quest/, customId);
+  }
+  assert.deepEqual(rec.game.lockedGoals, ['study'], 'lock untouched');
+  assert.equal(rec.game.draftGoals, undefined, 'no picker state created');
+  // Unknown buttons are not claimed by the game module.
+  assert.equal(await game.onButton({ customId: 'ui:profile:u9',
+    user: { id: 'u9' }, member: null,
+    reply: async () => {} }, ctx), false);
 });
 
-import { shopPayload, leaderboardPayload, guildPayload } from '../src/lib/systemPages.js';
-test('system pages: da panels, arrows, purchase per item', async () => {
+import { leaderboardPayload } from '../src/lib/systemPages.js';
+test('system pages: leaderboard panel + pagination', async () => {
   const ctx = { embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
     buttons: (...r) => r,
     client: { users: { cache: new Map([['u1', { username: 'mykrwt' }]]),
       fetch: async (id) => ({ username: id }) } } };
-  const shop1 = await shopPayload(ctx, 120, 0, { ownerId: 'u1', owned: ['bio'] });
-  const shop2 = await shopPayload(ctx, 120, 1, { ownerId: 'u1' });
-  assert.equal(shop1.files[0].name, 'shop.png'); // purple frame card
-  assert.equal(shop1.files[0].attachment.subarray(1, 4).toString(), 'PNG');
-  assert.equal(shop1.components[0][0].label, 'Edit Card bio (free)');
-  assert.equal(shop1.components[0][0].customId, 'shop:buy:bio:u1');
-  assert.equal(shop2.components[0][0].label, 'Purchase Card ring');
-  assert.equal(shop1.embeds[0].image, 'attachment://shop.png');
-  assert.match(shop1.embeds[0].footer, /Your coins: 120/);
   const db = { users: Object.fromEntries(Array.from({ length: 7 },
     (_, i) => [`u${i + 1}`, { xp: 100 - i }])) };
+  const lb1 = await leaderboardPayload(ctx, db, 'u1', 0);
+  assert.equal(lb1.components[0][1].label, 'Page 1 of 2'); // 5 rows/page
+  assert.deepEqual(lb1.files.map(f => f.name), ['leaderboard.png']);
+  assert.equal(lb1.embeds[0].image, 'attachment://leaderboard.png');
+  assert.match(lb1.embeds[0].footer, /Your position: #1 of 7/);
   const lb2 = await leaderboardPayload(ctx, db, 'u1', 1);
-  assert.equal(lb2.components[0][1].label, 'Page 2 of 2'); // 5 rows/page
+  assert.equal(lb2.components[0][1].label, 'Page 2 of 2');
+  assert.deepEqual(lb2.attachments, [], 'old attachment cleared on edit');
   assert.deepEqual(lb2.files.map(f => f.name), ['leaderboard.png']);
-  assert.equal(lb2.embeds[0].image, 'attachment://leaderboard.png');
-  const gp = await guildPayload(ctx, db,
-    { name: 'Night Owls', leader: 'u1', members: ['u1', 'u2'] });
-  assert.deepEqual(gp.files.map(f => f.name), ['guild-info.png']);
-  assert.equal(gp.embeds[0].image, 'attachment://guild-info.png');
 });
 
-// 2026-12-29 port onto quest/shop v2: progress-photo-only message XP
-// (chat no XP, quest rewards kept), ranks card, leaderboard/shop
-// pagination header reuse. One merged block.
+// Progress-photo-only message XP (chat no XP, quest rewards
+// kept), ranks channel lookup, leaderboard pagination.
 import { isProgressXpPost, XP_DAILY_GAIN_CAP } from '../src/lib/xp.js';
 import levelsModule from '../src/modules/levels.js';
 import { findRanksChannel } from '../src/modules/ranks.js';
@@ -253,25 +238,17 @@ test('progress-photo XP + ranks card + panel pagination', async () => {
     [{ name: 'win2.png', size: 11, contentType: 'image/png' }], ''), ctx);
   assert.equal(rec.xp, after); // 60s cooldown
 
-  // Panel pagination (2026-12-30): one embed image per page,
-  // old attachment cleared on edit, no header hosting/storage.
+  // Leaderboard pagination: one embed image per page, old
+  // attachment cleared on edit.
   const pageCtx = { embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
     buttons: (...r) => r,
     client: { users: { cache: new Map(), fetch: async (id) => ({ username: id }) } } };
-  const shopPage2 = await shopPayload(pageCtx, 120, 1, { ownerId: 'u1' });
-  assert.deepEqual(shopPage2.attachments, []);
-  assert.deepEqual(shopPage2.files.map(f => f.name), ['shop.png']);
-  assert.equal(shopPage2.embeds[0].image, 'attachment://shop.png');
   const db = { users: Object.fromEntries(Array.from({ length: 7 },
     (_, i) => [`u${i + 1}`, { xp: 100 - i }])) };
   const lbPage2 = await leaderboardPayload(pageCtx, db, 'u1', 1);
   assert.deepEqual(lbPage2.attachments, []);
   assert.deepEqual(lbPage2.files.map(f => f.name), ['leaderboard.png']);
   assert.match(lbPage2.embeds[0].footer, /Your position: #1 of 7/);
-  const guildInfo = await guildPayload(pageCtx, db,
-    { name: 'Night Owls', leader: 'u1', members: ['u1', 'u2'] });
-  assert.deepEqual(guildInfo.files.map(f => f.name), ['guild-info.png']);
-  assert.deepEqual(guildInfo.components, []);
 
   // Ranks channel lookup (announcements only, no pinned card).
   const ranksCh = { id: 'r1', name: '﹒ranks', isTextBased: () => true };
@@ -282,14 +259,15 @@ test('progress-photo XP + ranks card + panel pagination', async () => {
     { channelOf: () => null }), null);
 });
 
-// 2026-12-30 (da): ONE quest card a day with a mixed DO THIS
-// list; +50 XP / +20 coins total, paid once when the whole list
-// is done. Progress photos level up only once per IST day.
+// ONE quest card a day with a mixed DO THIS list; +50 XP total
+// (XP only), paid once when the whole list is done. Progress
+// photos level up only once per IST day.
 import { QUEST_DAILY_CAP, questsFor, ensureQuests } from '../src/lib/game.js';
 import { applyProgressXp, progressXpCapped, xpForLevel } from '../src/lib/xp.js';
 test('one daily list, reward once when all done; progress level-up once a day', () => {
   assert.equal(QUEST_DAILY_CAP, 1);
-  const rec = { xp: 0, game: { goal: 'study', coins: 0, questsDone: 0 } };
+  const rec = { xp: 0, game: { lockedGoals: ['study'], coins: 7,
+    questsDone: 0 } }; // legacy coins stay untouched
   const quests = ensureQuests(rec, 'u1', '2026-12-30');
   assert.equal(quests.length, 1);
   const q = quests[0];
@@ -309,22 +287,23 @@ test('one daily list, reward once when all done; progress level-up once a day', 
   const serverProof = q.items[2].proof;
   const r3 = completeQuest(rec, '2026-12-30', serverProof);
   assert.equal(r3.complete, true);
-  assert.equal(r3.xp, 26); assert.equal(r3.coins, 11);
-  assert.equal(r3.totalXp, 50); assert.equal(r3.totalCoins, 20);
-  assert.equal(rec.xp, 50); assert.equal(rec.game.coins, 20);
+  assert.equal(r3.xp, 26); assert.equal('coins' in r3, false);
+  assert.equal(r3.totalXp, 50); assert.equal('totalCoins' in r3, false);
+  assert.equal(rec.xp, 50); assert.equal(rec.game.coins, 7,
+    'XP only: legacy coin balance never grows');
   assert.equal(completeQuest(rec, '2026-12-30').reason, 'all-done');
   assert.equal(rec.xp, 50); // reward paid once only
-  // Goal switch cannot farm a second reward: done list is kept.
-  rec.game.goal = 'chess';
+  // Staff goal change cannot farm a second reward: done list kept.
+  lockGoals(rec, ['chess']);
   assert.equal(ensureQuests(rec, 'u1', '2026-12-30',
     { regenerate: true })[0].done, true);
   // Penalty: only when no item of the day was done.
-  const lazy = { xp: 100, game: { goal: 'habits', coins: 0,
-    quests: [{ date: '2026-12-28', items: [{ text: 'x', proof: 'guild', done: true }] }] } };
+  const lazy = { xp: 100, game: { goal: 'habits',
+    quests: [{ date: '2026-12-28', items: [{ text: 'x', proof: 'progress-photo', done: true }] }] } };
   ensureQuests(lazy, 'u2', '2026-12-29');
   assert.equal(applyPenalty(lazy, '2026-12-30').ok, true);
   assert.equal(lazy.xp, 80);
-  const partial = { xp: 100, game: { goal: 'habits', coins: 0 } };
+  const partial = { xp: 100, game: { goal: 'habits' } };
   ensureQuests(partial, 'u3', '2026-12-29');
   completeQuest(partial, '2026-12-29', 'progress-photo');
   assert.equal(applyPenalty(partial, '2026-12-30').ok, false);
@@ -341,7 +320,7 @@ test('one daily list, reward once when all done; progress level-up once a day', 
   const g2 = applyProgressXp(p, '2026-12-30', 25);
   assert.equal(g2.ok, false); assert.equal(p.xp, xpForLevel(1) + 15);
   // Quest XP still pays and can level up again the same day.
-  p.game = { goal: 'study', coins: 0, questsDone: 0 };
+  p.game = { goal: 'study', questsDone: 0 };
   ensureQuests(p, 'u4', '2026-12-30');
   completeQuest(p, '2026-12-30', 'progress-photo');
   completeQuest(p, '2026-12-30', 'progress-photo');
@@ -410,8 +389,8 @@ test('daily list: 4 real tasks, proof as small note only', () => {
     else assert.ok(EXTRA_GOALS.includes(qq.items[3].kind), goal);
     assert.equal(new Set(qq.items.map(i => i.text)).size, 4, goal);
   }
-  // Server item rotates: help, guild and reply all appear, and
-  // every day has exactly one.
+  // Server item rotates: help, focus and reply all appear (the
+  // guild item is gone), and every day has exactly one.
   const seen = new Set(), extraSeen = new Set();
   for (let d = 0; d < 30; d++) {
     const date = new Date(Date.UTC(2027, 0, 1 + d)).toISOString().slice(0, 10);
@@ -422,31 +401,47 @@ test('daily list: 4 real tasks, proof as small note only', () => {
     seen.add(day.items[2].proof);
     extraSeen.add(day.items[3].kind);
   }
-  assert.deepEqual([...seen].sort(), ['guild', 'help-reply', 'progress-reply']);
+  assert.deepEqual([...seen].sort(),
+    ['focus-25', 'help-reply', 'progress-reply']);
   assert.ok(extraSeen.size >= 2, [...extraSeen].join(',')); // 4th area rotates
-  // Multi-goal set: bank slots rotate through every picked goal;
-  // a pending set changes nothing until its date arrives.
-  const multi = { xp: 0, game: { goals: ['study', 'chess', 'coding'],
-    goal: 'study' } };
+  // Multi-goal locked set: bank slots rotate through every
+  // locked goal; draft/next-goal fields change nothing.
+  const multi = { xp: 0, game: { lockedGoals: ['study', 'chess', 'coding'],
+    goal: 'study', nextGoals: ['music'], draftGoals: ['art'] } };
   const kindsSeen = new Set();
   for (let d = 0; d < 14; d++) {
     const date = new Date(Date.UTC(2027, 0, 1 + d)).toISOString().slice(0, 10);
     const day = questFor('u1', date, multi);
+    assert.deepEqual(day.goals, ['study', 'chess', 'coding']);
     assert.equal(day.items.length, 5); // 3 goals = 5 tasks
+    assert.equal(day.xp, 60);
     assert.equal(new Set(day.items.map(i => i.kind)).size, 5);
     day.items.forEach(i => kindsSeen.add(i.kind));
   }
   for (const g of ['study', 'chess', 'coding'])
     assert.ok(kindsSeen.has(g), `${g} gets its turn`);
-  const pending = { xp: 0, game: { goals: ['study'], goal: 'study',
-    nextGoals: ['chess', 'coding'], nextGoalsFrom: '2027-01-02' } };
-  assert.deepEqual(questFor('u1', '2027-01-01', pending).goals, ['study'],
-    'today keeps the active set');
-  assert.deepEqual(questFor('u1', '2027-01-02', pending).goals,
-    ['chess', 'coding'], 'tomorrow uses the picked set');
+  // Staff lock change: an untouched today list rebuilds from the
+  // new goals; a started list is kept and new goals start tomorrow.
+  const untouched = { xp: 0, game: { lockedGoals: ['study'] } };
+  ensureQuests(untouched, 'u5', '2026-12-30');
+  lockGoals(untouched, ['chess', 'coding']);
+  const rebuilt = ensureQuests(untouched, 'u5', '2026-12-30')[0];
+  assert.deepEqual(rebuilt.goals, ['chess', 'coding']);
+  assert.ok(rebuilt.items.some(i => i.kind === 'chess'));
+  const startedRec = { xp: 0, game: { lockedGoals: ['study'] } };
+  const startedQ = ensureQuests(startedRec, 'u6', '2026-12-30')[0];
+  completeQuest(startedRec, '2026-12-30', 'progress-photo');
+  const startedItems = startedQ.items.map(i => i.text);
+  lockGoals(startedRec, ['coding']);
+  const kept = ensureQuests(startedRec, 'u6', '2026-12-30')[0];
+  assert.deepEqual(kept.items.map(i => i.text), startedItems,
+    'started today list kept');
+  assert.deepEqual(kept.goals, ['study']);
+  assert.deepEqual(ensureQuests(startedRec, 'u6', '2026-12-31')[0].goals,
+    ['coding'], 'new locked goals from tomorrow');
   // Old-format stored quests convert: done items stay done, a
   // fully done old day pays nothing again.
-  const old = { xp: 0, game: { goal: 'body', coins: 0, questsDone: 0, quests: [
+  const old = { xp: 0, game: { goal: 'body', questsDone: 0, quests: [
     { date: '2026-12-30', slot: 0, done: true, type: 'photo' },
     { date: '2026-12-30', slot: 1, done: true, type: 'help' },
     { date: '2026-12-30', slot: 2, done: true, type: 'reply' },
@@ -457,7 +452,7 @@ test('daily list: 4 real tasks, proof as small note only', () => {
   assert.equal(old.xp, 0);
   // A stored 3-item list (proof as list line) with nothing done
   // upgrades to 4 tasks; a part-done one keeps its items.
-  const stale = { xp: 0, game: { goal: 'study', coins: 0, quests: [
+  const stale = { xp: 0, game: { goal: 'study', quests: [
     { date: '2026-12-30', slot: 0, done: false, items: [
       { kind: 'body', proof: 'progress-photo', text: 'x', done: false },
       { kind: 'study', proof: 'progress-photo', text: 'y', done: false },
@@ -467,14 +462,29 @@ test('daily list: 4 real tasks, proof as small note only', () => {
   const upgraded = ensureQuests(stale, 'u1', '2026-12-30')[0];
   assert.equal(upgraded.items.length, 4);
   assert.ok(upgraded.lines.every(l => !/proof photo/i.test(l)));
-  const partDone = { xp: 0, game: { goal: 'study', coins: 0, quests: [
-    { date: '2026-12-30', slot: 0, done: false, items: [
-      { kind: 'body', proof: 'progress-photo', text: 'x', done: true },
+  // A part-done list keeps its items, but an unfinished guild
+  // task (guilds are gone) swaps for a completable server task
+  // and old coin fields are dropped unpaid.
+  const partDone = { xp: 0, game: { goal: 'study', quests: [
+    { date: '2026-12-30', slot: 0, done: false, xp: 50, coins: 20,
+      goals: ['study'], items: [
+      { kind: 'body', proof: 'progress-photo', text: 'x', done: true,
+        paidXp: 8, paidCoins: 3 },
       { kind: 'study', proof: 'progress-photo', text: 'y', done: false },
-      { kind: 'server', proof: 'guild', text: 'z', done: false }] }] } };
-  assert.equal(ensureQuests(partDone, 'u1', '2026-12-30')[0].items.length, 3);
+      { kind: 'server', proof: 'guild', text: 'z', done: false },
+      { kind: 'habits', proof: 'progress-photo', text: 'w', done: false }],
+      lines: ['x', 'y', 'z', 'w'] }] } };
+  const keptList = ensureQuests(partDone, 'u1', '2026-12-30')[0];
+  assert.equal(keptList.items.length, 4);
+  assert.equal(keptList.items[0].done, true, 'done item stays done');
+  assert.notEqual(keptList.items[2].proof, 'guild');
+  assert.ok(['help-reply', 'focus-25', 'progress-reply']
+    .includes(keptList.items[2].proof), 'swapped to a server task');
+  assert.equal('coins' in keptList, false);
+  assert.equal('paidCoins' in keptList.items[0], false);
+  assert.equal(keptList.lines[2], keptList.items[2].text);
   const png = questCardPng({ username: 'mykrwt', rank: 'E',
-    lines: q.lines, proofNote: q.proofNote, xp: 50, coins: 20 });
+    lines: q.lines, proofNote: q.proofNote, xp: 50 });
   assert.equal(png.subarray(1, 4).toString(), 'PNG');
 });
 
@@ -510,7 +520,7 @@ test('quest bank coverage, scaling, rotation without repeats', () => {
   // Rotation: 30 days at E rank study, the study and body tasks
   // never repeat within any 8 days in a row; a task returns only
   // once its pool is exhausted, least-recent first.
-  const rec = { xp: 0, game: { goal: 'study', coins: 0, questsDone: 0 } };
+  const rec = { xp: 0, game: { goal: 'study', questsDone: 0 } };
   const ids = [], bodyIds = [];
   for (let d = 0; d < 30; d++) {
     const date = new Date(Date.UTC(2027, 0, 1 + d)).toISOString().slice(0, 10);
@@ -534,8 +544,8 @@ test('quest bank coverage, scaling, rotation without repeats', () => {
   // Rank-up does not hand back yesterday's action at bigger hours.
   const recent = ['study:E:3'];
   assert.notEqual(pickBankTask(QUEST_BANK.study.D, recent, 3).index, 3);
-  // Goal switch regeneration cannot bring the replaced task back.
-  const sw = { xp: 0, game: { goal: 'body', coins: 0, questsDone: 0 } };
+  // Regeneration cannot bring the replaced task back.
+  const sw = { xp: 0, game: { goal: 'body', questsDone: 0 } };
   const first = ensureQuests(sw, 'u2', '2027-02-01')[0];
   const again = ensureQuests(sw, 'u2', '2027-02-01',
     { regenerate: true })[0];
@@ -544,70 +554,7 @@ test('quest bank coverage, scaling, rotation without repeats', () => {
 });
 
 import stickyModule from '../src/modules/sticky.js';
-import { questOptionsCardPng } from '../src/lib/playerCard.js';
-import { GOAL_BUTTONS } from '../src/lib/game.js';
-test('quest options buttons: multi-toggle stays open, tomorrow-only, owner lock, no farm; sticky photo only', async () => {
-  assert.equal(questOptionsCardPng({ username: 'mykrwt',
-    selected: ['study', 'chess', 'coding'],
-    goals: GOAL_BUTTONS }).subarray(1, 4).toString(), 'PNG');
-  const game = (await import('../src/modules/game.js')).default;
-  const today = (await import('../src/lib/social.js')).istDateString();
-  const rec = { xp: 0, game: { goal: 'study', coins: 0, questsDone: 0,
-    quests: [], recentTasks: [], guild: null, card: {}, lastCoinAt: {} } };
-  const ctx = { user: () => rec, save: () => {}, buttons: (...r) => r,
-    embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
-    getDb: () => ({ users: {} }) };
-  const click = async (customId, uid = 'u1') => {
-    let out = null;
-    const ok = await game.onButton({ customId,
-      user: { id: uid, username: 'da' }, member: null,
-      deferUpdate: async () => {}, reply: async (p) => { out = p; },
-      editReply: async (p) => { out = p; } }, ctx);
-    return { ok, out };
-  };
-  // Today's list exists; tapping goals only edits the set saved
-  // for tomorrow — the card stays open and today never rerolls.
-  ensureQuests(rec, 'u1', today);
-  const first = rec.game.quests[0].items.map(i => i.text);
-  let r = await click('quest:goal:study:u1'); // last goal: kept
-  assert.equal(r.out.files[0].name, 'quest-options.png', 'stays open');
-  assert.deepEqual(rec.game.goals, ['study']);
-  assert.equal(rec.game.nextGoals ?? null, null);
-  const stranger = await click('quest:goal:body:u1', 'u2');
-  assert.equal(rec.game.goal, 'study', 'owner lock holds');
-  assert.match(JSON.stringify(stranger.out), /belongs to/);
-  // One task done, then add goals one by one: today stays,
-  // picks wait for tomorrow, reward still pays once.
-  completeQuest(rec, today, 'progress-photo');
-  r = await click('quest:goal:body:u1');
-  assert.equal(r.out.files[0].name, 'quest-options.png', 'stays open');
-  r = await click('quest:goal:chess:u1');
-  assert.equal(r.out.files[0].name, 'quest-options.png', 'still open');
-  assert.deepEqual(rec.game.goals, ['study'], 'active set is today\'s');
-  assert.deepEqual(rec.game.nextGoals, ['body', 'study', 'chess']);
-  assert.ok(rec.game.nextGoalsFrom > today, 'applies from tomorrow');
-  assert.deepEqual(rec.game.quests[0].items.map(i => i.text), first,
-    'part-done list survives goal picks');
-  // Tomorrow's quest is made from the picked set and promotes it.
-  const tomorrow = new Date(`${today}T00:00:00Z`);
-  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-  const tmr = ensureQuests(rec, 'u1',
-    tomorrow.toISOString().slice(0, 10))[0];
-  assert.deepEqual(rec.game.goals, ['body', 'study', 'chess']);
-  assert.equal(rec.game.nextGoals, null);
-  assert.equal(tmr.items.length, 5); // 3 goals = 5 tasks
-  assert.ok(['study', 'chess'].every(k =>
-    tmr.items.some(i => i.kind === k)),
-    'tomorrow uses the selected set');
-  // Back to today for the reward check below.
-  rec.game.quests = [{ date: today, slot: 0, done: false, xp: 50,
-    coins: 20, items: first.map((text, i) => ({ text,
-      proof: i === 2 ? 'guild' : 'progress-photo', done: i === 0 })) }];
-  completeQuest(rec, today, 'progress-photo');
-  completeQuest(rec, today, 'progress-photo');
-  const last = completeQuest(rec, today);
-  assert.equal(last.complete, true); assert.equal(last.xp, 50);
-  assert.equal(completeQuest(rec, today).ok, false, 'no second reward');
+test('sticky photo only: progress + bump', () => {
   // Progress sticky: photo embed ONLY, no text embed (da). The
   // fake-proof punishment lives on the card image itself.
   stickyModule.ctx = { config: {}, SEP: '---',
@@ -643,8 +590,8 @@ test('quest options buttons: multi-toggle stays open, tomorrow-only, owner lock,
       url: 'https://top.gg/discord/servers/924368700910927872' }]]);
 });
 
-// Purple-frame conversion (da, 2026-12-30): old text-only command
-// outputs keep their embed text and gain the card image.
+// Info/streak cards render; embed-only notices keep their text
+// with no photo underneath (one-format rule).
 import { infoCardPng, streakFrameCardPng, cardTextLines }
   from '../src/lib/playerCard.js';
 import { cardPayload } from '../src/lib/cardReply.js';
@@ -660,125 +607,81 @@ test('info card + card payload + purple streak card render', () => {
     '\n\n» **Day 3** in #progress\n\n[link](https://x.example)'),
     ['Day 3 in #progress', 'link']);
   const ctx = { embed: (t, d, o = {}) => ({ title: t, description: d, ...o }) };
-  const p = cardPayload(ctx, { flags: 64, title: 'pong',
-    desc: '» Latency: **42ms**' });
+  const p = cardPayload(ctx, { flags: 64, title: 'quest goals',
+    desc: '» Locked goals: **Study**' });
   assert.equal(p.flags, 64);
-  assert.equal(p.embeds[0].description, '» Latency: **42ms**',
+  assert.equal(p.embeds[0].description, '» Locked goals: **Study**',
     'embed text kept');
   assert.equal(p.embeds[0].image, undefined, 'no photo under embed');
   assert.equal(p.files, undefined, 'embed only (da format audit)');
 });
 
-// da full flow (2026-12-30): welcome/profile-edit/shop purple
-// cards, perks render + free edit after buying, owner locks.
-import { ownedPerks, setPerkValue } from '../src/lib/game.js';
-import { profileEditCardPng, coinsCardPng, shopFrameCardPng } from '../src/lib/playerCard.js';
-import { photoUrlOk } from '../src/lib/profile.js';
+// /profile is plain (2026-12-31): hunter card only, optional
+// user, no edit/shop/perks. Stale edit/shop buttons answer
+// clearly and change nothing.
 import profileModule from '../src/modules/profile.js';
-test('shop perks owned once, edit free, profile edit states, purple cards', async () => {
-  const rec = { xp: 0, game: { coins: 1000, card: {} } };
-  assert.equal(buyPerk(rec, 'ring', '#f472b6').ok, true);
-  assert.equal(rec.game.coins, 750);
-  assert.equal(rec.game.card.ring, 0xf472b6);
-  const again = buyPerk(rec, 'ring', '#22c55e'); // owned: free edit
-  assert.equal(again.alreadyOwned, true);
-  assert.equal(rec.game.coins, 750, 'no second charge');
-  assert.equal(setPerkValue(rec, 'bio', 'hi').reason, 'not-owned');
-  buyPerk(rec, 'bio', 'boards 2027');
-  assert.equal(setPerkValue(rec, 'bio', 'new bio').ok, true);
-  assert.equal(rec.game.card.bio, 'new bio');
-  assert.deepEqual(ownedPerks(rec).map(p => p.id), ['bio', 'ring']);
-  assert.equal(photoUrlOk('https://example.com/a.png'), true);
-  assert.equal(photoUrlOk('https://127.0.0.1/a.png'), false);
-  assert.equal(photoUrlOk('http://example.com/a.png'), false);
-  for (const png of [
-    welcomeCardPng({ username: 'mykrwt' }),
-    profileEditCardPng({ username: 'mykrwt', owned: [], coins: 40 }),
-    profileEditCardPng({ username: 'mykrwt', coins: 340,
-      owned: [{ name: 'Card bio' }, { name: 'Card ring' }] }),
-    coinsCardPng({ username: 'mykrwt', coins: 340 }),
-    shopFrameCardPng({ coins: 340, owned: ['bio'],
-      items: [{ id: 'bio', icon: '✎', name: 'Card bio', price: 100,
-        use: 'One line about you' }] }),
-    hunterCardPng({ username: 'mykrwt', level: 5, rank: 'D', coins: 340,
-      bio: 'boards 2027', title: 'Night Owl', colour: 0xa855f7,
-      ring: 0xf472b6 }),
-  ]) assert.equal(png.subarray(1, 4).toString(), 'PNG');
-
-  // /profile edit: nothing bought vs bought, owner-locked modal.
-  const db = { users: { u1: { xp: 0, game: { coins: 40, card: {} } } },
-    guilds: {} };
+test('plain /profile: hunter card only, stale edit/shop buttons dead', async () => {
+  assert.equal(welcomeCardPng({ username: 'mykrwt' })
+    .subarray(1, 4).toString(), 'PNG');
+  assert.equal(hunterCardPng({ username: 'mykrwt', level: 5, rank: 'D',
+    goals: ['study', 'chess'], questsDone: 12 })
+    .subarray(1, 4).toString(), 'PNG');
+  const db = { users: {
+    u1: { xp: 300, game: { lockedGoals: ['study'], questsDone: 3,
+      coins: 40, card: { bio: 'old bio' } } },
+    u2: { xp: 0 } } };
   const ctx = { getDb: () => db, save: () => {},
     user: (id) => (db.users[id] ??= { xp: 0 }),
     config: { supporterHelpTarget: 50, supporterLearnTarget: 3 },
     embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
     buttons: (...r) => r, roleOf: () => null, SEP: '---' };
-  const editIx = (uid = 'u1') => ({ commandName: 'profile',
-    user: { id: uid, username: 'da' },
-    guild: { members: { cache: new Map(), fetch: async () => null } },
-    options: { getSubcommand: () => 'edit' },
-    reply: async (p) => { editIx.out = p; } });
-  await profileModule.onCommand(editIx(), ctx);
-  assert.equal(editIx.out.flags, 64);
-  assert.equal(editIx.out.embeds[0].image,
-    'attachment://profile-edit.png', 'edit card photo embed only');
-  assert.equal(editIx.out.embeds[0].description, '');
-  // Nothing bought (da, 2026-12-30): edit card + shop button
-  // ONLY — no hunter/profile preview image.
-  assert.deepEqual(editIx.out.files.map(f => f.name),
-    ['profile-edit.png']);
-  assert.equal(editIx.out.components.flat()[0].customId, 'profile:shop:u1');
-  db.users.u1.game.card = { bio: 'old bio', ring: 0xf472b6 };
-  await profileModule.onCommand(editIx(), ctx);
-  // Bought state (da design): profile card on top ONLY — no
-  // embed/text above it — Edit buttons below it.
-  assert.equal(editIx.out.content, '');
-  assert.deepEqual(editIx.out.embeds, []);
-  assert.deepEqual(editIx.out.files.map(f => f.name), ['hunter-card.png']);
-  assert.deepEqual(editIx.out.components.flat().map(b => b.customId),
-    ['profile:edit:bio:u1', 'profile:edit:ring:u1']);
-  assert.deepEqual(editIx.out.components.flat().map(b => b.label),
-    ['Edit bio', 'Edit ring']);
-  const cardBefore = editIx.out.files[0].attachment;
-  // Stranger cannot open the edit modal.
-  let stranger = null;
-  await profileModule.onButton({ customId: 'profile:edit:bio:u1',
-    user: { id: 'u2', username: 'x' },
-    reply: async (p) => { stranger = p; },
-    showModal: async () => { stranger = 'modal'; } }, ctx);
-  assert.match(stranger.embeds[0].description, /someone else/);
-  // Owner modal submit: free bio change, SAME message updated —
-  // top card re-rendered with the new value, buttons still below.
-  let modalOut = null, modalReply = null;
-  await profileModule.onModal({ customId: 'profile:edit:bio:u1',
-    user: { id: 'u1', username: 'da' },
-    guild: { members: { cache: new Map(), fetch: async () => null } },
-    fields: { getTextInputValue: () => 'fresh bio' },
-    isFromMessage: () => true,
-    update: async (p) => { modalOut = p; },
-    reply: async (p) => { modalReply = p; } }, ctx);
-  assert.equal(db.users.u1.game.card.bio, 'fresh bio');
-  assert.equal(db.users.u1.game.coins, 40, 'edit charged nothing');
-  assert.equal(modalReply, null, 'no new message on save');
-  assert.deepEqual(modalOut.embeds, []);
-  assert.deepEqual(modalOut.attachments, [],
-    'old card image dropped, new one replaces it');
-  assert.deepEqual(modalOut.files.map(f => f.name), ['hunter-card.png']);
-  assert.notDeepEqual(modalOut.files[0].attachment, cardBefore,
-    'top card re-rendered with the new bio');
-  assert.deepEqual(modalOut.components.flat().map(b => b.customId),
-    ['profile:edit:bio:u1', 'profile:edit:ring:u1']);
-  // Saved value is what the next /profile show renders (anyone).
-  let showOut = null;
-  await profileModule.onCommand({ commandName: 'profile',
-    user: { id: 'u2', username: 'x' },
-    guild: { members: { cache: new Map(), fetch: async () => null } },
-    options: { getSubcommand: () => 'show',
-      getUser: () => ({ id: 'u1', username: 'da' }) },
-    reply: async (p) => { showOut = p; } }, ctx);
-  assert.deepEqual(showOut.files.map(f => f.name), ['hunter-card.png']);
-  assert.deepEqual(showOut.files[0].attachment,
-    modalOut.files[0].attachment, 'show renders the saved card');
+  const runProfile = async (invoker, target) => {
+    let out = null, deferred = false;
+    await profileModule.onCommand({ commandName: 'profile',
+      user: invoker,
+      guild: { members: { cache: new Map(), fetch: async () => null } },
+      options: { getUser: () => target },
+      deferReply: async () => { deferred = true; },
+      editReply: async (pl) => { out = pl; },
+      reply: async (pl) => { out = pl; } }, ctx);
+    return { out, deferred };
+  };
+  // Own profile (no user option): card only, no embed/components.
+  const self = await runProfile({ id: 'u1', username: 'da' }, null);
+  assert.equal(self.deferred, true, 'instant ack first');
+  assert.deepEqual(self.out.files.map(f => f.name), ['hunter-card.png']);
+  assert.ok(self.out.files[0].attachment.length > 1000);
+  assert.deepEqual(self.out.embeds, []);
+  assert.equal(self.out.components, undefined);
+  assert.deepEqual(self.out.allowedMentions, { parse: [] });
+  // Someone else's profile renders the same plain card.
+  const other = await runProfile({ id: 'u2', username: 'x' },
+    { id: 'u1', username: 'da' });
+  assert.deepEqual(other.out.files.map(f => f.name), ['hunter-card.png']);
+  assert.deepEqual(other.out.files[0].attachment,
+    self.out.files[0].attachment, 'same saved state, same card');
+  // Not-started member still gets a card, not an error.
+  const fresh = await runProfile({ id: 'u2', username: 'x' }, null);
+  assert.deepEqual(fresh.out.files.map(f => f.name), ['hunter-card.png']);
+  // Bots have no profile.
+  const bot = await runProfile({ id: 'u1', username: 'da' },
+    { id: 'b1', username: 'bot', bot: true });
+  assert.equal(bot.out.flags, 64);
+  assert.match(bot.out.embeds[0].description, /Bots do not have/);
+  assert.equal(bot.out.files, undefined);
+  // Stale profile edit/shop buttons: clear answer, no state change.
+  for (const customId of ['profile:edit:bio:u1', 'profile:shop:u1']) {
+    let out = null;
+    assert.equal(await profileModule.onButton({ customId,
+      user: { id: 'u1', username: 'da' },
+      reply: async (pl) => { out = pl; } }, ctx), true, customId);
+    assert.equal(out.flags, 64);
+    assert.match(out.embeds[0].description, /old card/);
+    assert.match(out.embeds[0].description, /\/profile/);
+  }
+  assert.equal(db.users.u1.game.card.bio, 'old bio', 'nothing edited');
+  assert.equal(db.users.u1.game.coins, 40, 'nothing charged');
+  assert.equal(profileModule.onModal, undefined, 'no edit modal left');
 });
 
 import { readFileSync } from 'node:fs';
@@ -788,7 +691,7 @@ test('no morning guide embed; boot cleanup deletes only old guide embeds', async
   const src = readFileSync(new URL('../src/modules/game.js', import.meta.url), 'utf8');
   // Morning tick posts quest cards only — no guide embed send left.
   assert.doesNotMatch(src, /const GUIDE|ctx\.embed\('daily quest|daily-quest\.png/);
-  assert.match(src, /questPayload\(user, q, \{ ping: true,/);
+  assert.match(src, /questPayload\(user, q, \{ ping: true \}\)/);
   const guide = { id: '1', author: { id: 'bot' },
     embeds: [{ title: 'daily quest',
       description: '**How Desire works**\n1. ...' }] };

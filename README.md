@@ -1,8 +1,10 @@
 # Desire bot
 
 Custom Discord bot for Desire | Self Improvement.
-Gamified self-improvement: daily quests, proof photos, XP, coins,
-ranks E to SS, streaks, guilds, shop and hunter profile cards.
+Gamified self-improvement: daily quests from your onboarding
+goals, proof photos, XP, ranks E to SS, streaks and hunter
+profile cards. Member commands: /quest, /profile, /leaderboard,
+/streak, /help and /report.
 
 Node.js + discord.js. Hosted on HostMyBot.
 Start: `npm start` (needs DISCORD_TOKEN in the host env).

@@ -24,17 +24,16 @@ export const STRUCTURE = [
   { category: 'social', channels: [
     { name: 'chat', type: 'text', topic: 'Talk here. Daily goals, wins, random thoughts. No links.', perms: post },
     { name: 'cmds', type: 'text', topic: 'Bot commands here. /report for tickets.', perms: { ...post, appCommands: true } },
-    // Guild invites land here (da, 2026-12-30): read-only like
-    // quest/ranks announcements — bot posts invite cards, members
-    // read/react. Member posting would bury invites in clutter.
-    { name: 'guild', type: 'text', topic: 'Guild invites land here. Make a group with friends and level up together. /guild create, /guild join in #cmds.', perms: read },
+    // Guilds removed in the simplification: the live channel is
+    // left exactly as it is (never deleted/reordered by boot),
+    // it is simply no longer part of the structure.
   ]},
   { category: 'self improvement', channels: [
     { name: 'advice', type: 'forum',
       topic: 'Ask for advice and second opinions. Be specific, be kind. No links.',
       guidelines: 'Ask for advice and second opinions on study, fitness, habits and life decisions. Be specific about your situation and what you have tried. Be kind. No links here. For medical, legal or emergency problems, contact a qualified professional or emergency service.',
       tags: ['study', 'fitness', 'habits', 'life', 'second opinion'], perms: forum },
-    { name: 'quest', type: 'text', topic: 'Your daily quest list comes here with your name. Finish the list with proof, get XP and coins. /quest in #cmds to start.', slowmode: 5, perms: post },
+    { name: 'quest', type: 'text', topic: 'Your daily quest comes here with your name. Do the tasks, post proof in #progress, earn XP. /quest in #cmds.', slowmode: 5, perms: post },
     { name: 'progress', type: 'text', topic: 'Post a progress photo here — only photos count for the streak. No links.', slowmode: 0, perms: post },
     { name: 'help', type: 'forum', topic: 'Dedicated channel for help, advice, and second opinions. Others will help you and guide you.',
       guidelines: 'Ask for help with study, fitness, habits or life problems. Explain what you tried. No links here. Attach a photo or file if it helps explain the problem.',
@@ -54,7 +53,7 @@ export const STRUCTURE = [
   // and are deleted on boot (see lib/logs.js) — never recreate them.
   // #storage stays: private staff storage.
   { category: 'staff', channels: [
-    { name: 'mod-logs', type: 'text', topic: 'Ban, kick, timeout, warn, purge, automod and ticket summaries.', perms: staff, staffOnly: true },
+    { name: 'mod-logs', type: 'text', topic: 'Ban, timeout, warn, automod and ticket summaries.', perms: staff, staffOnly: true },
     { name: 'message-logs', type: 'text', topic: 'Deleted and edited message logs.', perms: staff, staffOnly: true },
     { name: 'join-logs', type: 'text', topic: 'Member join and leave logs.', perms: staff, staffOnly: true },
     { name: 'voice-logs', type: 'text', topic: 'Voice join, leave and move logs.', perms: staff, staffOnly: true },

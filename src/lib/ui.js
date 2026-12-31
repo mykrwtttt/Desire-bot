@@ -8,15 +8,14 @@ export const EMBED_COLOR = 0x3A3D42;
 // (dominant rich cluster, brightness lifted so it reads as an
 // embed stripe, hue/saturation kept from the artwork).
 export const PANEL_COLORS = {
-  welcome: 0x8C6451, quest: 0x8C725E, questList: 0x8C7667,
-  rankUp: 0x8C7871, levelUp: 0x8C8070, streak: 0x8C7365,
-  shop: 0x8C816A, guildInfo: 0x8C7D74, topGuilds: 0x8C766E,
+  welcome: 0x8C6451, quest: 0x8C725E,
+  rankUp: 0x8C7871, streak: 0x8C7365,
   leaderboard: 0x73768C, supporter: 0x8C6C64, help: 0xD49955,
-  stats: 0x6A748C, coins: 0x8C4D21, bump: 0x6D708C,
-  intro: 0x8C6A52, progress: 0x7B748C, guildInvite: 0x8C7269, guildMembers: 0x8C837E,
+  bump: 0x6D708C,
+  intro: 0x8C6A52, progress: 0x7B748C,
   cmds: 0x8C7D75, advice: 0x8C7461, helpForum: 0x8D7B6F,
   resources: 0x8C725F, partner: 0x8C7F71,
-  // Purple quest-frame cards (profile edit, guide/server map).
+  // Purple quest-frame cards (guide/server map).
   frame: 0x49028C,
 };
 // Entrance embed stays grey — its image is grey (da, 2026-12-30).

@@ -7,8 +7,8 @@ import { isTicketChannel } from '../lib/stateless.js';
 //   voice join/leave/move -> #voice-logs only
 // Mod actions (ban/timeout/automod/ticket summaries) -> #mod-logs at
 // their call sites, join/leave -> #join-logs, bot/setup/errors ->
-// #bot-logs. Nothing is duplicated across channels: automod and purge
-// deletions are marked in shared guards so they never also land here.
+// #bot-logs. Nothing is duplicated across channels: automod
+// deletions are marked in a shared guard so they never also land here.
 const clip = (s, n = 900) => !s ? '*(empty / embed / attachment)*'
   : s.length > n ? s.slice(0, n) + '…' : s;
 // Mentions in logged content stay text, never ping.
@@ -25,9 +25,8 @@ export default {
       isTicketChannel(msg.channel);
     client.on(Events.MessageDelete, async (msg) => {
       if (!msg.guild || !isEnabled('logs') || msg.author?.bot || isStaffChannel(msg)) return;
-      // Automod/purge already logged this once in #mod-logs.
+      // Automod already logged this once in #mod-logs.
       if (ctx.automodDeletes?.consume(msg.id)) return;
-      if (ctx.purgeDeletes?.consume(msg.id)) return;
       await logTo(msg.guild, 'message', 'message deleted',
         `» **Author:** ${msg.author ? `${msg.author.tag} (${msg.author.id})` : 'unknown'}\n\n` +
         `» **Channel:** <#${msg.channel.id}>\n\n${safe(clip(msg.content))}`);

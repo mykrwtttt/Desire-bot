@@ -1,7 +1,7 @@
 import { logger } from './lib/logger.js';
 // Desire bot — hardcoded for Desire | Self Improvement (da's server).
 // Migration to a new host = copy files + set DISCORD_TOKEN only.
-// Env vars / /setup can still override, but nothing needs setting up.
+// Env vars can still override, but nothing needs setting up.
 const env = (k, d = '') => process.env[k] || d;
 const chan = (seedEnv, name) => ({ id: env(seedEnv), name });
 const role = (seedEnv, name) => ({ id: env(seedEnv), name });
@@ -40,7 +40,6 @@ export const config = {
     focus: chan('FOCUS_CHANNEL_ID', 'focus'),
     quest: chan('QUEST_CHANNEL_ID', 'quest'),
     ranks: chan('RANKS_CHANNEL_ID', 'ranks'),
-    guild: chan('GUILD_CHANNEL_ID', 'guild'),
     'ticket-category': chan('TICKET_CATEGORY_ID', '《 tickets 》'),
   },
   roles: {

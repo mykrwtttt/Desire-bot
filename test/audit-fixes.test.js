@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nicknameWithRank, applyPenalty, ensureQuests, completeQuest,
-  validatePerkValue, questFor, GOALS } from '../src/lib/game.js';
+import { nicknameWithRank, rankLabel, applyPenalty, ensureQuests,
+  completeQuest, activeGoals, cleanGoals, questFor, GOALS }
+  from '../src/lib/game.js';
 import { isProgressPhoto } from '../src/lib/streak.js';
 
 test('nickname keeps full rank suffix within 32 chars', () => {
@@ -17,7 +18,7 @@ test('many goals make more tasks, capped at 8', () => {
 
 test('offline penalty is daily and floors at 0, never negative', () => {
   const rec = { xp: 30, game: { goals: ['study'],
-    quests: [{ date: '2026-12-24', items: [{ text: 'x', proof: 'guild', done: true }] }] } };
+    quests: [{ date: '2026-12-24', items: [{ text: 'x', proof: 'progress-photo', done: true }] }] } };
   ensureQuests(rec, '1', '2026-12-25');
   const r = applyPenalty(rec, '2026-12-30'); // 5 missed days
   assert.equal(r.missedDays, 5);
@@ -44,18 +45,29 @@ test('same proof photo cannot complete two tasks', () => {
   assert.equal(again.reason, 'duplicate-proof');
 });
 
-test('bio/title over limit rejected, not silently cut', () => {
-  assert.equal(validatePerkValue('bio', 'x'.repeat(51)).reason, 'too-long');
-  assert.equal(validatePerkValue('bio', 'x'.repeat(50)).ok, true);
-  assert.equal(validatePerkValue('title', 'x'.repeat(41)).reason, 'too-long');
+test('rank label is plain, no prestige star (prestige removed)', () => {
+  assert.equal(rankLabel('SS'), 'SS');
+  assert.equal(rankLabel('A'), 'A');
+  assert.equal(rankLabel(''), 'E');
+  assert.equal(rankLabel(undefined), 'E');
+  const nick = nicknameWithRank('a'.repeat(40), 'SS');
+  assert.ok(nick.length <= 32);
+  assert.ok(nick.endsWith('[SS Rank]'));
+  assert.doesNotMatch(nick, /★/);
 });
 
-test('expiring Discord photo link rejected', () => {
-  assert.equal(validatePerkValue('photo',
-    'https://cdn.discordapp.com/attachments/1/2/a.png?ex=1').reason,
-    'photo-link-expires');
-  assert.equal(validatePerkValue('photo',
-    'https://example.com/a.png').ok, true);
+test('locked goals win over legacy mirrors, junk goals dropped', () => {
+  assert.deepEqual(cleanGoals(['chess', 'nope', 'study', 'chess']),
+    ['study', 'chess']);
+  assert.deepEqual(cleanGoals('study'), []);
+  // Locked set (onboarding / staff quest-change) is authoritative.
+  assert.deepEqual(activeGoals({ game: {
+    lockedGoals: ['coding'], goals: ['study'], goal: 'study' } }),
+    ['coding']);
+  // Pre-lock records keep working from the mirror fields.
+  assert.deepEqual(activeGoals({ game: { goals: ['study'] } }), ['study']);
+  assert.deepEqual(activeGoals({ game: { goal: 'chess' } }), ['chess']);
+  assert.deepEqual(activeGoals({ game: {} }), []);
 });
 
 test('gif and tiny images are not proof photos', () => {

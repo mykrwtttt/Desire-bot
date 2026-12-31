@@ -1,15 +1,14 @@
-import { Events, ChannelType, PermissionFlagsBits as P, SystemChannelFlagsBitField } from 'discord.js';
+import { Events, PermissionFlagsBits as P, SystemChannelFlagsBitField } from 'discord.js';
 import { ROLES, normalizeName } from '../lib/structure.js';
 import { syncMemberRole } from '../lib/autorole.js';
 import { logger } from '../lib/logger.js';
 import { rankForLevel, nicknameWithRank } from '../lib/game.js';
 import { levelFromXp } from '../lib/xp.js';
 
-// Setup-on-boot: the Desire bot ALONE sets the whole server up.
-// Finds channels/roles by name, creates missing categories (《 name 》),
-// channels, roles; fixes topics, permissions, slowmodes, forum
-// tags/guidelines, order. Idempotent. Only deletion: exact obsolete
-// staff #logs/#report after rerouting — #storage/kept logs stay.
+// Setup-on-boot: finds roles by name and creates any that are
+// missing, keeps rank nicknames/roles in sync, and suppresses
+// Discord's own join message. Channels are owner-managed: boot
+// never creates, deletes, moves or renames them. Idempotent.
 // Needs bot permissions: Manage Channels, Manage Roles, Manage Messages.
 async function setupGuild(guild, ctx) {
   const done = [], errors = [];
@@ -20,11 +19,10 @@ async function setupGuild(guild, ctx) {
   // rank roles look missing, so boot created duplicates every time.
   await guild.roles.fetch().catch(() => {});
   await guild.channels.fetch().catch(() => {});
-  const everyone = guild.roles.everyone;
   const byName = (name) => guild.channels.cache.find(c => normalizeName(c.name) === name);
 
-  // 1. Roles (create missing, never reorder/delete). Level reward roles
-  // carry real perks like before; mod carries moderation perms (manual
+  // 1. Roles (create missing, never reorder/delete). Rank roles
+  // carry their perms; mod carries moderation perms (manual
   // staff role, never auto-granted by XP). Existing roles only ever
   // gain missing perms — nothing is stripped.
   const ROLE_PERMS = {
@@ -49,7 +47,7 @@ async function setupGuild(guild, ctx) {
       const missing = ROLE_PERMS[name].filter(p => !roles[name].permissions.has(p));
       if (missing.length) {
         await roles[name].setPermissions(
-          roles[name].permissions.add(missing), 'Desire bot: level/mod role perks');
+          roles[name].permissions.add(missing), 'Desire bot: rank/mod role permissions');
         done.push(`role @${name} perms set`);
       }
     });
@@ -124,8 +122,7 @@ async function setupGuild(guild, ctx) {
     for (const m of members.values()) {
       if (m.user.bot || m.id === guild.ownerId) continue;
       const rank = rankForLevel(levelFromXp(ctx.getDb().users[m.id]?.xp || 0));
-      const prestige = Number(ctx.getDb().users[m.id]?.game?.card?.prestige) || 0;
-      const want = nicknameWithRank(m.displayName, rank, prestige);
+      const want = nicknameWithRank(m.displayName, rank);
       if (m.nickname !== want) {
         const ok = await m.setNickname(want, 'rank in name').then(() => true).catch(() => false);
         if (ok) fixed++;
@@ -143,33 +140,10 @@ async function setupGuild(guild, ctx) {
     for (const e of res.errors.slice(0, 5)) errors.push(`auto member ${e}`);
   });
 
-  // 2. Channels: bot NEVER creates, deletes, moves or renames channels
-  // (da urgent 2026-12-29). Channels are da's to manage by hand.
-  // ONE exception (da, 2026-12-30): create ﹒guild if missing, in
-  // ~social right after ﹒cmds, read-only for members (invite cards
-  // only). Existing channels are never reordered/recreated.
-  await step('guild channel', async () => {
-    if (byName('guild')) return;
-    const social = guild.channels.cache.find(c =>
-      c.type === ChannelType.GuildCategory &&
-      normalizeName(c.name).includes('social'));
-    const cmds = byName('cmds');
-    const ch = await guild.channels.create({
-      name: '﹒guild', type: ChannelType.GuildText,
-      topic: 'Guild invites land here. Make a group with friends and level up together. /guild create, /guild join in #cmds.',
-      parent: social?.id || cmds?.parentId || undefined,
-      permissionOverwrites: [{ id: everyone.id,
-        allow: [P.ViewChannel, P.ReadMessageHistory, P.AddReactions,
-          P.UseExternalEmojis],
-        deny: [P.SendMessages, P.CreatePublicThreads,
-          P.SendMessagesInThreads, P.UseApplicationCommands] }],
-      reason: 'Desire bot: guild invite channel (da)',
-    });
-    if (cmds) await ch.setPosition(cmds.position + 1,
-      { relative: false, reason: 'Desire bot: guild after cmds' })
-      .catch(() => {});
-    done.push('﹒guild channel created');
-  });
+  // 2. Channels: bot NEVER creates, deletes, moves or renames
+  // channels (da urgent 2026-12-29). Channels are da's to manage
+  // by hand — including the old guild channel, which stays exactly
+  // as it is now that guilds are removed.
   await step('suppress system welcome', async () => {
     const flags = new SystemChannelFlagsBitField(guild.systemChannelFlags.bitfield)
       .add(SystemChannelFlagsBitField.Flags.SuppressJoinNotifications);

@@ -35,12 +35,30 @@ test('supporter help50+learn3',()=>{
   assert.equal(r.done,true); assert.equal(r.justCompleted,true);
   assert.equal(bumpSupporter(rec,'help').justCompleted,false);
 });
-test('commands defined',()=>{
+test('commands defined: exactly 11 slash commands',()=>{
   assert.deepEqual(COMMANDS.map(c=>c.name),
-    ['ping','help','stats','purge','ban','kick','timeout','untimeout','warn',
-     'slowmode','lock','unlock',
-     'profile','leaderboard','xp','setlevel','level','partner','report','streak','supporter',
-     'translate','Translate to English','warnings','embed','quest','quest-list','quest-test','coins','guild','announce']);
+    ['quest','profile','leaderboard','streak','help','report',
+     'warn','ban','timeout','xp','quest-change']);
+  const subs=(n)=>COMMANDS.find(c=>c.name===n).options.map(o=>o.name);
+  // Plain /profile: one optional user, no subcommands.
+  const profile=COMMANDS.find(c=>c.name==='profile');
+  assert.deepEqual(profile.options.map(o=>[o.name,o.type,o.required]),
+    [['user',6,false]]);
+  assert.deepEqual(subs('streak'),['show','leaderboard']);
+  // Merged staff/admin commands, pairs as subcommands (da).
+  assert.deepEqual(subs('warn'),['give','show','clear']);
+  assert.deepEqual(subs('ban'),['ban','unban']);
+  assert.deepEqual(subs('timeout'),['set','remove']);
+  assert.deepEqual(subs('xp'),['add','remove','set','reset-all']);
+  assert.deepEqual(subs('quest-change'),['user']);
+  // Removed commands stay removed.
+  for(const n of ['ping','stats','purge','kick','untimeout','warnings',
+    'slowmode','lock','unlock','setlevel','level','partner','supporter',
+    'translate','Translate to English','embed','quest-list','quest-test',
+    'coins','guild','announce'])
+    assert.equal(COMMANDS.find(c=>c.name===n),undefined,n+' removed');
+  // Slash only: no context-menu command types.
+  assert.ok(COMMANDS.every(c=>c.type===undefined));
 });
 import {STRUCTURE,ROLES,styledCategory,normalizeName,isRemovedDailyChannel} from '../src/lib/structure.js';
 test('structure hardcoded Desire',()=>{
@@ -54,10 +72,8 @@ test('structure hardcoded Desire',()=>{
   assert.equal(normalizeName('﹒mod-logs'),'mod-logs');
   assert.equal(normalizeName('~   𝘁𝗶𝗰𝗸𝗲𝘁𝘀'),'tickets');
   const social=STRUCTURE.find(g=>g.category==='social');
-  assert.deepEqual(social.channels.map(c=>c.name),['chat','cmds','guild']);
-  const guildCh=social.channels.at(-1);
-  assert.equal(guildCh.perms.send,false); assert.equal(guildCh.perms.view,true);
-  assert.equal(guildCh.perms.appCommands,false);
+  assert.deepEqual(social.channels.map(c=>c.name),['chat','cmds']); // guild channel gone from structure
+  assert.equal(names.includes('guild'),false);
   const bump=STRUCTURE[0].channels.find(c=>c.name==='bump');
   assert.equal(bump.slowmode,5); assert.equal(bump.perms.appCommands,true); assert.equal(bump.perms.send,true); assert.equal(bump.perms.reactions,true);
   const focus=STRUCTURE[3].channels.find(c=>c.name==='focus');
@@ -70,7 +86,7 @@ test('caps allowed automod',()=>{
   assert.deepEqual(checkContent('BHAI AAJ TO PADHAI KARLI FULL JOSH ME HAI SAB'),[]);
 });
 
-import {stickyShouldRepost,parseDuration,formatUptime,purgeBatches,DISBOARD_BOT_ID} from '../src/lib/moderation.js';
+import {stickyShouldRepost,parseDuration,MAX_TIMEOUT_MS,DISBOARD_BOT_ID} from '../src/lib/moderation.js';
 test('sticky loop guard',()=>{
   const now=1_000_000;
   assert.equal(stickyShouldRepost({authorId:'me',authorBot:true},'me',0,now),false); // own
@@ -87,9 +103,7 @@ test('moderation helpers',()=>{
   assert.equal(parseDuration('7d'),604800_000);
   assert.equal(parseDuration('30'),1800_000);
   assert.equal(parseDuration('abc'),null);
-  assert.equal(formatUptime(90061),'1d 1h 1m 1s');
-  assert.deepEqual(purgeBatches(250),[100,100,50]);
-  assert.deepEqual(purgeBatches(5000),Array(10).fill(100)); // cap 1000
+  assert.equal(MAX_TIMEOUT_MS,28*86400e3); // Discord timeout cap
 });
 
 import {progressBar,pct} from '../src/lib/ui.js';
@@ -162,17 +176,15 @@ test('stateless rediscovery helpers',()=>{
   mergeSupporterCounts(rec,{help:5,learn:3});
   assert.deepEqual(rec,{helpMessages:60,learnPosts:3}); // never lowers
 });
-test('admin xp commands + settings',()=>{
-  const xp=COMMANDS.find(c=>c.name==='xp'), sl=COMMANDS.find(c=>c.name==='setlevel');
-  assert.deepEqual(xp.options.map(o=>o.name),['add','remove','set']);
-  assert.equal(xp.default_member_permissions,'8');
-  assert.equal(sl.default_member_permissions,'8');
-  const lvl=COMMANDS.find(c=>c.name==='level');
-  assert.deepEqual(lvl.options.map(o=>o.name),
-    ['set','add','remove','reset','reset-all','test']);
-  assert.equal(lvl.default_member_permissions,'8');
-  assert.equal(COMMANDS.find(c=>c.name==='setup'),undefined); // removed, hardcoded defaults
-  for (const n of ['welcome-test','leave-test','partner-test','support-test','test'])
+test('admin xp + quest-change commands, no settings/test commands',()=>{
+  const xp=COMMANDS.find(c=>c.name==='xp');
+  assert.deepEqual(xp.options.map(o=>o.name),['add','remove','set','reset-all']);
+  assert.equal(xp.default_member_permissions,'8'); // Administrator only
+  const qc=COMMANDS.find(c=>c.name==='quest-change');
+  assert.equal(qc.default_member_permissions,'8');
+  assert.deepEqual(qc.options.map(o=>[o.name,o.required]),[['user',true]]);
+  for (const n of ['setlevel','level','quest-test','setup',
+    'welcome-test','leave-test','partner-test','support-test','test'])
     assert.equal(COMMANDS.find(x=>x.name===n),undefined,n+' removed');
 });
 
@@ -193,7 +205,7 @@ test('anticheat: meaningful, hash, caps, automod bypass, command validation',()=
 });
 
 
-import {countContribution,countBump,isBumpSuccess,nextStage,dueAction,pickHelpers,rankMatches,isChoiceRole,LIFECYCLE_FORUMS,WAIT_MS,FIRST_PROMPT_MS,promptSpec,forceTargetError} from '../src/lib/forum.js';
+import {countContribution,countBump,isBumpSuccess,nextStage,dueAction,pickHelpers,rankMatches,isChoiceRole,LIFECYCLE_FORUMS,WAIT_MS,FIRST_PROMPT_MS,promptSpec} from '../src/lib/forum.js';
 test('forum roles + lifecycle', () => {
   const rec={}; let r; for(let i=0;i<10;i++) r=countContribution(rec,'help');
   assert.equal(r.earned,true); assert.equal(rec.forumHelp.help,10);
@@ -241,8 +253,7 @@ test('forum roles + lifecycle', () => {
   assert.match(fsrc,/partnerDone\(thread\.guild, ctx, st\.owner/);
   assert.match(fsrc,/Auto-close keeps the looking-for-partner role/);
   assert.doesNotMatch(fsrc.slice(fsrc.indexOf('async function closeThread'),fsrc.indexOf('async function sweep')),/removeLooking|partnerDone/);
-  const ssrc=readFileSync(new URL('../src/modules/social.js',import.meta.url),'utf8');
-  assert.doesNotMatch(ssrc,/buddy/i);
+  assert.doesNotMatch(fsrc,/buddy/i);
 });
 
 import {readFileSync} from 'node:fs';
@@ -274,15 +285,20 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   const map=serverMapText(mention,'---');
   for(const ch of ['entrance','news','intro','ranks','bump','chat','cmds','advice','quest','progress','help','resources','partner','lounge','focus'])
     assert.match(map,new RegExp(`<#${ch}>`));
-  assert.doesNotMatch(map,/bot-logs|mod-logs|storage|#learn|#pic/); // no staff, no old names
+  assert.doesNotMatch(map,/bot-logs|mod-logs|storage|#learn|#pic|<#guild>/); // no staff, no old names, no guild channel
   const guide=guideText(mention,'---');
   for(const f of ['features & commands','what posting earns you','roles & ranks','Partner','Ranks','Rank E','SS** at 85'])
     assert.match(guide,new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
   for(const c of ['help, partner, bump and mentions','After 2 days, the bot asks if it is resolved','mentions 2–3 helpers, online first, best match first','No reply for 7 days — the post closes','selected looking for a partner in onboarding','your role is removed and the post closes','the post closes, but your role stays','Bump 5 times and the bot gives you supporter','Vote on Top.gg'])
     assert.ok(guide.includes(c),c);
   assert.doesNotMatch(guide,/buddy/i);
-  for(const c of ['/quest','/quest-list','/profile show','/profile edit','/coins balance','/coins shop','/coins buy','/guild create','/guild join','/guild leave','/guild info','/guild invite','/leaderboard','/streak show','/streak leaderboard','/partner looking','/partner found','/supporter','/report','/translate','/help','/ping','/stats','/play','/skip','/stop','/pause','/resume','/queue','/volume','/nowplaying','/loop','/shuffle'])
+  // Guide names only existing member commands (/bump is DISBOARD's).
+  for(const c of ['/quest','/profile','/leaderboard','/streak','/report','/help','/bump'])
     assert.ok(guide.includes(c),c);
+  for(const c of ['/quest-list','/profile show','/profile edit','/coins','/guild',
+    '/partner looking','/partner found','/supporter','/translate','/ping','/stats',
+    '/play','/skip','/stop','/pause','/resume','/queue','/volume','/nowplaying','/loop','/shuffle'])
+    assert.equal(guide.includes(c),false,c+' gone from guide');
   for(const r of ['@help helper','@resources helper','@partner helper','@supporter','@looking for partner','5 successful bumps','10 helpful replies'])
     assert.ok(guide.includes(r),r);
   // da trim: no level-role / member-role explanation in the guide.
@@ -291,8 +307,9 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
     assert.match(guide,new RegExp(`<#${ch}>`));
   // Quest system explained in full in the guide (da, 2026-12-30) —
   // the morning guide embed in #quest is gone, this is its home.
-  for(const c of ['daily quest — how Desire works','tap as many goals as you like','Start quest',"today's list",'/quest-list','next quest that has not started','Every morning','More goals picked = more tasks','Total load matches your rank','SS** about 6 hours in total','no proof, no XP','+50 XP and +20 coins','-20 XP','15–25 XP','level you up only **once a day**','Chat gives no XP','quest tasks and completion bonus, bump +10, vote +15','/coins shop','Bought once, editing is free','/guild create'])
+  for(const c of ['daily quest — how Desire works','choices you made when you joined','they stay locked','staff can change them for you',"today's quest",'Every morning','More goals = more tasks','Total load matches your rank','SS** about 6 hours in total','no proof, no XP','+50 XP','-20 XP','15–25 XP','level you up only **once a day**','Chat gives no XP','completion bonus'])
     assert.ok(guide.includes(c),c);
+  assert.doesNotMatch(guide,/coins|prestige/i); // XP only
   // Trimmed guide: every split chunk still fits Discord's 4096
   // embed limit with real channel mentions.
   const realGuide=guideText(()=>'<#1586045686862970973>','━'.repeat(12));
@@ -328,8 +345,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   assert.match(tsrc,/onModal/); assert.match(tsrc,/ticket:create/);
   assert.match(tsrc,/checkCooldown\?\.\('report'/);
   const bsrc=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.doesNotMatch(bsrc,/setPositions/); // da channel order preserved
-  assert.doesNotMatch(bsrc,/ch\.setParent\(cat\.id/);
+  assert.doesNotMatch(bsrc,/channels\.create|channels\.delete|setParent|setPosition\(cmds/); // boot never touches channels
 });
 
 test('rank roles only: no lvl reward roles (da)',()=>{
@@ -407,81 +423,34 @@ test('offline catch-up merges are idempotent, no duplicates',()=>{
 });
 
 
-import {translateToEnglish,glossPakka,buildTranslateEmbed,isHinglish,normalizeHinglish,glossLeftovers,isEnglishEnough} from '../src/lib/translate.js';
-import translateModule,{_setTranslatorForTest,TRANSLATE_CONTEXT_NAME} from '../src/modules/translate.js';
-test('translate: on-demand only, no auto-translate replace',async()=>{
-  // module must not hook messages at all: originals/profiles/replies untouched
-  assert.equal(translateModule.onMessage,undefined);
-  assert.deepEqual(translateModule.commands,['translate',TRANSLATE_CONTEXT_NAME]);
-  const slash=COMMANDS.find(c=>c.name==='translate');
-  assert.deepEqual(slash.options.map(o=>[o.name,o.required,o.max_length]),[['text',true,1000]]);
-  const ctxCmd=COMMANDS.find(c=>c.name===TRANSLATE_CONTEXT_NAME);
-  assert.equal(ctxCmd.type,3); // message context menu
-  assert.equal(ctxCmd.description,undefined); assert.equal(ctxCmd.options,undefined);
+import supporterModule from '../src/modules/supporter.js';
+test('slash only: no prefix commands, no context-menu command',()=>{
   assert.deepEqual(validateCommands(COMMANDS),[]);
+  assert.ok(COMMANDS.every(c=>c.type===undefined)); // no context menu
   const idx=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
-  assert.match(idx,/isMessageContextMenuCommand/);
-  assert.match(idx,/'translate', 'Translate to English'/); // anywhere, incl #chat
-  const mod=readFileSync(new URL('../src/modules/translate.js',import.meta.url),'utf8');
-  assert.doesNotMatch(mod,/createWebhook|\.delete\(|onMessage/);
+  assert.match(idx,/isChatInputCommand/);
+  assert.doesNotMatch(idx,/isMessageContextMenuCommand|Translate to English/);
+  // Moderation has no message/prefix handler at all: a "!ban ..."
+  // message is just a message, nothing runs.
+  assert.equal(moderationModule.onMessage,undefined);
+  assert.deepEqual(moderationModule.commands,['help','warn','ban','timeout']);
+  const mod=readFileSync(new URL('../src/modules/moderation.js',import.meta.url),'utf8');
+  assert.doesNotMatch(mod,/startsWith\('!'\)|PREFIX/);
+  const lib=readFileSync(new URL('../src/lib/moderation.js',import.meta.url),'utf8');
+  assert.doesNotMatch(lib,/export const PREFIX/);
 });
-test('translate: hinglish quality kept (sl=hi, pakka gloss)',async()=>{
-  assert.equal(isHinglish('aaj padhai ni hui kal pakka karunga'),true);
-  assert.equal(isHinglish('hello guys how are you today'),false);
-  const fake=async()=>[[['bro how are you','bhai kya haal hai']]];
-  assert.equal(await translateToEnglish('bhai kya haal hai',fake),'bro how are you');
-  const urls=[]; let calls=0;
-  const echoThenReal=async(url)=>{urls.push(url); calls++;
-    return calls===1 ? [[['aaj padhai ni hui kal pakka karunga','x']]]
-                     : [[['I did not study today, I will definitely do it tomorrow','x']]];};
-  assert.equal(await translateToEnglish('aaj padhai ni hui kal pakka karunga',echoThenReal),
-    'I did not study today, I will definitely do it tomorrow');
-  assert.match(urls[0],/sl=hi/);
-  assert.equal(glossPakka('kal pakkaaa karunga pakki baat'),'kal definitely karunga definitely baat');
-  assert.ok(decodeURIComponent(urls[0]).includes('definitely'));
-  assert.equal(normalizeHinglish('samaj ayaa merko feature kafi pasand ayaa'),
-    'samajh aaya mujhko feature kaafi pasand aaya');
-  assert.equal(glossLeftovers('mera bhai aaj busy hai'),'my bro today busy is');
-  assert.equal(isEnglishEnough('I really liked the feature'),true);
-  assert.equal(isEnglishEnough('Samaj??'),false);
-  const pakkaEcho=async()=>[[['I will pakka do it tomorrow','x']]];
-  assert.equal(await translateToEnglish('kal pakka karunga',pakkaEcho),'I will definitely do it tomorrow');
-});
-test('translate: beautiful embed + slash/context replies ephemeral',async()=>{
-  const e=buildTranslateEmbed('bhai kya haal hai','bro how are you',
-    {authorName:'friend',url:'https://discord.com/channels/1/2/3'});
-  assert.equal(e.title,'translation'); // no emoji in title
-  assert.doesNotMatch(e.title,/🌐/);
-  assert.deepEqual(e.fields.map(f=>f.name),['Original','English']); // no emoji field names
-  assert.equal(e.fields[0].value,'bhai kya haal hai');
-  assert.equal(e.fields[1].value,'bro how are you');
-  assert.match(e.description,/friend.*jump to message/);
-  assert.match(e.footer.text,/Only you can see this/);
-  assert.equal(e.timestamp,undefined);
-  // already-English / failed translation is honest, original still shown
-  assert.match(buildTranslateEmbed('hello there',null).fields[1].value,/already looks like English/);
-  assert.match(buildTranslateEmbed('hello there','hello there').fields[1].value,/already looks like English/);
-  assert.ok(buildTranslateEmbed('x'.repeat(2000),'y'.repeat(2000)).fields.every(f=>f.value.length<=1024));
-  // handler: slash text + context target, both ephemeral, mentions never ping
-  const ctx={embed:(title,description,opts={})=>({title,description,...opts})};
-  _setTranslatorForTest(async t=>'EN: '+t);
-  const mk=(extra={})=>{ const calls={reply:[],defer:[],edit:[]};
-    return {calls,options:{getString:()=>'bhai <@42> kya haal hai'},
-      reply:async p=>calls.reply.push(p), deferReply:async p=>calls.defer.push(p),
-      editReply:async p=>calls.edit.push(p), ...extra}; };
-  const a=mk(); await translateModule.onCommand(a,ctx);
-  assert.deepEqual(a.calls.defer,[{flags:64}]);
-  assert.equal(a.calls.edit[0].embeds[0].fields[1].value,'EN: bhai <@42> kya haal hai');
-  assert.deepEqual(a.calls.edit[0].allowedMentions,{parse:[]});
-  const b=mk({targetMessage:{content:'merko feature pasand ayaa',
-    author:{username:'da'},url:'https://discord.com/channels/1/2/9'}});
-  await translateModule.onCommand(b,ctx);
-  assert.match(b.calls.edit[0].embeds[0].description,/da.*jump to message/);
-  const c=mk({targetMessage:{content:'',author:{username:'da'},url:'x'}});
-  await translateModule.onCommand(c,ctx);
-  assert.equal(c.calls.reply[0].flags,64);
-  assert.match(c.calls.reply[0].embeds[0].description,/no text to translate/);
-  _setTranslatorForTest(null);
+test('supporter + partner are automatic only, no commands',()=>{
+  // /supporter and /partner commands are gone; the auto-role and
+  // the partner forum lifecycle keep running on their own.
+  assert.deepEqual(supporterModule.commands,[]);
+  assert.equal(typeof supporterModule.onMessage,'function');
+  assert.equal(typeof supporterModule.onThreadCreate,'function');
+  assert.deepEqual(forumModule.commands,[]);
+  assert.equal(COMMANDS.find(c=>c.name==='supporter'),undefined);
+  assert.equal(COMMANDS.find(c=>c.name==='partner'),undefined);
+  const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
+  assert.match(idx,/supporter/); assert.match(idx,/forum/);
+  assert.doesNotMatch(idx,/translate|social|embedBuilder/);
 });
 
 import {config as botConfig} from '../src/config.js';
@@ -542,26 +511,18 @@ test('automod: own invite allowed, others blocked; app commands usable in chat',
   assert.equal(forumPromptState(msgs,'bot').stage,'wait');
 });
 
-test('staff force/test forum prompts',()=>{
-  // Shared spec: sweep, force and preview all read the same prompt.
+test('forum prompts: automatic lifecycle only, no force/test commands',()=>{
+  // One shared prompt spec for the timer sweep.
   assert.equal(promptSpec('partner').stage,'partner');
   assert.equal(promptSpec('partner').title,'are you still looking for a partner?');
   assert.equal(promptSpec('help').stage,'resolved');
   assert.equal(promptSpec('help').title,'is your issue resolved?');
-  // Wrong forum / not a thread / archived / locked are rejected cleanly.
-  assert.match(forceTargetError('partner',null),/#partner post/);
-  assert.match(forceTargetError('partner',{isThread:true,parentForum:'help'}),/not in #partner/);
-  assert.match(forceTargetError('help',{isThread:true,parentForum:'partner'}),/not in #help/);
-  assert.match(forceTargetError('help',{isThread:true,parentForum:'help',archived:true}),/archived/);
-  assert.match(forceTargetError('help',{isThread:true,parentForum:'help',locked:true}),/locked/);
-  assert.equal(forceTargetError('partner',{isThread:true,parentForum:'partner'}),null);
-  // Forced prompt = prompt fired now: timers run from askedAt.
+  // Timers run from askedAt: no reply for 7 days closes the post.
   const now=10*WAIT_MS;
   assert.equal(dueAction({stage:'partner',forum:'partner',askedAt:now},now+WAIT_MS-1),null);
   assert.equal(dueAction({stage:'partner',forum:'partner',askedAt:now},now+WAIT_MS),'close');
   assert.equal(dueAction({stage:'resolved',forum:'help',askedAt:now},now+WAIT_MS),'close');
-  // Module wiring: staff gate, test preview posts nothing, duplicate force
-  // disables the old prompt, commands registered staff-visible.
+  // Forum module is automatic only; duplicate prompts disable the old one.
   const f=readFileSync(new URL('../src/modules/forum.js',import.meta.url),'utf8');
   assert.match(f,/commands: \[\]/);
   assert.match(f,/promptId/);
@@ -575,18 +536,15 @@ test('staff force/test forum prompts',()=>{
 import {profileData} from '../src/lib/profile.js';
 import profileModule from '../src/modules/profile.js';
 import {addWarning,warningsToShow,clearWarnings,WARNING_CAP} from '../src/lib/warnings.js';
-import {announceTargetError,ANNOUNCE_PINGS} from '../src/lib/announce.js';
 import moderationModule from '../src/modules/moderation.js';
-test('profile, warnings, announce commands',async()=>{
-  // Definitions: valid, staff-gated where needed, no @everyone ping choice.
+test('profile plain + merged /warn give/show/clear',async()=>{
+  // Definitions: valid, merged warn staff-gated, announce gone.
   assert.deepEqual(validateCommands(COMMANDS),[]);
-  const warnings=COMMANDS.find(c=>c.name==='warnings');
-  assert.deepEqual(warnings.options.map(o=>o.name),['show','clear']);
-  assert.equal(warnings.default_member_permissions,'8192');
-  const announce=COMMANDS.find(c=>c.name==='announce');
-  assert.equal(announce.default_member_permissions,'8192');
-  assert.deepEqual(announce.options.find(o=>o.name==='ping').choices.map(c=>c.value),['none','updates']);
-  assert.deepEqual(ANNOUNCE_PINGS,['none','updates']);
+  const warn=COMMANDS.find(c=>c.name==='warn');
+  assert.deepEqual(warn.options.map(o=>o.name),['give','show','clear']);
+  assert.equal(warn.default_member_permissions,'1099511627776'); // ModerateMembers
+  assert.equal(COMMANDS.find(c=>c.name==='announce'),undefined);
+  assert.equal(COMMANDS.find(c=>c.name==='warnings'),undefined);
   assert.ok(COMMANDS.find(c=>c.name==='profile'));
   assert.equal(COMMANDS.find(c=>c.name==='partner-test'),undefined);
 
@@ -607,7 +565,7 @@ test('profile, warnings, announce commands',async()=>{
   assert.equal(none.streak,0); assert.equal(none.supporter.isSupporter,false);
   assert.equal(db.users.ghost,undefined); // lookup creates nothing
 
-  // Profile module: self default, bot target handled cleanly.
+  // Profile module: plain optional user, self default, bot handled.
   const pctx={getDb:()=>db,config:{supporterHelpTarget:50,supporterLearnTarget:3},
     embed:(title,description,opts={})=>({title,description,...opts}),SEP:'---',
     roleOf:(g,k)=>({id:'r-'+k})};
@@ -616,13 +574,14 @@ test('profile, warnings, announce commands',async()=>{
   await profileModule.onCommand({
     user:{id:'u1',username:'da',displayAvatarURL:()=>'ava'},
     guild:{members:{cache:new Map([['u1',member]]),fetch:async()=>member}},
-    options:{getSubcommand:()=>'show',getUser:()=>null},reply:async p=>{payload=p;}},pctx);
+    options:{getUser:()=>null},deferReply:async()=>{},
+    editReply:async p=>{payload=p;},reply:async p=>{payload=p;}},pctx);
   assert.deepEqual(payload.embeds,[]); // photo only (da format audit)
   assert.equal(payload.files[0].name,'hunter-card.png');
   await profileModule.onCommand({
     user:{id:'u1',username:'da'},
     guild:{members:{cache:new Map(),fetch:async()=>null}},
-    options:{getSubcommand:()=>'show',getUser:()=>({id:'b1',username:'botty',bot:true,displayAvatarURL:()=>'b'})},
+    options:{getUser:()=>({id:'b1',username:'botty',bot:true,displayAvatarURL:()=>'b'})},
     reply:async p=>{payload=p;}},pctx);
   assert.equal(payload.flags,64);
   assert.match(payload.embeds[0].description,/Bots do not have/);
@@ -638,33 +597,24 @@ test('profile, warnings, announce commands',async()=>{
   assert.equal(clearWarnings(wdb,'u1'),WARNING_CAP);
   assert.deepEqual(warningsToShow(wdb,'u1'),{total:0,shown:[],hidden:0});
 
-  // Announce validation.
-  const okArgs={guildId:'g1',targetGuildId:'g1',isText:true,canSend:true,canEmbed:true,ping:'none',hasUpdatesRole:false};
-  assert.equal(announceTargetError(okArgs),null);
-  assert.match(announceTargetError({...okArgs,targetGuildId:'g2'}),/not in this server/);
-  assert.match(announceTargetError({...okArgs,isText:false}),/text channel/);
-  assert.match(announceTargetError({...okArgs,canSend:false}),/cannot post/);
-  assert.match(announceTargetError({...okArgs,ping:'everyone'}),/none or updates/);
-  assert.match(announceTargetError({...okArgs,ping:'updates'}),/updates role/);
-  assert.equal(announceTargetError({...okArgs,ping:'updates',hasUpdatesRole:true}),null);
-
-  // Moderation handler: staff gate, warnings show/clear, announce post.
+  // Moderation handler: merged /warn show/clear/give, staff gate.
   const logs=[]; let saved=0;
   const mdb={warnings:{u9:[{by:'mod1',reason:'spam links',at:1}]}};
-  const news={id:'news1',name:'news',guildId:'g1',isTextBased:()=>true,
-    permissionsFor:()=>({has:()=>true}),
-    send:async p=>{news.sent=p; return {url:'https://discord.com/channels/g1/news1/1'};}};
+  const targetMember={id:'u9',user:{id:'u9',tag:'bad#9',username:'bad'},
+    roles:{cache:new Map(),highest:{position:1}},
+    send:async()=>({})};
+  const guild={id:'g1',members:{me:{id:'bot',roles:{highest:{position:99}}},
+    fetch:async(id)=>id==='u9'?targetMember:null}};
+  const staff={id:'mod1',staff:true,guild,user:{tag:'mod#1'},permissions:{has:()=>true},
+    roles:{cache:new Map(),highest:{position:5}}};
   const mctx={embed:(title,description,opts={})=>({title,description,...opts}),SEP:'---',
     getDb:()=>mdb,save:()=>{saved++;},isOwner:()=>false,
-    isStaff:m=>!!m?.staff,channelOf:(g,k)=>k==='news'?news:null,
-    roleOf:(g,k)=>k==='updates'?{id:'upd1'}:null,
+    client:{user:{id:'bot'},users:{cache:new Map(),fetch:async()=>null}},
+    isStaff:m=>!!m?.staff,
     log:async(g,title,desc,kind)=>logs.push({title,desc,kind})};
-  const staff={id:'mod1',staff:true,user:{tag:'mod#1'},permissions:{has:()=>true},
-    roles:{cache:new Map(),highest:{position:5}}};
-  const guild={id:'g1',members:{me:{id:'bot'},fetch:async()=>null}};
   const mkInteraction=(commandName,opts,member=staff)=>{
     const calls={defer:[],edit:[]};
-    return {calls,commandName,guild,member,channel:news,
+    return {calls,commandName,guild,member,
       options:{getUser:()=>opts.user||null,getInteger:()=>null,getBoolean:()=>null,
         getString:k=>opts[k]??null,getChannel:()=>opts.channel||null,
         getSubcommand:()=>opts.subcommand||null},
@@ -672,39 +622,29 @@ test('profile, warnings, announce commands',async()=>{
       editReply:async p=>{calls.edit.push(p); return {delete:async()=>{}};}};
   };
   const targetUser={id:'u9',tag:'bad#9',username:'bad'};
-  let ix=mkInteraction('warnings',{user:targetUser,subcommand:'show'});
+  let ix=mkInteraction('warn',{user:targetUser,subcommand:'show'});
   await moderationModule.onCommand(ix,mctx);
   assert.deepEqual(ix.calls.defer,[{flags:64}]);
   assert.match(ix.calls.edit[0].embeds[0].description,/spam links/);
   assert.match(ix.calls.edit[0].embeds[0].description,/by \*\*staff\*\*/); assert.doesNotMatch(ix.calls.edit[0].embeds[0].description,/<@/); // no mention inside embed
-  ix=mkInteraction('warnings',{user:targetUser,subcommand:'clear'});
+  ix=mkInteraction('warn',{user:targetUser,subcommand:'clear'});
   await moderationModule.onCommand(ix,mctx);
   assert.equal(mdb.warnings.u9,undefined); assert.ok(saved>0);
   assert.ok(logs.some(l=>l.title==='warnings cleared'&&l.kind==='mod'));
-  // Non-staff denied, nothing cleared/posted.
-  mdb.warnings.u9=[{by:'mod1',reason:'again',at:2}];
-  const plain={id:'u2',staff:false,user:{tag:'u#2'},permissions:{has:()=>false},
+  // /warn give: saved, DM attempted, logged once.
+  ix=mkInteraction('warn',{user:targetUser,subcommand:'give',reason:'link spam'});
+  await moderationModule.onCommand(ix,mctx);
+  assert.equal(mdb.warnings.u9.length,1);
+  assert.equal(mdb.warnings.u9[0].reason,'link spam');
+  assert.ok(logs.some(l=>l.title==='warn'&&l.kind==='mod'));
+  assert.match(ix.calls.edit[0].embeds[0].description,/warned/);
+  // Non-staff denied, nothing cleared.
+  const plain={id:'u2',staff:false,guild,user:{tag:'u#2'},permissions:{has:()=>false},
     roles:{cache:new Map(),highest:{position:1}}};
-  ix=mkInteraction('warnings',{user:targetUser,subcommand:'clear'},plain);
+  ix=mkInteraction('warn',{user:targetUser,subcommand:'clear'},plain);
   await moderationModule.onCommand(ix,mctx);
   assert.match(ix.calls.edit[0].embeds[0].description,/Staff only/);
   assert.equal(mdb.warnings.u9.length,1);
-  // Announce defaults to #news, updates ping mentions role once outside embed.
-  ix=mkInteraction('announce',{message:'Hello [site](https://example.com)',ping:'updates'});
-  await moderationModule.onCommand(ix,mctx);
-  assert.equal(news.sent.content,'<@&upd1>');
-  assert.deepEqual(news.sent.allowedMentions,{parse:[],roles:['upd1']});
-  assert.match(news.sent.embeds[0].description,/\[site\]\(https:\/\/example\.com\)/);
-  assert.match(ix.calls.edit[0].embeds[0].description,/Jump to announcement/);
-  assert.ok(logs.some(l=>l.title==='announcement'&&l.kind==='mod'));
-  // Announce to another guild rejected, no post.
-  news.sent=null;
-  ix=mkInteraction('announce',{message:'hi',ping:'none',
-    channel:{id:'x',name:'x',guildId:'other',isTextBased:()=>true,
-      permissionsFor:()=>({has:()=>true}),send:async()=>{throw new Error('must not post');}}});
-  await moderationModule.onCommand(ix,mctx);
-  assert.match(ix.calls.edit[0].embeds[0].description,/not in this server/);
-  assert.equal(news.sent,null);
 });
 
 import {COMMAND_ACCESS,Cooldowns,canUseCommand,cooldownKey,withNoMentions,NO_MENTIONS,PERM} from '../src/lib/access.js';
@@ -717,8 +657,8 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   const memberWith=(bits=[])=>({id:'u1',permissions:{has:b=>bits.includes(String(b))},
     roles:{cache:new Map()}});
   const plain=memberWith();
-  const mod=memberWith([PERM.ManageMessages,PERM.ModerateMembers,PERM.KickMembers]);
-  const permOnly=memberWith([PERM.BanMembers,PERM.ManageMessages]);
+  const mod=memberWith([PERM.ModerateMembers]);
+  const permOnly=memberWith([PERM.BanMembers,PERM.ModerateMembers]);
   const admin=memberWith([PERM.Administrator]);
   const gates={isOwner:m=>m?.id==='owner',isStaff:m=>m===mod||m===admin,
     hasAdminRole:m=>m?.id==='adminrole'};
@@ -731,32 +671,43 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
     assert.equal(canUseCommand(name,adminRole,gates),true,`admin role ${name}`);
     if(access.tier==='admin') assert.equal(canUseCommand(name,mod,gates),false,`mod not admin ${name}`);
   }
-  // Mod role carries ManageMessages/Moderate/Kick, not Ban/ManageChannels:
-  // handler gate must match the real permission, prefix included.
-  for(const name of ['purge','kick','timeout','untimeout','warn','warnings','announce'])
+  // Mod carries ModerateMembers, not BanMembers: handler gate must
+  // match the real permission for each merged staff command.
+  for(const name of ['warn','timeout'])
     assert.equal(canUseCommand(name,mod,gates),true,`mod ${name}`);
-  for(const name of ['ban','slowmode','lock','unlock'])
+  for(const name of ['ban','xp','quest-change'])
     assert.equal(canUseCommand(name,mod,gates),false,`mod lacks perm ${name}`);
+  // Removed commands have no access row at all.
+  for(const name of ['purge','kick','untimeout','warnings','announce',
+    'slowmode','lock','unlock','partner','supporter','translate','coins','guild'])
+    assert.equal(COMMAND_ACCESS[name],undefined,name+' no access row');
   // A stray permission without staff role is not staff.
   assert.equal(canUseCommand('ban',permOnly,gates),false);
-  assert.equal(canUseCommand('announce',permOnly,gates),false);
+  assert.equal(canUseCommand('warn',permOnly,gates),false);
   assert.equal(canUseCommand('nope',admin,gates),false);
   assert.equal(canUseCommand('help',null,gates),false);
 
-  // Cooldowns: second use blocked, expiry frees, groups cannot be dodged.
+  // Cooldowns: second use blocked, expiry frees; merged
+  // subcommands and different targets never share one cooldown,
+  // so urgent reverse/other-target work never waits.
   const cd=new Cooldowns({maxEntries:3});
   assert.equal(cd.check('k',10,1000),0);
   assert.equal(cd.check('k',10,2000),9);
   assert.equal(cd.check('k',10,11000),0);
-  assert.equal(cooldownKey('partner',{userId:'u1',subcommand:'looking'}),
-    cooldownKey('partner',{userId:'u1',subcommand:'found'}));
-  assert.equal(cooldownKey('translate',{userId:'u1'}),
-    cooldownKey('Translate to English',{userId:'u1'}));
-  assert.notEqual(cooldownKey('ban',{userId:'m1',targetId:'a'}),
-    cooldownKey('ban',{userId:'m1',targetId:'b'})); // urgent other target
-  assert.equal(COMMAND_ACCESS.partner.cooldown,300);
+  assert.notEqual(cooldownKey('warn',{userId:'m1',subcommand:'give',targetId:'a'}),
+    cooldownKey('warn',{userId:'m1',subcommand:'show',targetId:'a'}));
+  assert.notEqual(cooldownKey('ban',{userId:'m1',subcommand:'ban',targetId:'a'}),
+    cooldownKey('ban',{userId:'m1',subcommand:'unban',targetId:'a'}));
+  assert.notEqual(cooldownKey('timeout',{userId:'m1',subcommand:'set',targetId:'a'}),
+    cooldownKey('timeout',{userId:'m1',subcommand:'remove',targetId:'a'}));
+  assert.notEqual(cooldownKey('streak',{userId:'u1',subcommand:'show'}),
+    cooldownKey('streak',{userId:'u1',subcommand:'leaderboard'}));
+  assert.notEqual(cooldownKey('ban',{userId:'m1',subcommand:'ban',targetId:'a'}),
+    cooldownKey('ban',{userId:'m1',subcommand:'ban',targetId:'b'})); // urgent other target
+  assert.equal(cooldownKey('warn',{userId:'m1',subcommand:'give',targetId:'a'}),
+    cooldownKey('warn',{userId:'m1',subcommand:'give',targetId:'a'}));
   assert.equal(COMMAND_ACCESS.report.cooldown,60);
-  assert.ok(COMMAND_ACCESS.announce.cooldown>=30);
+  assert.equal(COMMAND_ACCESS['quest-change'].cooldown,10);
   // Bounded cleanup.
   const bounded=new Cooldowns({maxEntries:2});
   bounded.check('a',100,0); bounded.check('b',100,0); bounded.check('c',100,0);
@@ -792,18 +743,9 @@ test('command permission matrix, cooldowns, mention safety',async()=>{
   assert.match(ticketsSrc,/dailyCap\(trec, 'ticketDay', istDateString\(\), 3\)/);
   assert.match(ticketsSrc,/10 \* 60_000|600_000|10 \* 60 \* 1000/);
 
-  // Prefix staff command: member denied, no side effect.
-  let sent=null;
-  const pctx={config:{guildId:'g1'},embed:(title,description)=>({title,description}),
-    canUse:()=>false,checkCooldown:()=>0,isOwner:()=>false,isStaff:()=>false,
-    client:{ws:{ping:1}},log:async()=>{}};
-  const handled=await moderationModule.onMessage({
-    content:'!ban <@u9> spam',guild:{id:'g1'},member:plain,author:{id:'u1'},
-    mentions:{members:{first:()=>({id:'u9'})}},
-    channel:{id:'c1',name:'chat',send:async p=>{sent=p;}}},pctx);
-  assert.equal(handled,false);
-  assert.match(sent.embeds[0].description,/Staff only/);
-  assert.deepEqual(sent.allowedMentions,{parse:[]});
+  // No prefix handling: moderation never hooks messages, so a
+  // "!ban ..." message cannot run anything.
+  assert.equal(moderationModule.onMessage,undefined);
 
   // Forum button: staff who is not the post owner cannot answer.
   let buttonReply=null;
@@ -838,7 +780,7 @@ test('ticket category last/private, polished embed rules, claim/close gates',asy
   assert.match(tsrc,/ticket_claim/); assert.match(tsrc,/ticket_close/);
   assert.match(tsrc,/content: `\$\{interaction\.user\}`/); // single outside mention
   const bsrc=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.equal((bsrc.match(/channels\.create/g)||[]).length,1); assert.doesNotMatch(bsrc,/setParent|channels\.delete/);
+  assert.equal((bsrc.match(/channels\.create/g)||[]).length,0); assert.doesNotMatch(bsrc,/setParent|channels\.delete/); // boot never creates/deletes channels
   // Claim gate: member denied, staff claims and embed updates in place.
   const db={tickets:{c1:{userId:'owner1',open:true,reason:'help me',claimedBy:null}}};
   const base={getDb:()=>db,save:()=>{},SEP:'---',config:{ownerId:''},
@@ -890,8 +832,13 @@ test('embed polish: shared style, no title emoji/timestamp/footer, buttons',()=>
   assert.equal(buttonRow([actionButton('a','A'),null]).length,1);
 });
 test('logs routing matrix: one event, one correct channel',()=>{
-  for(const ev of ['ban','kick','timeout','untimeout','warn','warnings cleared','purge','slowmode','lock','unlock','announcement','automod flag','ticket opened','ticket claimed','ticket closed'])
+  for(const ev of ['ban','unban','timeout','warn','warnings cleared','automod flag','ticket opened','ticket claimed','ticket closed','XP changed by admin','role earned','supporter earned'])
     assert.equal(routeFor(ev),'mod',ev);
+  // Removed actions have no log route left.
+  for(const ev of ['kick','purge','slowmode','lock','unlock','announcement',
+    'level role sync failed','levels seeded from roles','forum prompt forced',
+    'welcome test','leave test'])
+    assert.equal(LOG_ROUTES[ev],undefined,ev+' route removed');
   assert.equal(routeFor('message deleted'),'message');
   assert.equal(routeFor('message edited'),'message');
   assert.equal(routeFor('member joined'),'join');
@@ -917,7 +864,7 @@ test('logs routing matrix: one event, one correct channel',()=>{
   assert.equal(isObsoleteStaffChannel({name:'logs',parentId:'other'},'staff1'),false);
   assert.equal(isObsoleteStaffChannel({name:'ticket-da',parentId:'staff1'},'staff1'),false);
   assert.equal(isObsoleteStaffChannel({name:'chat',parentId:'staff1'},'staff1'),false);
-  // Automod/purge dedupe guard consumes once.
+  // Automod dedupe guard consumes once.
   const g=new AutomodDeleteGuard(); g.mark('m1',1000);
   assert.equal(g.consume('m1',2000),true);
   assert.equal(g.consume('m1',2000),false);
@@ -929,7 +876,7 @@ test('logs routing matrix: one event, one correct channel',()=>{
   assert.doesNotMatch(tickets,/channelOf\(guild, 'report'\)/);
   assert.match(tickets,/saveTranscript/);
   const boot=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.equal((boot.match(/channels\.create/g)||[]).length,1); assert.doesNotMatch(boot,/channels\.delete/);
+  assert.equal((boot.match(/channels\.create/g)||[]).length,0); assert.doesNotMatch(boot,/channels\.delete|setParent/); // boot never creates/deletes/moves channels
 });
 test('transcripts: header, short embed chunks, long file, sanitised',()=>{
   const msgs=[{author:'da',content:'help <@123> @everyone',attachments:['https://cdn.test/a.png'],embeds:1},
@@ -1022,23 +969,30 @@ import {HELP_PAGES,helpPagesFor,helpPage,helpComponents,helpCustomId,parseHelpCu
 test('paginated help: pages, visibility, buttons, invoker-only, expiry',()=>{
   // Page order/count per visibility level.
   assert.deepEqual(helpPagesFor(0).map(p=>p.id),
-    ['overview','member','progress','support','utility']);
+    ['overview','member']);
   assert.deepEqual(helpPagesFor(1).map(p=>p.id),
-    ['overview','member','progress','support','utility','staff']);
+    ['overview','member','staff']);
   assert.deepEqual(helpPagesFor(2).map(p=>p.id),
-    ['overview','member','progress','support','utility','staff','admin']);
+    ['overview','member','staff','admin']);
   // Members never see staff/admin commands, overview included.
   for(let i=0;i<helpPagesFor(0).length;i++){
     const v=helpPage(0,i);
-    assert.doesNotMatch(v.description,/\/purge|\/ban|\/xp|\/welcome-test|Staff|Admin/,v.id);
-    assert.equal(v.footer,`${i+1} of 5 • Desire`);
+    assert.doesNotMatch(v.description,/\/warn|\/ban|\/timeout|\/xp|\/quest-change|\/purge|\/coins|\/guild|\/translate|\/partner|\/supporter|Staff|Admin/,v.id);
+    assert.equal(v.footer,`${i+1} of 2 • Desire`);
     assert.match(v.title,/^Help — /);
     assert.doesNotMatch(v.title,/[\p{Extended_Pictographic}]/u);
     assert.doesNotMatch(v.description,/<@[!&]?\d+>|@everyone|@here/);
   }
-  assert.match(helpPage(1,5).description,/\/purge/);
-  assert.doesNotMatch(helpPage(1,5).description,/\/xp/); // staff, not admin
-  assert.match(helpPage(2,6).description,/\/xp/);
+  // Member page lists exactly the 6 member commands.
+  for(const c of ['/quest','/profile [user]','/leaderboard','/streak show [user]','/streak leaderboard','/help','/report [reason]'])
+    assert.ok(helpPage(0,1).description.includes(c),c);
+  assert.match(helpPage(1,2).description,/\/warn give/);
+  assert.match(helpPage(1,2).description,/\/ban unban/);
+  assert.match(helpPage(1,2).description,/\/timeout remove/);
+  assert.doesNotMatch(helpPage(1,2).description,/\/xp|\/quest-change/); // staff, not admin
+  assert.match(helpPage(2,3).description,/\/xp add\|remove\|set/);
+  assert.match(helpPage(2,3).description,/\/xp reset-all/);
+  assert.match(helpPage(2,3).description,/\/quest-change/);
   // Prev/Home disabled on first page, Next disabled on last.
   const first=helpComponents({ownerId:'111',level:0,page:0,issuedAt:1000});
   assert.equal(first[0][0].kind,'select');
@@ -1046,7 +1000,7 @@ test('paginated help: pages, visibility, buttons, invoker-only, expiry',()=>{
   assert.equal(first[0][0].options[0].default,true);
   assert.deepEqual(first[1].map(b=>[b.label,b.disabled]),
     [['Previous',true],['Home',true],['Next',false]]);
-  const last=helpComponents({ownerId:'111',level:2,page:6,issuedAt:1000});
+  const last=helpComponents({ownerId:'111',level:2,page:3,issuedAt:1000});
   assert.deepEqual(last[1].map(b=>[b.label,b.disabled]),
     [['Previous',false],['Home',false],['Next',true]]);
   // Press resolution: next/prev/home/select, clamped at both ends.
@@ -1054,17 +1008,17 @@ test('paginated help: pages, visibility, buttons, invoker-only, expiry',()=>{
     parseHelpCustomId(helpCustomId({ownerId,level:0,page,issuedAt,action}));
   assert.equal(resolveHelpPress(st('next'),{userId:'111',currentLevel:0,now:2000}).page,1);
   assert.equal(resolveHelpPress(st('prev'),{userId:'111',currentLevel:0,now:2000}).page,0);
-  assert.equal(resolveHelpPress(st('home',4),{userId:'111',currentLevel:0,now:2000}).page,0);
-  assert.equal(resolveHelpPress(st('select'),{userId:'111',currentLevel:0,selectValue:'utility',now:2000}).page,4);
-  assert.equal(resolveHelpPress(st('next',4),{userId:'111',currentLevel:0,now:2000}).page,4);
+  assert.equal(resolveHelpPress(st('home',1),{userId:'111',currentLevel:0,now:2000}).page,0);
+  assert.equal(resolveHelpPress(st('select'),{userId:'111',currentLevel:0,selectValue:'member',now:2000}).page,1);
+  assert.equal(resolveHelpPress(st('next',1),{userId:'111',currentLevel:0,now:2000}).page,1);
   // Invoker-only, expiry, garbage state, demoted staff cannot keep browsing.
   assert.equal(resolveHelpPress(st('next'),{userId:'222',currentLevel:0,now:2000}).error,'not-yours');
   assert.equal(resolveHelpPress(st('next',0,'111',1000),{userId:'111',currentLevel:0,now:1000+HELP_TTL_MS+1}).error,'expired');
   assert.equal(resolveHelpPress(parseHelpCustomId('help:v1:bad'),{userId:'111',now:2000}).error,'expired');
-  assert.equal(resolveHelpPress(st('select',5),{userId:'111',currentLevel:0,selectValue:'staff',now:2000}).error,'expired');
+  assert.equal(resolveHelpPress(st('select',2),{userId:'111',currentLevel:0,selectValue:'staff',now:2000}).error,'expired');
   // Footer renders through the shared embed builder, still no timestamp.
   const e=buildEmbed(helpPage(0,0).title,helpPage(0,0).description,{footer:helpPage(0,0).footer});
-  assert.equal(e.data.footer.text,'1 of 5 • Desire');
+  assert.equal(e.data.footer.text,'1 of 2 • Desire');
   assert.equal(e.data.timestamp,undefined);
   assert.equal(e.data.author.name,'Desire');
 });
@@ -1077,10 +1031,10 @@ test('paginated help module: invoker-only buttons edit same message',async()=>{
   const guild={id:'g1'};
   // Initial /help payload: overview, page footer, select + nav rows.
   let payload=null;
-  await mod.run('help',{},{guild,member,channel:{id:'c1'},reply:async p=>{payload=p;}},ctx);
+  await mod.run('help',null,{},{guild,member,channel:{id:'c1'},reply:async p=>{payload=p;}},ctx);
   assert.equal(payload.files[0].name,'help.png'); // HELP panel overview
   assert.equal(payload.embeds[0].title,'');
-  assert.equal(payload.embeds[0].footer,'1 of 5 • Desire');
+  assert.equal(payload.embeds[0].footer,'1 of 2 • Desire');
   assert.deepEqual(payload.allowedMentions,{parse:[]});
   assert.equal(payload.components[0][0].kind,'select');
   const nextId=payload.components[1][2].customId;
@@ -1090,7 +1044,7 @@ test('paginated help module: invoker-only buttons edit same message',async()=>{
     update:async p=>{updated=p;},reply:async()=>{throw new Error('should update');}};
   assert.equal(await mod.onButton(press,ctx),true);
   assert.equal(updated.embeds[0].title,'Help — Member');
-  assert.equal(updated.embeds[0].footer,'2 of 5 • Desire');
+  assert.equal(updated.embeds[0].footer,'2 of 2 • Desire');
   // Someone else presses: ephemeral denial, no update.
   let denied=null;
   const other={...press,user:{id:'222'},member:{id:'222',staff:false,admin:false},
@@ -1101,9 +1055,9 @@ test('paginated help module: invoker-only buttons edit same message',async()=>{
   assert.match(denied.embeds[0].description,/someone else/);
   // Staff member gets the Staff page in the menu.
   let staffPayload=null;
-  await mod.run('help',{},{guild,member:{id:'333',staff:true,admin:false},
+  await mod.run('help',null,{},{guild,member:{id:'333',staff:true,admin:false},
     channel:{id:'c1'},reply:async p=>{staffPayload=p;}},ctx);
-  assert.equal(staffPayload.embeds[0].footer,'1 of 6 • Desire');
+  assert.equal(staffPayload.embeds[0].footer,'1 of 3 • Desire');
   assert.ok(staffPayload.components[0][0].options.some(o=>o.value==='staff'));
   assert.ok(!staffPayload.components[0][0].options.some(o=>o.value==='admin'));
 });
@@ -1120,13 +1074,13 @@ test('no meta/instruction wording in user-visible bot text',async()=>{
   assert.doesNotMatch(JSON.stringify(comps),banned);
   assert.match(helpPage(0,0).description,/Welcome to Desire/);
   assert.match(helpPage(0,0).description,/Choose a category below to see its commands/);
-  // Source scan of shipped strings (comments and the translate/sticky
-  // Hinglish dictionaries are not user-visible copy).
+  // Source scan of shipped strings (comments and the sticky
+  // Hinglish dictionary are not user-visible copy).
   const {readdirSync}=await import('node:fs');
   const root=new URL('../src/',import.meta.url);
   const files=readdirSync(root,{recursive:true}).filter(f=>String(f).endsWith('.js'));
   for(const f of files){
-    if(String(f).endsWith('lib/translate.js')||String(f).endsWith('modules/sticky.js')) continue;
+    if(String(f).endsWith('modules/sticky.js')) continue;
     const src=readFileSync(new URL(f,root),'utf8')
       .split('\n').filter(l=>!l.trim().startsWith('//')).join('\n');
     assert.doesNotMatch(src,banned,String(f));
@@ -1164,10 +1118,10 @@ test('button spam guard: rapid clicks register once, latest select wins',async()
   const g4=new ButtonGuard();
   const h1=g4.acquire({interactionId:'h1',customId:'help:v1:u1:0:0:next',userId:'u1',messageId:'mh',channelId:'c1',now:0,payload:{id:'h1'}});
   assert.equal(h1.ok,true);
-  const q1=g4.acquire({interactionId:'h2',customId:'help:v1:u1:0:1:select',userId:'u1',messageId:'mh',channelId:'c1',now:0,payload:{id:'h2',values:['utility']}});
-  const q2=g4.acquire({interactionId:'h3',customId:'help:v1:u1:0:1:select',userId:'u1',messageId:'mh',channelId:'c1',now:0,payload:{id:'h3',values:['support']}});
+  const q1=g4.acquire({interactionId:'h2',customId:'help:v1:u1:0:1:select',userId:'u1',messageId:'mh',channelId:'c1',now:0,payload:{id:'h2',values:['member']}});
+  const q2=g4.acquire({interactionId:'h3',customId:'help:v1:u1:0:1:select',userId:'u1',messageId:'mh',channelId:'c1',now:0,payload:{id:'h3',values:['staff']}});
   assert.equal(q1.queued,true); assert.equal(q2.queued,true);
-  assert.deepEqual(h1.release(0),{id:'h3',values:['support']}); // latest only
+  assert.deepEqual(h1.release(0),{id:'h3',values:['staff']}); // latest only
   // Key grouping sanity.
   assert.equal(buttonKey({customId:'ticket_close',channelId:'x'}).key,'ticket:x');
   assert.match(buttonKey({customId:'help:v1:u:0:0:next',userId:'u',messageId:'m'}).key,/^help:m:u$/);
@@ -1184,7 +1138,7 @@ test('no lvl/promotion channels, links nowhere',()=>{
   assert.deepEqual(self.channels.map(c=>c.name),
     ['advice','quest','progress','help','resources','partner']);
   assert.equal(STRUCTURE.flatMap(g=>g.channels).some(c=>c.name==='lvl'||c.name==='promotion'),false);
-  assert.match(helpPage(0,3).description,/Links are not allowed/);
+  assert.match(helpPage(0,1).description,/Links are not allowed/);
   assert.ok(checkContent('join discord.gg/abc123','').length);
   assert.ok(checkContent('free course https://example.com/course','').length);
 });
@@ -1429,10 +1383,8 @@ test('rank-up card + announcement: mention, filled template photo',async()=>{
   }
 });
 
-import {resetAllLevels,testRankData} from '../src/modules/levels.js';
-test('level reset-all: XP 0, Rank E, nickname sync',async()=>{
-  assert.deepEqual(testRankData(0),{oldRank:'E',rank:'D',level:5,xp:1387});
-  assert.equal(testRankData(5,'S').oldRank,'A');
+import {resetAllLevels} from '../src/modules/levels.js';
+test('xp reset-all: XP 0, Rank E, nickname sync',async()=>{
   const roles={};
   const rankRoles=['E','D','C','B','A','S','SS'].map(r=>({id:'rank'+r,name:'rank '+r}));
   const mkMember=(id,name,held)=>{ const m={id,displayName:name,nickname:name+' [D Rank]',
@@ -1489,13 +1441,17 @@ test('ranks cleanup: old pinned card deleted, announcements kept',async()=>{
 
 test('per-panel embed colors; chat/news banners retired (da 2026-12-30)',async()=>{
   const {PANEL_COLORS,ENTRANCE_EMBED_COLOR}=await import('../src/lib/ui.js');
-  const keys=['welcome','quest','questList','rankUp','levelUp','streak',
-    'shop','guildInfo','topGuilds','leaderboard','supporter','help',
-    'stats','coins','bump','intro','progress','guildInvite','cmds',
+  const keys=['welcome','quest','rankUp','streak','leaderboard',
+    'supporter','help','bump','intro','progress','cmds',
     'advice','helpForum','resources','partner','frame'];
+  assert.deepEqual(Object.keys(PANEL_COLORS).sort(),[...keys].sort());
   for(const k of keys) assert.equal(typeof PANEL_COLORS[k],'number',k);
+  // Dead panels have no colour key left.
+  for(const k of ['questList','levelUp','shop','guildInfo','topGuilds',
+    'stats','coins','guildInvite','guildMembers'])
+    assert.equal(PANEL_COLORS[k],undefined,k+' colour removed');
   // Each picture its own color — no single shared stripe.
-  assert.ok(new Set(Object.values(PANEL_COLORS)).size>=20);
+  assert.equal(new Set(Object.values(PANEL_COLORS)).size,keys.length);
   assert.equal(ENTRANCE_EMBED_COLOR,0x808080); // entrance stays grey
   const sticky=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
   assert.doesNotMatch(sticky,/NEWS_BANNER_B64|CHAT_BANNER_B64/);
