@@ -4,7 +4,6 @@ import { mergeSupporterCounts } from '../lib/stateless.js';
 import { isMeaningful, contentHash, dailyCap, threadCap, ageGate } from '../lib/anticheat.js';
 import { istDateString } from '../lib/social.js';
 import { logger } from '../lib/logger.js';
-import { PANEL_COLORS } from '../lib/ui.js';
 import { supporterCardPng } from '../lib/playerCard.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 const threadCounts = new Map();
@@ -25,7 +24,7 @@ async function supporterPayload(ctx, member, rec, result = null) {
     allowedMentions: { parse: [], users: [member.id] },
     content: `${member}`,
     embeds: [ctx.embed('', '', { author: false,
-      image: 'attachment://supporter.png', color: PANEL_COLORS.supporter,
+      image: 'attachment://supporter.png',
       ...(result ? { footer:
         `Help contributions: ${result.help} · Resources shared: ${result.learn}` }
         : {}) })],

@@ -350,7 +350,7 @@ test('rules map/guide buttons open accurate ephemeral content',()=>{
   assert.ok(src.indexOf('ENTRANCE_TEXT') < src.indexOf('entrance-banner.jpg'),
     'banner below the text');
   // One embed, no author/logo line, banner as its image = same width.
-  assert.match(src,/ctx\.embed\('', ENTRANCE_TEXT,[\s\S]*?color: ENTRANCE_EMBED_COLOR/);
+  assert.match(src,/ctx\.embed\('', ENTRANCE_TEXT,/); // one embed color everywhere (da)
   const btnOrder=[...src.matchAll(/setLabel\('(Ticket|Server map|Guide)'\)/g)].map(m=>m[1]);
   assert.deepEqual(btnOrder,['Ticket','Server map','Guide']);
   assert.match(src,/msg\.edit\(payload\)/); // editable, no delete + repost
@@ -1333,10 +1333,8 @@ test('streak card: panel image inside embed everywhere (da)',()=>{
     const mod=readFileSync(new URL('../src/modules/'+f,import.meta.url),'utf8');
     assert.match(mod,/streakFrameCardPng/);
     assert.match(mod,/image: 'attachment:\/\/streak-card\.png'/);
-    assert.match(mod,/color: PANEL_COLORS\.streak/);
+    assert.doesNotMatch(mod,/PANEL_COLORS/); // one embed color everywhere (da)
   }
-  const streak=readFileSync(new URL('../src/modules/streak.js',import.meta.url),'utf8');
-  assert.equal((streak.match(/PANEL_COLORS\.streak/g)||[]).length,2);
 });
 
 import {rankUpCardPng} from '../src/lib/playerCard.js';
@@ -1423,20 +1421,22 @@ test('ranks cleanup: old pinned card deleted, announcements kept',async()=>{
   assert.equal(db.ranks.g1,undefined);
 });
 
-test('per-panel embed colors; chat/news banners retired (da 2026-12-30)',async()=>{
-  const {PANEL_COLORS,ENTRANCE_EMBED_COLOR}=await import('../src/lib/ui.js');
-  const keys=['welcome','quest','rankUp','streak','leaderboard',
-    'supporter','help','bump','intro','progress','cmds',
-    'advice','helpForum','resources','partner','frame'];
-  assert.deepEqual(Object.keys(PANEL_COLORS).sort(),[...keys].sort());
-  for(const k of keys) assert.equal(typeof PANEL_COLORS[k],'number',k);
-  // Dead panels have no colour key left.
-  for(const k of ['questList','levelUp','shop','guildInfo','topGuilds',
-    'stats','coins','guildInvite','guildMembers'])
-    assert.equal(PANEL_COLORS[k],undefined,k+' colour removed');
-  // Each picture its own color — no single shared stripe.
-  assert.equal(new Set(Object.values(PANEL_COLORS)).size,keys.length);
-  assert.equal(ENTRANCE_EMBED_COLOR,0x808080); // entrance stays grey
+test('one embed color everywhere; chat/news banners retired (da 2026-12-31)',async()=>{
+  const ui=await import('../src/lib/ui.js');
+  assert.equal(ui.EMBED_COLOR,0x3A3D42);
+  assert.equal(ui.PANEL_COLORS,undefined);
+  assert.equal(ui.ENTRANCE_EMBED_COLOR,undefined);
+  // No per-panel / special-case colors anywhere in src.
+  const {readdirSync}=await import('node:fs');
+  const walk=(d)=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
+    e.isDirectory()?walk(d+'/'+e.name):[d+'/'+e.name]);
+  for(const f of walk(new URL('../src',import.meta.url).pathname)){
+    if(!f.endsWith('.js')||f.includes('cardAssets')) continue;
+    const s=readFileSync(f,'utf8');
+    assert.doesNotMatch(s,/PANEL_COLORS|ENTRANCE_EMBED_COLOR/,f);
+    for(const m of s.matchAll(/setColor\(([^)]+)\)/g))
+      assert.equal(m[1],'EMBED_COLOR',f+' setColor');
+  }
   const sticky=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
   assert.doesNotMatch(sticky,/NEWS_BANNER_B64|CHAT_BANNER_B64/);
   assert.match(sticky,/RETIRED_BANNERS = \{ chat: 'chat-banner\.webp',\s+news: 'news-banner\.webp' \}/);

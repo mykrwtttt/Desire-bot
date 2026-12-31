@@ -6,7 +6,7 @@ import { BUMP_STICKY_B64, INTRO_STICKY_B64, PROGRESS_STICKY_B64,
 import { RESOURCES_BANNER_B64,
   PARTNER_BANNER_B64, CMDS_BANNER_B64 } from '../lib/cardAssetsBanners2.js';
 import { logger } from '../lib/logger.js';
-import { linkButton, PANEL_COLORS } from '../lib/ui.js';
+import { linkButton } from '../lib/ui.js';
 
 // Sticky embeds in #intro, #progress and #bump. Posted on boot,
 // after setup-on-boot has run) and reposted at
@@ -39,23 +39,23 @@ const TITLES = {
   progress: 'your daily progress',
 };
 // Channel/forum banners (da, 2026-12-30): embed image only, no
-// mention, embed color matching its own picture. Cmds is PINNED
+// mention. Embed color is the one EMBED_COLOR everywhere
+// (da, 2026-12-31). Cmds is PINNED
 // ON BOOT ONLY — never sticky-reposted. Forums cannot take a
 // sticky message, so the banner is a pinned, locked thread
 // created on boot only if missing. Chat/news banners were
 // removed as pointless (da, 2026-12-30): boot deletes the bot's
 // own old pinned banner messages there, nothing else.
 const BANNERS = {
-  cmds: { b64: CMDS_BANNER_B64, file: 'cmds-banner.webp',
-    color: PANEL_COLORS.cmds },
+  cmds: { b64: CMDS_BANNER_B64, file: 'cmds-banner.webp' },
   advice: { b64: ADVICE_BANNER_B64, file: 'advice-banner.webp',
-    color: PANEL_COLORS.advice, thread: 'Ask for advice — start here' },
+    thread: 'Ask for advice — start here' },
   help: { b64: HELP_FORUM_BANNER_B64, file: 'help-banner.webp',
-    color: PANEL_COLORS.helpForum, thread: 'Need help? — start here' },
+    thread: 'Need help? — start here' },
   resources: { b64: RESOURCES_BANNER_B64, file: 'resources-banner.webp',
-    color: PANEL_COLORS.resources, thread: 'Resources — start here' },
+    thread: 'Resources — start here' },
   partner: { b64: PARTNER_BANNER_B64, file: 'partner-banner.webp',
-    color: PANEL_COLORS.partner, thread: 'Partners — start here' },
+    thread: 'Partners — start here' },
 };
 // Retired banner files: only the bot's own pinned messages
 // carrying these are deleted on boot (chat/news cleanup).
@@ -64,8 +64,7 @@ const RETIRED_BANNERS = { chat: 'chat-banner.webp',
 const bannerPayload = (ctx, key) => ({
   allowedMentions: { parse: [] },
   embeds: [ctx.embed('', '', { author: false,
-    image: `attachment://${BANNERS[key].file}`,
-    color: BANNERS[key].color })],
+    image: `attachment://${BANNERS[key].file}` })],
   files: [{ attachment: Buffer.from(BANNERS[key].b64, 'base64'),
     name: BANNERS[key].file }],
 });
@@ -169,7 +168,7 @@ export default {
       // plus the one clickable Top.gg vote button under it.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
-          image: 'attachment://bump-sticky.webp', color: PANEL_COLORS.bump })],
+          image: 'attachment://bump-sticky.webp' })],
         files: [bumpBannerFile()],
         components: this.ctx.buttons
           ? this.ctx.buttons([linkButton('Vote on Top.gg', TOPGG_VOTE_URL)])
@@ -178,13 +177,13 @@ export default {
       // Photo embed only: a single image embed, nothing else.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
-          image: 'attachment://intro-sticky.webp', color: PANEL_COLORS.intro })],
+          image: 'attachment://intro-sticky.webp' })],
         files: [introBannerFile()] };
     if (key === 'progress')
       // Photo embed only: a single image embed, nothing else.
       return { allowedMentions: { parse: [] },
         embeds: [embed('', '', { author: false,
-          image: 'attachment://progress-sticky.webp', color: PANEL_COLORS.progress })],
+          image: 'attachment://progress-sticky.webp' })],
         files: [progressBannerFile()] };
     return null;
   },

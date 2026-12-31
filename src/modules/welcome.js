@@ -3,7 +3,6 @@ import { Events } from 'discord.js';
 import { grantAutoRoles, syncRankRoleFor } from '../lib/autorole.js';
 import { welcomeCardPng } from '../lib/playerCard.js';
 import { cardPayload } from '../lib/cardReply.js';
-import { PANEL_COLORS } from '../lib/ui.js';
 import { rankForXp } from '../lib/game.js';
 
 // Welcome (da, 2026-12-29 gamified): ONE channel message — mention
@@ -45,7 +44,7 @@ export default {
       // footer/text repeating what the card already says.
       const payload = { content: `${member}`,
         embeds: [ctx.embed('', '', { author: false,
-          image: 'attachment://welcome.png', color: PANEL_COLORS.welcome })],
+          image: 'attachment://welcome.png' })],
         files: [card],
         allowedMentions: { parse: [], users: [member.id] } };
       if (ch?.isTextBased())

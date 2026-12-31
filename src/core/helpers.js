@@ -7,7 +7,7 @@ export { SEP };
 // Every Desire embed: author 'Desire' + bot logo, dark colour, NO date/timestamp,
 // NO footer unless explicitly asked (da: no bot name in the footer).
 export const embed = (title, description, opts = {}) => {
-  const e = new EmbedBuilder().setColor(opts.color ?? EMBED_COLOR); // no timestamp (da)
+  const e = new EmbedBuilder().setColor(EMBED_COLOR); // one color everywhere (da); no timestamp
   let desc = opts.sections ? polishedBody(opts.sections) : description;
   // Discord embed description cap: truncate instead of the
   // whole message failing to send.
