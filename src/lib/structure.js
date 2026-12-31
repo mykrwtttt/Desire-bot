@@ -2,7 +2,7 @@
 // the server map and the boot missing-role report. The bot never
 // creates roles or channels (da, 2026-12-31); roles are managed by
 // hand in Discord settings and only reported when missing.
-export const ROLES = ['member', 'updates', 'supporter', 'mod', 'admin', 'bump', 'mentor', 'partner guide', 'looking for partner',
+export const ROLES = ['updates', 'supporter', 'mod', 'admin', 'bump', 'mentor', 'partner guide', 'looking for partner',
   'rank E', 'rank D', 'rank C', 'rank B', 'rank A', 'rank S', 'rank SS'];
 
 // perm values: true = allow, false = deny (for @everyone)

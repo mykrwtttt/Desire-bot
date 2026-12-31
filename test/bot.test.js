@@ -249,13 +249,13 @@ test('forum roles + lifecycle', () => {
   assert.equal(dueAction({stage:'new',forum:'help',askedAt:0},FIRST_PROMPT_MS-1),null);
   assert.equal(dueAction({stage:'new',forum:'help',askedAt:0},FIRST_PROMPT_MS),'ask-resolved');
   assert.equal(dueAction({stage:'new',forum:'partner',askedAt:0},FIRST_PROMPT_MS),'ask-partner');
-  // choice roles only: country/interests count, lvl/member/helper do not
+  // choice roles only: country/interests count, lvl/rank/helper do not
   assert.equal(isChoiceRole('india'),true); assert.equal(isChoiceRole('lvl 10'),false);
-  assert.equal(isChoiceRole('member'),false); assert.equal(isChoiceRole('mentor'),false);
-  const ownerRoles=['india','study','member','lvl 10','looking for partner'];
+  assert.equal(isChoiceRole('rank E'),false); assert.equal(isChoiceRole('mentor'),false);
+  const ownerRoles=['india','study','rank E','lvl 10','looking for partner'];
   const pool=[
     {id:'a',online:true,roles:['india','study','supporter']},
-    {id:'b',online:true,roles:['india','member','lvl 10']},
+    {id:'b',online:true,roles:['india','rank E','lvl 10']},
     {id:'c',online:false,roles:['india','study']},
     {id:'d',online:true,bot:true,roles:['india','study']}];
   assert.deepEqual(rankMatches(pool,'owner',ownerRoles).map(p=>p.id),['a','b']); // online first, best match first
@@ -373,28 +373,57 @@ test('rank roles only: no lvl reward roles (da)',()=>{
   assert.match(bs,/guild\.roles\.fetch\(\)/);
 });
 
-import {grantAutoRoles,syncMemberRole,AUTO_JOIN_ROLES} from '../src/lib/autorole.js';
-test('auto member role join + boot sync, bots excluded',async()=>{
-  assert.deepEqual(AUTO_JOIN_ROLES,['member','updates']);
-  const roles={member:{id:'1',name:'member'},updates:{id:'2',name:'updates'}};
-  const roleOf=(g,k)=>roles[k]||null;
-  const mk=(bot,have=[])=>{const cache=new Map(have.map(id=>[id,{}]));
-    return {id:bot?'b':'h',user:{bot,tag:bot?'bot#1':'human#1'},guild:{},
-      roles:{cache:{has:(id)=>cache.has(id)},add:async(r)=>{cache.set(r.id,{});}}};};
-  const human=mk(false);
-  assert.deepEqual((await grantAutoRoles(human,roleOf)).added,['member','updates']);
+import {grantAutoRoles,syncRankRoleFor,syncAllRankRoles,AUTO_JOIN_ROLES} from '../src/lib/autorole.js';
+test('rank E autorole on join + all-member rank sync, no member role',async()=>{
+  assert.deepEqual(AUTO_JOIN_ROLES,['rank-e','updates']);
+  assert.equal(ROLES.includes('member'),false);
+  assert.ok(ROLES.includes('rank E'));
+  const guildRoles=[{id:'e1',name:'rank E'},{id:'e2',name:'rank E'},
+    {id:'d',name:'rank D'},{id:'u',name:'updates'}];
+  const guild={ownerId:'owner',roles:{cache:new Map(guildRoles.map(r=>[r.id,r]))}};
+  const roleOf=(g,k)=>({'rank-e':guildRoles[0],updates:guildRoles[3]})[k]||null;
+  const mk=(id,bot,have=[])=>{const cache=new Map(have.map(x=>[x,{}]));
+    return {id,user:{bot,tag:id+'#1'},guild,displayName:id,nickname:null,
+      roles:{cache:{has:(x)=>cache.has(x)},
+        add:async(r)=>{cache.set(r.id,{});},
+        remove:async(r)=>{cache.delete(r.id);}} ,
+      setNickname:async(n)=>{this.nickname=n;},
+      held:()=>[...cache.keys()].sort()};};
+  // setNickname needs the object: patch mk results via closure below
+  const human=mk('h',false); human.setNickname=async(n)=>{human.nickname=n;};
+  assert.deepEqual((await grantAutoRoles(human,roleOf)).added,['rank E','updates']);
   assert.deepEqual((await grantAutoRoles(human,roleOf)).added,[]); // idempotent
-  assert.deepEqual((await grantAutoRoles(mk(true),roleOf)).added,[]); // bots never
-  const missing=mk(false), has=mk(false,['1']), bot=mk(true);
-  const res=await syncMemberRole([missing,has,bot],roleOf);
-  assert.deepEqual(res,{checked:2,granted:1,errors:[]});
+  assert.deepEqual((await grantAutoRoles(mk('b',true),roleOf)).added,[]); // bots never
+  // "[E Rank]" nickname but NO rank role -> gets exactly rank E
+  const noRole=mk('cold',false); noRole.nickname='cold [E Rank]';
+  noRole.setNickname=async(n)=>{noRole.nickname=n;};
+  const r1=await syncRankRoleFor(noRole,0);
+  assert.equal(r1.added,'E'); assert.deepEqual(noRole.held(),['e1']);
+  // wrong rank + duplicate copies -> exactly one correct role
+  const dup=mk('dup',false,['e1','e2','d']);
+  dup.setNickname=async(n)=>{dup.nickname=n;};
+  const r2=await syncRankRoleFor(dup,0);
+  assert.equal(r2.removed,2); assert.deepEqual(dup.held(),['e1']);
+  // XP earns D: E removed, D kept
+  const dee=mk('dee',false,['e1','d']);
+  dee.setNickname=async(n)=>{dee.nickname=n;};
+  await syncRankRoleFor(dee,1150);
+  assert.deepEqual(dee.held(),['d']); assert.equal(dee.nickname,'dee [D Rank]');
+  // boot/catch-up sync: everyone checked, bots excluded
+  const fresh=mk('fresh',false); fresh.setNickname=async(n)=>{fresh.nickname=n;};
+  const res=await syncAllRankRoles([fresh,noRole,mk('bot',true)],
+    (m)=>0);
+  assert.deepEqual(res,{checked:2,fixed:1,errors:[]});
+  assert.deepEqual(fresh.held(),['e1']);
   const w=readFileSync(new URL('../src/modules/welcome.js',import.meta.url),'utf8');
   assert.match(w,/grantAutoRoles\(member, roleOf\)/); // join
   assert.match(w,/GuildMemberUpdate/); // screening pass
-  assert.match(w,/auto member role failed/); // failures logged
+  assert.match(w,/auto rank role failed/); // failures logged
   const bs=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.match(bs,/syncMemberRole\(members\.values\(\), ctx\.roleOf\)/); // boot sync
-  assert.match(bs,/@member granted to/);
+  assert.match(bs,/syncAllRankRoles\(members\.values\(\)/); // boot syncs ALL
+  assert.doesNotMatch(bs,/syncMemberRole|@member/);
+  const cu=readFileSync(new URL('../src/modules/catchup.js',import.meta.url),'utf8');
+  assert.match(cu,/syncAllRankRoles\(humans/); // catch-up syncs ALL
 });
 
 import {streakFromDates,mergeStreak,mergeHelperCounts,unseenBumps,missedJoins,forumPromptState} from '../src/lib/catchup.js';
@@ -431,7 +460,7 @@ test('offline catch-up merges are idempotent, no duplicates',()=>{
   const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
   assert.match(idx,/catchup/);
   const cu=readFileSync(new URL('../src/modules/catchup.js',import.meta.url),'utf8');
-  for(const s of ['syncMemberRole','missedJoins','mergeHelperCounts','mergeStreak','unseenBumps','lastSeenAt','offline catch-up'])
+  for(const s of ['syncAllRankRoles','missedJoins','mergeHelperCounts','mergeStreak','unseenBumps','lastSeenAt','offline catch-up'])
     assert.match(cu,new RegExp(s));
   const f=readFileSync(new URL('../src/modules/forum.js',import.meta.url),'utf8');
   assert.match(f,/forumPromptState/);

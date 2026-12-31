@@ -9,7 +9,7 @@ import { ageGate } from '../lib/anticheat.js';
 import { PANEL_COLORS } from '../lib/ui.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { hasProgressPhoto } from '../lib/streak.js';
-import { RANKS, rankForXp, rankRoleName, nicknameWithRank, GOALS,
+import { RANKS, rankForXp, nicknameWithRank, GOALS,
   goalLabel, MAX_LOCKED_GOALS, ensureGame, ensureQuests, completeQuest,
   revokeQuestItem, applyPenalty, helpProofOk, replyProofOk, focusProofOk,
   activeGoals, lockedGoals, lockGoals, cleanGoals, goalsForRoleName,
@@ -18,6 +18,7 @@ import { questCardPng } from '../lib/playerCard.js';
 import { announceRankUp } from './ranks.js';
 import { logger } from '../lib/logger.js';
 import { cardPayload } from '../lib/cardReply.js';
+import { syncRankRoleFor } from '../lib/autorole.js';
 
 // Guided game (simplified 2026-12-31, da): daily quest from the
 // member's LOCKED onboarding goals, proof, XP, ranks. No coins,
@@ -25,28 +26,14 @@ import { cardPayload } from '../lib/cardReply.js';
 // through staff /quest-change, which also syncs the goal roles.
 const focusSince = new Map(); // userId -> joined focus voice at (ms)
 
+// Exactly one rank role matching XP + "[E Rank]" nickname.
+// Shared with boot/catch-up (lib/autorole.js) so the role can
+// never drift from the nickname between XP events.
 export async function syncRankRole(member, ctx) {
   if (!member) return null;
-  const rank = rankForXp(ctx.getDb().users[member.id]?.xp || 0);
-  const want = rankRoleName(rank);
-  let added = null;
-  for (const [, rank] of RANKS) {
-    const role = member.guild.roles.cache.find(r => r.name === rankRoleName(rank));
-    if (!role) continue;
-    const has = member.roles.cache.has(role.id);
-    try {
-      if (role.name === want && !has) { await member.roles.add(role, 'rank sync'); added = rank; }
-      if (role.name !== want && has) await member.roles.remove(role, 'rank sync');
-    } catch (e) { logger.error('rank-sync', member.id, e.message); }
-  }
-  // Bracket rank beside the name: name [E Rank]. Owner nickname
-  // cannot be changed by a bot — that failure is expected/silent.
-  try {
-    const wantNick = nicknameWithRank(member.displayName, rank);
-    if (member.nickname !== wantNick && member.id !== member.guild.ownerId)
-      await member.setNickname(wantNick, 'rank in name');
-  } catch {}
-  return added;
+  const res = await syncRankRoleFor(member,
+    ctx.getDb().users[member.id]?.xp || 0);
+  return res.added;
 }
 
 // --- Onboarding goals -------------------------------------------------

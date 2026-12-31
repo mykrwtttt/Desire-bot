@@ -15,7 +15,7 @@ export const LOG_ROUTES = {
   'ticket opened': 'mod', 'ticket claimed': 'mod', 'ticket closed': 'mod',
   'XP changed by admin': 'mod', 'quest goals changed': 'mod', 'role earned': 'mod', 'supporter earned': 'mod',
   'member joined': 'join', 'member left': 'join',
-  'member joined (catch-up)': 'join', 'auto member role failed': 'join',
+  'member joined (catch-up)': 'join', 'auto rank role failed': 'join',
   'Desire bot setup': 'bot', 'offline catch-up': 'bot', 'command error': 'bot',
 };
 export const routeFor = (event) => LOG_ROUTES[event] || 'bot';
