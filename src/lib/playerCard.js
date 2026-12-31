@@ -302,30 +302,21 @@ export function leaderboardCardPng({ rows = [] } = {}) {
   return done();
 }
 
-// Supporter thank-you panel: name bar + "Supporter since ___".
-// Panel top line reads "NEWPODEEP" in da's image — untouched.
+// Supporter card (da final 2026-12-31): Anya, "THANK YOU /
+// You keep this place alive.", name bar (center 1090,574),
+// date after printed "Supporter since" (ends x1125, y700).
 export function supporterCardPng({ username, since = '' } = {}) {
   const { put, done } = panelStage('supporter');
-  put(clean(username, 32), 1050, 527, 690, 44);
-  put(clean(since || 'today', 24), 1185, 628, 430, 36);
+  put(clean(username, 32), 1090, 578, 720, 54);
+  put(clean(since || 'today', 24), 1150, 704, 300, 42, 'left');
   return done();
 }
 
-// Help panel: 5 [/] rows, main commands only. Full paginated
-// help stays behind the category menu under the embed.
-export const HELP_PANEL_COMMANDS = [
-  'quest — today\'s quest list',
-  'profile — your hunter card',
-  'leaderboard — top members by XP',
-  'streak — your progress streak',
-  'help — all commands',
-];
-export function helpCardPng({ commands = HELP_PANEL_COMMANDS } = {}) {
-  const { put, done } = panelStage('help');
-  const rowsY = [412, 480, 547, 614, 681];
-  commands.slice(0, 5).forEach((c, i) =>
-    put(clean(c, 60), 815, rowsY[i], 600, 32, 'left'));
-  return done();
+// Help card (da final 2026-12-31): Kakashi, "HELP / Stuck?
+// Start here. / Use /help" — photo only, no command rows
+// overlaid; the list shows in the embed description.
+export function helpCardPng() {
+  return panelStage('help').done();
 }
 
 // Shared purple-frame stage for the info card: same frame art,

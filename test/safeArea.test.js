@@ -103,7 +103,7 @@ test('safe area: da panels worst case (2026-12-30)', () => {
     leaderboardCardPng({ rows: rows5 }));
   check('leaderboard-empty', { x: 790, y: 310, w: 670, h: 440 }, () =>
     leaderboardCardPng({ rows: [] }));
-  check('supporter', { x: 660, y: 470, w: 780, h: 200 }, () =>
+  check('supporter', { x: 680, y: 510, w: 800, h: 220 }, () =>
     supporterCardPng({ username: HINDI, since: '30 Dec 2026' }));
   check('help-panel', { x: 800, y: 380, w: 640, h: 340 }, () =>
     helpCardPng({}));
