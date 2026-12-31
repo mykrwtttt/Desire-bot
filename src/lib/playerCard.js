@@ -252,40 +252,12 @@ function panelStage(key) {
   return { cv, ctx, put, done };
 }
 
-// Quest panel: Quest bar = quest name + player, Task bar = short
-// task clauses (full task text rides in the embed description —
-// the bar cannot hold 8 full tasks legibly), Reward bar = payout.
-export function questCardPng({ username, quest = '', lines = [], xp = 50,
-  rank = 'E', done = false, avatar = null,
-  note = '', proofNote = '', doneFlags = [] } = {}) {
-  const { put, done: finish } = panelStage('quest');
-  const raw = clean(quest, 400);
-  const splitAt = raw.indexOf(' Proof: ');
-  const allLines = (Array.isArray(lines) && lines.length
-    ? lines.filter(l => String(l || '').trim())
-        .map(l => clean(l, 170).replaceAll('﹒', '·'))
-    : splitAt > 0 ? [raw.slice(0, splitAt)] : [raw]);
-  const proofLine = allLines.find(l => /^post a proof photo/i.test(l));
-  const list = allLines.filter(l => l !== proofLine).slice(0, 8);
-  const title = done ? 'Quest complete'
-    : `Daily quest · ${clean(username, 20)}${rank ? ` · Rank ${clean(rank, 6)}` : ''}`;
-  put(title, 1140, 434, 545, 34);
-  // Short clause = text before the em dash detail; tick finished.
-  const short = list.map((l, i) => {
-    const clause = l.split(' — ')[0].trim();
-    return `${done || doneFlags[i] ? '✓' : `${i + 1}.`} ${clause}`;
-  });
-  if (done) {
-    put(note ? clean(note, 80) : `All ${list.length} tasks done ✓`,
-      1140, 532, 545, 30);
-  } else {
-    // Tasks don't fit the bar — the full list rides in the
-    // embed above; /quest shows it again any time.
-    put('Use /quest to see tasks', 1140, 532, 545, 30);
-  }
-  put(`+${xp} XP${proofNote && !done ? ' · no proof, no XP' : ''}`,
-    1180, 628, 500, 28);
-  return finish();
+// Quest card (da final 2026-12-31): Gon panel only —
+// "DAILY QUEST / Use /quest to see your quest / Finish it.
+// Earn XP." No Quest/Task/Reward bars, nothing overlaid;
+// task list + reward ride in the embed description.
+export function questCardPng() {
+  return panelStage('quest').done();
 }
 
 // Rank up panel: name bar, Rank [old] -> [new] boxes.
