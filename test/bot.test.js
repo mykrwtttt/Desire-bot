@@ -60,13 +60,13 @@ test('commands defined: exactly 11 slash commands',()=>{
   // Slash only: no context-menu command types.
   assert.ok(COMMANDS.every(c=>c.type===undefined));
 });
-import {STRUCTURE,ROLES,styledCategory,normalizeName,isRemovedDailyChannel} from '../src/lib/structure.js';
+import {STRUCTURE,ROLES,styledCategory,normalizeName} from '../src/lib/structure.js';
 test('structure hardcoded Desire',()=>{
   assert.deepEqual(STRUCTURE.map(g=>g.category),['start','social','self improvement','voice','staff','tickets']);
   const ticketsCat=STRUCTURE.at(-1);
   assert.equal(ticketsCat.private,true); assert.deepEqual(ticketsCat.channels,[]); // only tickets go here
   const names=STRUCTURE.flatMap(g=>g.channels.map(c=>c.name));
-  for(const n of ['entrance','news','intro','ranks','bump','chat','cmds','advice','quest','progress','help','resources','partner','lounge','focus','mod-logs','join-logs','message-logs','voice-logs','bot-logs','transcripts','storage'])
+  for(const n of ['entrance','news','intro','ranks','bump','chat','cmds','advice','quest','progress','help','resources','partner','lounge','focus','mod-logs','join-logs','bot-logs','storage'])
     assert.ok(names.includes(n),n);
   assert.equal(normalizeName('﹒entrance'),'entrance');
   assert.equal(normalizeName('﹒mod-logs'),'mod-logs');
@@ -74,6 +74,9 @@ test('structure hardcoded Desire',()=>{
   const social=STRUCTURE.find(g=>g.category==='social');
   assert.deepEqual(social.channels.map(c=>c.name),['chat','cmds']); // guild channel gone from structure
   assert.equal(names.includes('guild'),false);
+  for(const n of ['message-logs','voice-logs','transcripts']) assert.equal(names.includes(n),false,n+' removed');
+  const tags=STRUCTURE.flatMap(g=>g.channels).flatMap(c=>c.tags||[]);
+  assert.ok(tags.includes('workout')); assert.equal(tags.includes('fitness'),false);
   const bump=STRUCTURE[0].channels.find(c=>c.name==='bump');
   assert.equal(bump.slowmode,5); assert.equal(bump.perms.appCommands,true); assert.equal(bump.perms.send,true); assert.equal(bump.perms.reactions,true);
   const focus=STRUCTURE[3].channels.find(c=>c.name==='focus');
@@ -352,8 +355,9 @@ test('rank roles only: no lvl reward roles (da)',()=>{
   const lv=readFileSync(new URL('../src/modules/levels.js',import.meta.url),'utf8');
   assert.doesNotMatch(lv,/syncRewardRoles|lvl5|lvl10/);
   const bs=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
-  assert.match(bs,/rank role cleanup/);
-  assert.match(bs,/setHoist\(true/); // ranks display separately
+  assert.doesNotMatch(bs,/rank role cleanup|\.delete\(/); // boot deletes nothing
+  assert.doesNotMatch(bs,/setPermissions|setHoist|setPosition/); // existing roles untouched
+  assert.match(bs,/hoist: name\.startsWith\('rank '\)/); // new rank roles display separately
   assert.match(bs,/'rank E': \[P\.AttachFiles, P\.EmbedLinks/); // GIF perms
   assert.match(bs,/guild\.roles\.fetch\(\)/);
 });
@@ -805,7 +809,7 @@ test('ticket category last/private, polished embed rules, claim/close gates',asy
 });
 
 import {SEP as UI_SEP,cleanTitle,bullets,section,polishedBody,field,UI_BUTTONS,actionButton,linkButton,channelButton,buttonRow,rankLines,maskLink} from '../src/lib/ui.js';
-import {KEPT_LOG_CHANNELS,OBSOLETE_CHANNELS,LOG_ROUTES,routeFor,LOG_KIND_CHANNEL,isObsoleteStaffChannel,AutomodDeleteGuard,transcriptLines,transcriptHeader,transcriptPlan,transcriptFileName} from '../src/lib/logs.js';
+import {KEPT_LOG_CHANNELS,LOG_ROUTES,routeFor,LOG_KIND_CHANNEL} from '../src/lib/logs.js';
 import {embed as buildEmbed} from '../src/core/helpers.js';
 test('embed polish: shared style, no title emoji/timestamp/footer, buttons',()=>{
   assert.equal(UI_SEP,'━'.repeat(12));
@@ -839,99 +843,47 @@ test('logs routing matrix: one event, one correct channel',()=>{
     'level role sync failed','levels seeded from roles','forum prompt forced',
     'welcome test','leave test'])
     assert.equal(LOG_ROUTES[ev],undefined,ev+' route removed');
-  assert.equal(routeFor('message deleted'),'message');
-  assert.equal(routeFor('message edited'),'message');
+  for(const ev of ['message deleted','message edited','voice joined','voice left','voice moved','transcript failed'])
+    assert.equal(LOG_ROUTES[ev],undefined,ev+' route removed');
   assert.equal(routeFor('member joined'),'join');
   assert.equal(routeFor('member left'),'join');
-  assert.equal(routeFor('voice joined'),'voice');
-  assert.equal(routeFor('voice moved'),'voice');
   assert.equal(routeFor('command error'),'bot');
   assert.equal(routeFor('offline catch-up'),'bot');
-  assert.equal(LOG_KIND_CHANNEL.mod,'mod-logs');
-  assert.equal(LOG_KIND_CHANNEL.message,'message-logs');
-  // Kept vs deleted: storage stays (da), only logs/report obsolete.
-  assert.deepEqual(KEPT_LOG_CHANNELS,['mod-logs','message-logs','join-logs','voice-logs','bot-logs','transcripts','storage']);
-  assert.deepEqual(OBSOLETE_CHANNELS,['logs','report']);
+  assert.deepEqual(LOG_KIND_CHANNEL,{mod:'mod-logs',join:'join-logs',bot:'bot-logs'});
+  // Only mod/join/bot logs remain; storage stays (da).
+  assert.deepEqual(KEPT_LOG_CHANNELS,['mod-logs','join-logs','bot-logs','storage']);
   const staffNames=STRUCTURE.find(g=>g.category==='staff').channels.map(c=>c.name);
   assert.deepEqual(staffNames,KEPT_LOG_CHANNELS);
   assert.ok(STRUCTURE.find(g=>g.category==='staff').channels.every(c=>c.staffOnly&&c.perms.view===false));
-  // Cleanup guard: exact obsolete in staff only.
-  assert.equal(isObsoleteStaffChannel({name:'logs',parentId:'staff1'},'staff1'),true);
-  assert.equal(isObsoleteStaffChannel({name:'report',parentId:'staff1'},'staff1'),true);
-  assert.equal(isObsoleteStaffChannel({name:'storage',parentId:'staff1'},'staff1'),false);
-  assert.equal(isObsoleteStaffChannel({name:'transcripts',parentId:'staff1'},'staff1'),false);
-  assert.equal(isObsoleteStaffChannel({name:'mod-logs',parentId:'staff1'},'staff1'),false);
-  assert.equal(isObsoleteStaffChannel({name:'logs',parentId:'other'},'staff1'),false);
-  assert.equal(isObsoleteStaffChannel({name:'ticket-da',parentId:'staff1'},'staff1'),false);
-  assert.equal(isObsoleteStaffChannel({name:'chat',parentId:'staff1'},'staff1'),false);
-  // Automod dedupe guard consumes once.
-  const g=new AutomodDeleteGuard(); g.mark('m1',1000);
-  assert.equal(g.consume('m1',2000),true);
-  assert.equal(g.consume('m1',2000),false);
-  g.mark('m2',1000); assert.equal(g.consume('m2',1000+61_000),false); // expired
   // No dead channel references in routing code.
   const helpers=readFileSync(new URL('../src/core/helpers.js',import.meta.url),'utf8');
   assert.doesNotMatch(helpers,/channelOf\(guild, 'report'\)|byName\('logs'\)/);
   const tickets=readFileSync(new URL('../src/modules/tickets.js',import.meta.url),'utf8');
   assert.doesNotMatch(tickets,/channelOf\(guild, 'report'\)/);
-  assert.match(tickets,/saveTranscript/);
+  assert.doesNotMatch(tickets,/transcript/i); // transcripts removed (da)
   const boot=readFileSync(new URL('../src/modules/bootsetup.js',import.meta.url),'utf8');
   assert.equal((boot.match(/channels\.create/g)||[]).length,0); assert.doesNotMatch(boot,/channels\.delete|setParent/); // boot never creates/deletes/moves channels
 });
-test('transcripts: header, short embed chunks, long file, sanitised',()=>{
-  const msgs=[{author:'da',content:'help <@123> @everyone',attachments:['https://cdn.test/a.png'],embeds:1},
-              {author:'mod',content:'on it',attachments:[],embeds:0}];
-  const lines=transcriptLines(msgs);
-  assert.match(lines[0],/^da: help @mention @ everyone \[attachment\] https:\/\/cdn\.test\/a\.png \[embed x1\]$/);
-  assert.doesNotMatch(lines.join('\n'),/<@\d+>|@everyone/);
-  assert.deepEqual(transcriptLines([]),['(no messages in this ticket)']);
-  const header=transcriptHeader({ticketName:'ticket-da',ownerName:'da',claimedByName:'mod',
-    closedByName:'mod',reason:'help',count:2});
-  assert.match(header,/Ticket.*ticket-da/); assert.match(header,/Claimed by.*mod/);
-  assert.match(header,/Messages saved.*2/);
-  const short=transcriptPlan(msgs);
-  assert.equal(short.mode,'embed'); assert.ok(short.chunks.length>=1);
-  assert.ok(short.chunks.every(c=>c.length<=1800));
-  const long=transcriptPlan(Array.from({length:200},(_,i)=>({author:'da',content:'x'.repeat(40)+' '+i})));
-  assert.equal(long.mode,'file'); assert.ok(long.text.length>3500);
-  assert.equal(transcriptFileName('ticket-Da!'),'ticket-da-transcript.txt');
-});
-test('ticket close saves transcript first; failure keeps ticket open',async()=>{
+test('ticket close: no transcript, summary to mod-logs, channel deleted',async()=>{
   const db={tickets:{c1:{userId:'owner1',open:true,reason:'help me',claimedBy:'staff1'}}};
-  const sent=[]; const logs=[];
-  const transcriptCh={isTextBased:()=>true,send:async p=>{sent.push(p);
-    return {url:'https://discord.com/channels/g1/transcripts/9'};}};
-  const mkCtx=(ch)=>({getDb:()=>db,save:()=>{},SEP:'---',config:{ownerId:''},
+  const logs=[];
+  const ctx={getDb:()=>db,save:()=>{},SEP:'---',config:{ownerId:''},
     client:{user:{id:'bot1'}},embed:(title,description)=>({title,description}),
-    channelOf:(g,k)=>k==='transcripts'?ch:null,
     buttons:(row)=>row,isStaff:()=>true,
-    log:async(g,title,desc,kind)=>logs.push({title,desc,kind})});
-  const channel={id:'c1',name:'ticket-da',delete:async()=>{channel.deleted=true;},
-    messages:{fetch:async()=>new Map([['m1',{author:{username:'da'},member:{displayName:'da'},
-      content:'need help',attachments:new Map(),embeds:[]}]])}};
+    log:async(g,title,desc,kind)=>logs.push({title,desc,kind})};
+  const channel={id:'c1',name:'ticket-da',delete:async()=>{channel.deleted=true;}};
   const guild={id:'g1',ownerId:'gowner',members:{cache:new Map([
     ['owner1',{user:{username:'da'}}],['staff1',{user:{username:'mod1'}}]])}};
   let edited=null;
   const ix={customId:'ticket_close',user:{id:'staff1',username:'mod1',tag:'mod1#1'},
     member:{},channel,guild,deferReply:async()=>{},editReply:async p=>{edited=p;},
     reply:async p=>{edited=p;}};
-  // Failure: no transcripts channel -> ticket stays open, error logged.
-  await ticketsModule.onButton(ix,mkCtx(null));
-  assert.equal(db.tickets.c1.open,true);
-  assert.ok(logs.some(l=>l.title==='transcript failed'&&l.kind==='bot'));
-  assert.match(edited.embeds[0].description,/stays open/);
-  // Success: transcript saved, mod summary links it, ticket closes.
-  logs.length=0;
-  await ticketsModule.onButton(ix,mkCtx(transcriptCh));
+  await ticketsModule.onButton(ix,ctx);
   assert.equal(db.tickets.c1.open,false);
-  assert.equal(sent.length,1);
-  assert.deepEqual(sent[0].allowedMentions,{parse:[]});
-  assert.match(sent[0].embeds[0].description,/need help/);
-  assert.match(sent[0].embeds[0].description,/Claimed by.*mod1/);
   const summary=logs.find(l=>l.title==='ticket closed');
   assert.equal(summary.kind,'mod');
-  assert.match(summary.desc,/jump to transcript/);
-  assert.doesNotMatch(summary.desc,/need help/); // summary only, no duplicate transcript
+  assert.doesNotMatch(summary.desc,/transcript/i);
+  assert.match(edited.embeds[0].description,/closing now/);
 });
 test('ui buttons have handlers: streak/leaderboard/profile ephemeral',async()=>{
   const db={users:{u1:{xp:300,progressStreak:{count:1,lastDate:'2026-12-28',best:1}}}};
@@ -960,9 +912,9 @@ test('preserved surfaces: entrance wording, bump sticky, progress photo sticky',
   const sticky=readFileSync(new URL('../src/modules/sticky.js',import.meta.url),'utf8');
   assert.match(sticky,/progress-sticky\.png/);
   assert.doesNotMatch(sticky,/Post real proof of today's work here/);
-  // Server map never exposes staff/transcripts/storage/tickets.
+  // Server map never exposes staff/storage/tickets.
   const map=serverMapText((k)=>'#'+k,'---');
-  assert.doesNotMatch(map,/transcripts|storage|mod-logs|tickets/);
+  assert.doesNotMatch(map,/storage|mod-logs|tickets/);
 });
 
 import {HELP_PAGES,helpPagesFor,helpPage,helpComponents,helpCustomId,parseHelpCustomId,resolveHelpPress,HELP_TTL_MS} from '../src/lib/help.js';
@@ -1305,18 +1257,10 @@ test('automod module burst: log/notice never block deletes, staff safe',async()=
   __automodTest.reset();
 });
 
-import templateReplyModule from '../src/modules/templateReply.js';
-test('template reply: wired, fixed text only, cooldown, no AI',()=>{
-  assert.equal(templateReplyModule.name,'templateReply');
-  assert.equal(typeof templateReplyModule.onMessage,'function');
+test('template reply removed: bot does not answer mentions (da)',()=>{
   const idx=readFileSync(new URL('../src/modules/index.js',import.meta.url),'utf8');
-  assert.match(idx,/import templateReply from '.\/templateReply\.js'/);
-  assert.match(idx,/templateReply\]/); // last in MODULES, after profile
-  const src=readFileSync(new URL('../src/modules/templateReply.js',import.meta.url),'utf8');
-  assert.match(src,/welcome to the server/); // welcome-reply template trigger
-  assert.match(src,/I am the Desire bot/);
-  assert.match(src,/COOLDOWN_MS = 60_000/);
-  assert.doesNotMatch(src,/(?<![\w.])fetch\(|https?:\/\//); // no external brain (messages.fetch is Discord)
+  assert.doesNotMatch(idx,/templateReply/);
+  assert.doesNotMatch(idx,/modules\/logs|from '.\/logs\.js'/);
 });
 
 import {STATUS_ROTATION,STATUS_INTERVAL_MS,presenceAt,startPresenceRotation} from '../src/lib/presence.js';

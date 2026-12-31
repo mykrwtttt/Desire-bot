@@ -1,120 +1,53 @@
-import { Events, PermissionFlagsBits as P, SystemChannelFlagsBitField } from 'discord.js';
+import { Events, PermissionFlagsBits as P } from 'discord.js';
 import { ROLES, normalizeName } from '../lib/structure.js';
 import { syncMemberRole } from '../lib/autorole.js';
 import { logger } from '../lib/logger.js';
 import { rankForLevel, nicknameWithRank } from '../lib/game.js';
 import { levelFromXp } from '../lib/xp.js';
 
-// Setup-on-boot: finds roles by name and creates any that are
-// missing, keeps rank nicknames/roles in sync, and suppresses
-// Discord's own join message. Channels are owner-managed: boot
-// never creates, deletes, moves or renames them. Idempotent.
-// Needs bot permissions: Manage Channels, Manage Roles, Manage Messages.
+// Light setup-on-boot (da, 2026-12-31): only create what is missing.
+// Boot creates missing roles (with their starting permissions) and
+// nothing else structural — it never creates, deletes, moves, renames
+// or modifies existing channels, categories, roles, permissions,
+// topics or slowmodes, and never recreates removed channels (guild,
+// message-logs, voice-logs, transcripts). Live channel deletions are
+// done by hand in Discord settings. Rank nicknames and the auto
+// member role still sync, as catch-up does.
 async function setupGuild(guild, ctx) {
   const done = [], errors = [];
   let bootMembers = null;
   const step = async (label, fn) => { try { await fn(); } catch (e) { errors.push(`${label}: ${e.message}`); } };
-  // Gateway cache is normally populated; only fetch when it is empty.
   // Always fetch roles/channels once: a half-empty cache made existing
   // rank roles look missing, so boot created duplicates every time.
   await guild.roles.fetch().catch(() => {});
   await guild.channels.fetch().catch(() => {});
   const byName = (name) => guild.channels.cache.find(c => normalizeName(c.name) === name);
 
-  // 1. Roles (create missing, never reorder/delete). Rank roles
-  // carry their perms; mod carries moderation perms (manual
-  // staff role, never auto-granted by XP). Existing roles only ever
-  // gain missing perms — nothing is stripped.
+  // 1. Roles: create missing ones only. Existing roles are never
+  // modified, reordered or deleted. New rank roles display separately
+  // (hoist) and E Rank starts with GIF/image/embed perms (da);
+  // a new mod role starts with moderation perms.
   const ROLE_PERMS = {
-    // E Rankers can send GIFs/images/embeds (da, 2026-12-30).
     'rank E': [P.AttachFiles, P.EmbedLinks, P.UseExternalEmojis,
       P.AddReactions],
     mod: [P.ManageMessages, P.ModerateMembers, P.KickMembers,
       P.ManageThreads, P.MuteMembers, P.MoveMembers, P.ViewAuditLog],
   };
-  const roles = {};
   for (const name of ROLES) {
-    roles[name] = guild.roles.cache.find(r => r.name.toLowerCase() === name);
-    if (!roles[name]) await step(`role ${name}`, async () => {
-      roles[name] = await guild.roles.create({
+    if (guild.roles.cache.find(r => r.name.toLowerCase() === name)) continue;
+    await step(`role ${name}`, async () => {
+      await guild.roles.create({
         name, permissions: ROLE_PERMS[name] || [],
         mentionable: name === 'bump', hoist: name.startsWith('rank '),
         reason: 'Desire bot setup-on-boot',
       });
       done.push(`role @${name} created`);
     });
-    if (roles[name] && ROLE_PERMS[name]) await step(`role perms ${name}`, async () => {
-      const missing = ROLE_PERMS[name].filter(p => !roles[name].permissions.has(p));
-      if (missing.length) {
-        await roles[name].setPermissions(
-          roles[name].permissions.add(missing), 'Desire bot: rank/mod role permissions');
-        done.push(`role @${name} perms set`);
-      }
-    });
   }
 
-  // 1a0. Rank roles only (da, 2026-12-30): delete lvl roles and
-  // duplicate rank roles (setup once created ~28 copies of each).
-  // Keep, per rank, the copy with most members; display rank roles
-  // separately in the member list (hoist on).
-  await step('rank role cleanup', async () => {
-    const botTop = guild.members.me?.roles?.highest?.position ?? 0;
-    const deletable = (r) => !r.managed && r.position < botTop &&
-      r.id !== guild.id;
-    let removed = 0;
-    for (const r of [...guild.roles.cache.values()]) {
-      const n = r.name.toLowerCase().trim();
-      if (['lvl 5', 'lvl 10', 'lvl5', 'lvl10', 'rank e+', 'rank d+',
-        'rank c+', 'rank b+', 'rank a+', 'rank sss', 'rank monarch']
-        .includes(n) && deletable(r)) {
-        if (await r.delete('Desire: rank roles only').then(() => true)
-          .catch(() => false)) removed++;
-      }
-    }
-    for (const rank of ['E', 'D', 'C', 'B', 'A', 'S', 'SS']) {
-      const copies = [...guild.roles.cache.values()]
-        .filter(r => r.name.toLowerCase() === `rank ${rank.toLowerCase()}`)
-        .sort((a, b) => (b.members?.size || 0) - (a.members?.size || 0) ||
-          b.position - a.position);
-      const [keep, ...dupes] = copies;
-      for (const r of dupes)
-        if (deletable(r) && await r.delete('Desire: duplicate rank role')
-          .then(() => true).catch(() => false)) removed++;
-      if (keep && !keep.hoist && deletable(keep))
-        await keep.setHoist(true, 'Desire: rank shown separately')
-          .catch(() => {});
-    }
-    if (removed) done.push(`${removed} lvl/duplicate rank role(s) removed`);
-  });
-
-  // 1a. Nickname = rank, bot-only: members cannot change their own
-  // nickname (da), so [E Rank] name stays true. Strip ChangeNickname
-  // from @everyone and every non-staff role; bot keeps Manage Nicknames
-  // via its own role. Staff roles keep it for moderation.
-  await step('nickname bot-only', async () => {
-    const botTop = guild.members.me?.roles?.highest?.position ?? 0;
-    for (const role of guild.roles.cache.values()) {
-      if (['mod', 'admin', 'owner'].includes(role.name.toLowerCase())) continue;
-      // Managed roles and roles above the bot cannot be edited — skip
-      // them silently instead of logging Missing Permissions every boot.
-      if (role.managed || role.position >= botTop) continue;
-      if (role.permissions.has(P.ChangeNickname)) {
-        const ok = await role.setPermissions(role.permissions.remove(P.ChangeNickname),
-          'Desire bot: nickname is rank, bot-only').then(() => true).catch(() => false);
-        if (ok) done.push(`@${role.name} nickname permission removed`);
-      }
-    }
-  });
-
-  // 1a2. Bot role as high as Discord allows (just under owner), then
-  // force every non-owner nickname to "Name [E Rank]" format (da).
+  // 2. Rank nicknames: "Name [E Rank]" for every non-owner human.
   // Owner nickname cannot be changed by any bot — Discord limit.
-  await step('bot role top + rank nicknames', async () => {
-    const me = guild.members.me;
-    const botRole = me?.roles?.botRole || me?.roles?.highest;
-    if (botRole && botRole.position < guild.roles.cache.size - 1)
-      await botRole.setPosition(guild.roles.cache.size - 1,
-        { reason: 'Desire bot: bot role top for rank nicknames' }).catch(() => {});
+  await step('rank nicknames', async () => {
     const members = guild.members.cache.size > 1 ? guild.members.cache
       : await guild.members.fetch().catch(() => guild.members.cache);
     bootMembers = members;
@@ -131,26 +64,13 @@ async function setupGuild(guild, ctx) {
     if (fixed) done.push(`rank nickname set for ${fixed} member(s)`);
   });
 
-  // 1b. Auto member role: existing humans missing @member get it now
+  // 3. Auto member role: existing humans missing @member get it now
   // (joined before the bot, or while it was offline). Bots excluded.
   await step('auto member sync', async () => {
     const members = bootMembers || guild.members.cache; // reuse: no second fetch, no rate limit
     const res = await syncMemberRole(members.values(), ctx.roleOf);
     if (res.granted) done.push(`@member granted to ${res.granted} existing member${res.granted === 1 ? '' : 's'}`);
     for (const e of res.errors.slice(0, 5)) errors.push(`auto member ${e}`);
-  });
-
-  // 2. Channels: bot NEVER creates, deletes, moves or renames
-  // channels (da urgent 2026-12-29). Channels are da's to manage
-  // by hand — including the old guild channel, which stays exactly
-  // as it is now that guilds are removed.
-  await step('suppress system welcome', async () => {
-    const flags = new SystemChannelFlagsBitField(guild.systemChannelFlags.bitfield)
-      .add(SystemChannelFlagsBitField.Flags.SuppressJoinNotifications);
-    if (flags.bitfield !== guild.systemChannelFlags.bitfield) {
-      await guild.edit({ systemChannelFlags: flags, reason: 'Desire bot: single welcome message' });
-      done.push('system welcome suppressed');
-    }
   });
 
   logger.success('setup', `${guild.name}: ${done.length} change${done.length === 1 ? '' : 's'}`, done, errors);

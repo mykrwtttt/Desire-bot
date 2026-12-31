@@ -47,7 +47,6 @@ function debugSummary() {
 // Schedule a delete without awaiting it. Returns immediately so the
 // message chain stops (flagged) while deletes run in parallel.
 function queueDelete(ctx, msg, reasons, { edited = false } = {}) {
-  ctx.automodDeletes?.mark(msg.id);
   const entry = {
     ctx, guild: msg.guild, guildId: msg.guild?.id || '',
     channelId: msg.channel.id, memberTag: msg.author.tag,
