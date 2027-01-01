@@ -268,25 +268,33 @@ export function leaderboardCardPng({ rows = [] } = {}) {
 
 // Streak leaderboard card (da final 2027-01-01): Saitama,
 // printed rows 1.-5. with lines, same family as the XP
-// leaderboard. Name + days are big and bold for phones
-// (64/60); a huge day count (3,000 / 100,000 days) shrinks
-// only its own row and a long name ends with …, so text
-// never overlaps or crosses the panel edge.
+// leaderboard. Name + days are ONE uniform bold size on
+// every row (50 — da live check: mixed sizes looked off,
+// the smaller size is right, not too much, not too less).
+// A huge day count (3,000 / 100,000 days) shrinks the days
+// size for ALL rows together, and a long name ends with …,
+// so text never overlaps or crosses the panel edge.
 export function streakLeaderboardCardPng({ rows = [] } = {}) {
   const { ctx, put, done } = panelStage('streakLeaderboard');
   const rowsY = [334, 424, 514, 604, 694];
   const ink = '#fff8e1';
-  rows.slice(0, 5).forEach((r, i) => {
+  const SIZE = 50;
+  const prepared = rows.slice(0, 5).map((r) => {
     const days = Math.max(0, Math.floor(Number(r.days) || 0));
-    const dayText = `${days.toLocaleString('en-US')} day${days === 1 ? '' : 's'}`;
-    const daySize = fit(ctx, dayText, 400, 60, 44);
-    const dayX = 1470 - widthAt(ctx, dayText, daySize);
-    put(clean(r.name, 36), 800, rowsY[i],
-      Math.max(200, dayX - 36 - 800), 64, 'left', ink, 48);
-    put(dayText, 1470, rowsY[i], 400, 60, 'right', ink, 44);
+    return { name: clean(r.name, 36),
+      dayText: `${days.toLocaleString('en-US')} day${days === 1 ? '' : 's'}` };
   });
-  if (!rows.length)
-    put('No streaks yet', 800, rowsY[0], 520, 56, 'left', ink, 48);
+  const daySize = prepared.length
+    ? Math.min(...prepared.map(r => fit(ctx, r.dayText, 400, SIZE, 40)))
+    : SIZE;
+  prepared.forEach((r, i) => {
+    const dayX = 1470 - widthAt(ctx, r.dayText, daySize);
+    put(r.name, 800, rowsY[i],
+      Math.max(200, dayX - 36 - 800), SIZE, 'left', ink, SIZE);
+    put(r.dayText, 1470, rowsY[i], 400, daySize, 'right', ink, daySize);
+  });
+  if (!prepared.length)
+    put('No streaks yet', 800, rowsY[0], 520, SIZE, 'left', ink, SIZE);
   return done();
 }
 
