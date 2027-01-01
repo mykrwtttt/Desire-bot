@@ -6,7 +6,7 @@
 import { leaderboardCardPng, streakLeaderboardCardPng } from './playerCard.js';
 import { rankForXp } from './game.js';
 import { effectiveStreak, effectiveBest } from './streak.js';
-import { istDateString } from './social.js';
+import { tzDateString, userTimezone } from './social.js';
 import { withRenderSlot } from './renderQueue.js';
 
 export const LB_PAGE_SIZE = 5; // leaderboard panel rows 1-5
@@ -50,11 +50,11 @@ export async function leaderboardPayload(ctx, db, userId) {
 // top 5 current streaks, same shape as the XP leaderboard.
 // Ties break on best streak, then uid for a stable order.
 export async function streakLeaderboardPayload(ctx, db, userId) {
-  const today = istDateString();
   const sorted = Object.entries(db.users || {})
-    .map(([uid, r]) => ({ uid, s: r?.progressStreak || {} }))
-    .map(x => ({ ...x, days: effectiveStreak(x.s, today),
-      best: effectiveBest(x.s, today) }))
+    .map(([uid, r]) => ({ uid, s: r?.progressStreak || {},
+      today: tzDateString(new Date(), userTimezone(r)) }))
+    .map(x => ({ ...x, days: effectiveStreak(x.s, x.today),
+      best: effectiveBest(x.s, x.today) }))
     .filter(x => x.days > 0)
     .sort((a, b) => b.days - a.days || b.best - a.best ||
       (a.uid < b.uid ? -1 : 1));

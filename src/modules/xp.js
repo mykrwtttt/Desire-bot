@@ -4,7 +4,7 @@ import { dailyCap } from '../lib/anticheat.js';
 import { syncRankRole } from './game.js';
 import { announceRankUp } from './ranks.js';
 import { RANKS, rankForXp } from '../lib/game.js';
-import { istDateString } from '../lib/social.js';
+import { tzDateString, userTimezone } from '../lib/social.js';
 
 import { leaderboardPayload } from '../lib/systemPages.js';
 
@@ -78,13 +78,14 @@ export default {
     // text and text-only or video/file progress posts give no XP.
     const attachments = [...(msg.attachments?.values?.() || [])];
     if (!isProgressXpPost({ inProgress: inChan('progress'), attachments })) return true;
-    // Progress XP already paid today (IST): no more today.
+    const today = tzDateString(new Date(), userTimezone(rec));
+    // Progress XP already paid today (their day): no more.
     // Checked first so it burns no cooldown/cap;
     // the streak module still counts the photo.
-    if (progressXpCapped(rec, istDateString())) return true;
+    if (progressXpCapped(rec, today)) return true;
     const noticeOnce = async (key, text) => {
-      if (rec[key] === istDateString() || rec.xp === undefined) return;
-      rec[key] = istDateString(); save();
+      if (rec[key] === today || rec.xp === undefined) return;
+      rec[key] = today; save();
       await msg.reply({ allowedMentions: { parse: [] }, content: text })
         .catch(() => {});
     };
@@ -104,15 +105,15 @@ export default {
       return true;
     }
     rec = user(msg.author.id);
-    if (!dailyCap(rec, 'xpDay', istDateString(), XP_DAILY_GAIN_CAP)) {
+    if (!dailyCap(rec, 'xpDay', today, XP_DAILY_GAIN_CAP)) {
       await noticeOnce('xpDailyCapNoticeDay',
         "You have reached today's progress XP limit. Your streak and quest XP still count.");
       return true;
     }
     rec.lastXpHash = hash;
     const todayQuest = (rec.game?.quests || [])
-      .find(q => q.date === istDateString());
-    const gain = applyProgressXp(rec, istDateString(),
+      .find(q => q.date === today);
+    const gain = applyProgressXp(rec, today,
       xpGain(Math.random, config.xpMin, config.xpMax),
       { taskCount: todayQuest?.items?.length || 4 });
     rec.lastXpAt = now; save();

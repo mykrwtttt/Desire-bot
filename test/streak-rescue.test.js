@@ -82,3 +82,20 @@ test('instance lock: reused pid of another process is not the bot', () => {
   assert.equal(isDesireBotCmdline(''), false);
   assert.equal(isDesireBotCmdline(null), false);
 });
+
+import { tzDateString, tzHour, graceDateFor, userTimezone,
+  isKnownTimezone } from '../src/lib/social.js';
+test('per-user timezone: date, hour and grace follow the member', () => {
+  const t = new Date('2027-01-01T20:30:00Z'); // 2 AM IST, 3:30 PM NY
+  assert.equal(tzDateString(t, 'Asia/Kolkata'), '2027-01-02');
+  assert.equal(tzDateString(t, 'America/New_York'), '2027-01-01');
+  assert.equal(tzHour(t, 'Asia/Kolkata'), 2);
+  assert.equal(graceDateFor(new Date('2027-01-01T19:30:00Z'),
+    'Asia/Kolkata'), '2027-01-01');
+  assert.equal(userTimezone({}), 'Asia/Kolkata');
+  assert.equal(userTimezone({ timezone: 'America/New_York' }),
+    'America/New_York');
+  assert.equal(userTimezone({ timezone: 'Mars/Olympus' }),
+    'Asia/Kolkata');
+  assert.equal(isKnownTimezone('Europe/London'), true);
+});

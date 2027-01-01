@@ -6,14 +6,10 @@ import { STREAK_RESCUE_1_B64, STREAK_RESCUE_2_B64,
 const RESCUE_BANNERS = [STREAK_RESCUE_1_B64, STREAK_RESCUE_2_B64,
   STREAK_RESCUE_3_B64];
 
-// Streak-rescue DMs (da, 2027-01-01): TEST MODE for now — the
-// three messages go to da's DM once so he can feel them, even
-// though his streak is fine. Member DMs stay OFF until da
-// says ok; then this flag flips and the test sender is
-// removed in the same push (da pre-approved, no re-asking).
-const RESCUE_DM_LIVE = false;
-const istHour = () => Number(new Intl.DateTimeFormat('en-GB',
-  { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
+// Streak-rescue DMs are LIVE for everyone (da approved
+// 2027-01-01 after testing): each member's real streak,
+// best and deadline, at 8 PM in their own timezone. No
+// placeholder numbers anywhere.
 // Banner carries the title, embed carries the words — never
 // the same text twice (da's one-format rule).
 const dmPayload = (ctx, dm) => ({ allowedMentions: { parse: [] },
@@ -21,7 +17,8 @@ const dmPayload = (ctx, dm) => ({ allowedMentions: { parse: [] },
     { image: 'attachment://streak-rescue.png' })],
   files: [{ attachment: Buffer.from(RESCUE_BANNERS[dm.stage - 1], 'base64'),
     name: 'streak-rescue.png' }] });
-import { istDateString, graceDateFor, prevDayStr } from '../lib/social.js';
+import { graceDateFor, prevDayStr, tzDateString, tzHour,
+  userTimezone } from '../lib/social.js';
 import { emptyState } from '../lib/ui.js';
 import { UI_BUTTONS, actionButton } from '../lib/ui.js';
 import { streakFrameCardPng } from '../lib/playerCard.js';
@@ -30,41 +27,22 @@ import { streakLeaderboardPayload } from '../lib/systemPages.js';
 
 // Progress streak: ONLY #progress PHOTOS count (da order) — text-only
 // messages in #progress do not count, and #help, #partner, #resources,
-// #advice, #promotion and #chat never count. Consecutive IST days.
+// #advice, #promotion and #chat never count. Consecutive days
+// in each member's own timezone.
 export default {
   name: 'streak',
   commands: ['streak'],
   register(ctx) {
-    const sendTestDms = async () => {
-      try {
-        const db = ctx.getDb();
-        if (db.streakRescueTestSentV2) return;
-        const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
-        if (!guild) return;
-        const ownerId = ctx.config.ownerId || guild.ownerId;
-        const owner = await guild.members.fetch(ownerId).catch(() => null)
-          || await ctx.client.users.fetch(ownerId).catch(() => null);
-        if (!owner) return;
-        const today = istDateString();
-        const shift = (n) => new Date(Date.parse(today) + n * 86_400_000)
-          .toISOString().slice(0, 10);
-        const mention = ctx.chanMention(guild, 'progress');
-        const samples = [1, 4, 7].map((diff) => streakRescueDm(
-          { progressStreak: { count: 4, best: 9, lastDate: shift(-diff) } },
-          today, mention));
-        for (const dm of samples) await owner.send(dmPayload(ctx, dm));
-        db.streakRescueTestSentV2 = today; ctx.save();
-      } catch (e) { logger.error('streak-rescue-test', e.message); }
-    };
     const tick = async () => {
       try {
-        if (!RESCUE_DM_LIVE || istHour() < STREAK_RESCUE_DM_HOUR_IST) return;
         const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
         if (!guild || !ctx.isEnabled('streak')) return;
-        const today = istDateString();
         const db = ctx.getDb();
         const mention = ctx.chanMention(guild, 'progress');
         for (const [id, rec] of Object.entries(db.users || {})) {
+          const tz = userTimezone(rec);
+          if (tzHour(new Date(), tz) < STREAK_RESCUE_DM_HOUR_IST) continue;
+          const today = tzDateString(new Date(), tz);
           const dm = streakRescueDm(rec, today, mention);
           if (!dm) continue;
           const sent = rec.streakRescueDm?.lastDate === rec.progressStreak.lastDate
@@ -83,7 +61,6 @@ export default {
       } catch (e) { logger.error('streak-rescue-dm', e.message); }
     };
     ctx.client.once(Events.ClientReady, () => {
-      sendTestDms(); // instantly on ready (da), no delay
       setTimeout(tick, 30_000).unref?.();
       setInterval(tick, 600e3).unref?.();
     });
@@ -93,9 +70,9 @@ export default {
     const inProgress = msg.channel.id === progressId || msg.channel.parentId === progressId;
     if (!inProgress) return true;
     if (msg.webhookId || msg.system) return true;
-    const today = istDateString(msg.createdAt);
-    if (today < STREAK_EPOCH) return true; // feature did not exist yet
     const rec = ctx.user(msg.author.id);
+    const today = tzDateString(msg.createdAt, userTimezone(rec));
+    if (today < STREAK_EPOCH) return true; // feature did not exist yet
     if (!hasProgressPhoto(msg)) {
       // Text/video/file in #progress: no streak. One gentle notice per
       // day (only if today is not already counted), then silence.
@@ -116,10 +93,10 @@ export default {
     if (hash && rec.lastStreakHash === hash && rec.progressStreak?.lastDate !== today) return true;
     if (hash) rec.lastStreakHash = hash;
     // Midnight grace (audit 96): a photo in the first 2 hours
-    // after IST midnight counts for yesterday when yesterday is
+    // after their midnight counts for yesterday when yesterday is
     // the missing day, so a late finish keeps the streak. When
     // yesterday already counted, it counts for today as usual.
-    const graceDate = graceDateFor(msg.createdAt);
+    const graceDate = graceDateFor(msg.createdAt, userTimezone(rec));
     const countDate = graceDate &&
         rec.progressStreak?.lastDate === prevDayStr(graceDate)
       ? graceDate : today;
@@ -166,7 +143,8 @@ export default {
     }
     const target = interaction.options.getUser?.('user') || interaction.user;
     const raw = db.users[target.id]?.progressStreak || { count: 0, best: 0, lastDate: null }; // read-only: no record for lookups
-    const today = istDateString();
+    const today = tzDateString(new Date(),
+      userTimezone(db.users[target.id]));
     const s = { ...raw, count: effectiveStreak(raw, today), best: effectiveBest(raw, today) };
     // Streak panel in its embed (da); render failure falls
     // back to the same words as a plain embed, never both.

@@ -2,7 +2,8 @@ import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle,
   StringSelectMenuBuilder, EmbedBuilder } from 'discord.js';
 import { EMBED_COLOR } from '../lib/ui.js';
 import { createHash } from 'node:crypto';
-import { istDateString, graceDateFor } from '../lib/social.js';
+import { graceDateFor, tzDateString, tzHour,
+  userTimezone, isKnownTimezone } from '../lib/social.js';
 import { proofFreshness, perceptualHash, nearDuplicateProof,
   rememberProofHash } from '../lib/proofPhoto.js';
 import { ageGate } from '../lib/anticheat.js';
@@ -184,12 +185,12 @@ async function syncGoalRoles(member, goals, map, reason) {
 // Today's one quest list (penalty for a fully missed day first).
 function todaysQuests(rec, userId, today, opts = {}) {
   applyPenalty(rec, today);
-  // A quest first opened at 8 PM IST or later is a grace day:
-  // joining late must not risk the -20 XP penalty that night.
-  const hour = Number(new Intl.DateTimeFormat('en-GB',
-    { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false })
-    .format(new Date()));
-  const grace = today === istDateString() && hour >= 20;
+  // A quest first opened at 8 PM in the member's own timezone
+  // or later is a grace day: joining late must not risk the
+  // -20 XP penalty that night.
+  const tz = userTimezone(rec);
+  const grace = today === tzDateString(new Date(), tz) &&
+    tzHour(new Date(), tz) >= 20;
   return ensureQuests(rec, userId, today, { ...opts, grace });
 }
 const nextQuest = (quests) => quests[0];
@@ -240,8 +241,8 @@ export async function finishQuest(msg, ctx, proof, proofKey = null, kind = null,
   const matches = (i) => !i.done &&
     (opts.anyProof || i.proof === proof) && (!kind || i.kind === kind);
   const when = msg.createdAt || new Date();
-  const today = istDateString(when);
   const rec = ctx.user(msg.author.id);
+  const today = tzDateString(when, userTimezone(rec));
   // No locked goals = no quest exists. Resolve from onboarding
   // roles first; a proof action before any goals are set must
   // not create and complete a default quest never chosen.
@@ -249,10 +250,10 @@ export async function finishQuest(msg, ctx, proof, proofKey = null, kind = null,
       !await resolveMemberGoals(msg.member || null, ctx, rec))
     return false;
   // Midnight grace (audit 96): proof in the first 2 hours after
-  // IST midnight counts for yesterday's unfinished list first,
+  // Their midnight counts for yesterday's unfinished list first,
   // before today's quest/penalty runs. If yesterday was already
   // charged the -20, completing an item refunds that day.
-  const graceDate = graceDateFor(when);
+  const graceDate = graceDateFor(when, userTimezone(rec));
   const graceQuest = graceDate && (rec.game?.quests || [])
     .find(q => q.date === graceDate && Array.isArray(q.items) &&
       q.items.some(matches));
@@ -313,7 +314,7 @@ export async function finishPhotoVerdict(msg, ctx,
   if (await finishQuest(msg, ctx, 'progress-photo', key, null, proofMeta))
     return true;
   const rec = ctx.user(msg.author.id);
-  const today = istDateString(msg.createdAt || new Date());
+  const today = tzDateString(msg.createdAt || new Date(), userTimezone(rec));
   const quest = (rec.game?.quests || [])
     .find(q => q.date === today && Array.isArray(q.items));
   const open = (quest?.items || [])
@@ -433,46 +434,48 @@ export default {
   name: 'game',
   commands: ['quest', 'quest-change'],
   register(ctx) {
-    // Daily personal quest mentions in #quest, once per IST day from 8 AM.
+    // Daily personal quest mentions in #quest: 8 AM in each
+    // member's own timezone (da, 2027-01-01), once per their
+    // day. Default timezone is IST until they set one with
+    // /quest timezone:<choice>.
     const tick = async () => {
       try {
         const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
         if (!guild || !ctx.isEnabled('game')) return;
-        const hour = Number(new Intl.DateTimeFormat('en-GB',
-          { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
-        const today = istDateString();
-        const db = ctx.getDb();
-        if (hour < 8 || db.questPostedDate === today) return;
         const ch = ctx.channelOf(guild, 'quest');
         if (!ch?.isTextBased()) return;
-        if (db.questPostedFor?.date !== today)
-          db.questPostedFor = { date: today, ids: [] };
-        // Morning = quest cards only (guide lives in the entrance).
+        const db = ctx.getDb();
+        const now = new Date();
         for (const [id, rec] of Object.entries(db.users)) {
-          if (db.questPostedFor.ids.includes(id)) continue;
           try {
+            const tz = userTimezone(rec);
+            const today = tzDateString(now, tz);
+            if (tzHour(now, tz) < 8) continue;
+            // One-time carry-over from the old shared IST marker
+            // so nobody gets a second ping on upgrade day.
+            if (!rec.questPostedDate &&
+                db.questPostedFor?.date === today &&
+                db.questPostedFor.ids?.includes(id))
+              rec.questPostedDate = today;
+            if (rec.questPostedDate === today) continue;
             const member = guild.members.cache.get(id) || null;
             if (member?.user.bot) continue;
-            // Lock goals from onboarding roles / old DB picks;
-            // members with no goals anywhere get no quest ping.
             if (!await resolveMemberGoals(member, ctx, rec)) continue;
             const quests = todaysQuests(rec, id, today);
             const q = nextQuest(quests);
-            if (q.done) { db.questPostedFor.ids.push(id); continue; }
+            if (q.done) { rec.questPostedDate = today; ctx.save(); continue; }
             const user = member?.user
               || ctx.client.users.cache.get(id)
               || await ctx.client.users.fetch(id).catch(() => null)
               || { id, username: 'member' };
             await ch.send(await questPayload(user, q, { ping: true, guild, ctx }));
-            db.questPostedFor.ids.push(id);
+            rec.questPostedDate = today;
             ctx.save(); // crash after this cannot re-ping them
             if (member) await syncRankRole(member, ctx).catch(() => {});
           } catch (e) {
             logger.error('quest-daily-user', id, e.message);
           }
         }
-        db.questPostedDate = today;
-        ctx.save();
       } catch (e) { logger.error('quest-daily', e.message); }
     };
     // Proof message deleted -> that task un-ticks; paid XP is
@@ -618,7 +621,8 @@ export default {
           const rec2 = ctx.user(msg.author.id);
           const goals = await resolveMemberGoals(msg.member || null, ctx, rec2);
           if (goals && !db.photoQueue.some(q => q.msgId === msg.id)) {
-            const quest = todaysQuests(rec2, msg.author.id, istDateString())[0];
+            const quest = todaysQuests(rec2, msg.author.id,
+              tzDateString(new Date(), userTimezone(rec2)))[0];
             db.photoQueue.push({ id: msg.id, msgId: msg.id,
               userId: msg.author.id, tag: msg.author.tag,
               channelId: msg.channel.id, url: att.url,
@@ -656,7 +660,7 @@ export default {
         // One staff log a day per member: spot-check trail
         // without spamming the log on every re-upload.
         const rec = ctx.user(msg.author.id);
-        const today = istDateString();
+        const today = tzDateString(new Date(), userTimezone(rec));
         if (rec.proofRejectLogDay !== today) {
           rec.proofRejectLogDay = today; ctx.save();
           await Promise.resolve(ctx.log?.(msg.guild, 'proof photo rejected',
@@ -788,7 +792,7 @@ export default {
       }
       const rec = ctx.user(targetId);
       const g = ensureGame(rec);
-      const today = istDateString();
+      const today = tzDateString(new Date(), userTimezone(rec));
       const todayQuest = (g.quests || []).find(q =>
         q.date === today && Array.isArray(q.items));
       const started = !!todayQuest &&
@@ -865,13 +869,19 @@ export default {
     if (interaction.commandName !== 'quest') return;
     await interaction.deferReply().catch(() => {});
     const rec = ctx.user(interaction.user.id);
+    // /quest timezone:<choice> sets their timezone once;
+    // quests, streaks and DMs then follow it (da, 2027-01-01).
+    const tzChoice = interaction.options?.getString?.('timezone');
+    if (tzChoice && isKnownTimezone(tzChoice)) {
+      rec.timezone = tzChoice; ctx.save();
+    }
     const goals = await resolveMemberGoals(
       interaction.member || null, ctx, rec);
     if (!goals) {
       return interaction.editReply(cardPayload(ctx, {
         title: 'quest', desc: NO_GOALS_TEXT }));
     }
-    const today = istDateString();
+    const today = tzDateString(new Date(), userTimezone(rec));
     const quests = todaysQuests(rec, interaction.user.id, today);
     ctx.save();
     return interaction.editReply(await questPayload(interaction.user,

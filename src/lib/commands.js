@@ -4,12 +4,15 @@
 // Visibility permissions derive from lib/access.js so they can never drift
 // from the handler-side gate in index.js.
 import { COMMAND_ACCESS } from './access.js';
+import { TIMEZONE_CHOICES } from './social.js';
 const sub = (name, description, options) => ({ name, description, type: 1, ...(options ? { options } : {}) });
 const userOpt = (required = true) => ({ name: 'user', description: 'User', type: 6, required });
 const reasonOpt = { name: 'reason', description: 'Reason', type: 3, required: false, max_length: 500 };
 export const COMMANDS = [
   // Member.
-  { name: 'quest', description: "Today's quest list, built from your onboarding goals" },
+  { name: 'quest', description: "Today's quest list, built from your onboarding goals", options: [
+    { name: 'timezone', description: 'Set your timezone once — quests and streaks follow it', type: 3, required: false,
+      choices: TIMEZONE_CHOICES.map(([name, value]) => ({ name, value })) }] },
   { name: 'profile', description: 'Hunter card: rank, XP, streak', options: [
     { name: 'user', description: 'Whose profile to show', type: 6, required: false }] },
   { name: 'leaderboard', description: 'Top members by XP' },

@@ -2,7 +2,7 @@ import { fetchAvatar } from '../lib/shared.js';
 import { profileData, HELPER_ROLE_KEYS } from '../lib/profile.js';
 import { UI_BUTTONS, actionButton } from '../lib/ui.js';
 import { effectiveStreak, effectiveBest } from '../lib/streak.js';
-import { istDateString } from '../lib/social.js';
+import { tzDateString, userTimezone } from '../lib/social.js';
 import { rankProgress, rankLabel } from '../lib/game.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { hunterCardPng, streakFrameCardPng } from '../lib/playerCard.js';
@@ -25,7 +25,8 @@ async function renderProfileInner(interaction, ctx, target) {
     return !!(r && member?.roles.cache.has(r.id));
   };
   const d = profileData(ctx.getDb(), target.id, {
-    today: istDateString(),
+    today: tzDateString(new Date(),
+      userTimezone(ctx.getDb().users?.[target.id])),
     target: { helpMessages: ctx.config.supporterHelpTarget, learnPosts: ctx.config.supporterLearnTarget },
     held: {
       supporter: heldRole('supporter'),
@@ -94,7 +95,8 @@ export default {
       return true;
     }
     const raw = db.users?.[target.id]?.progressStreak || { count: 0, best: 0, lastDate: null };
-    const today = istDateString();
+    const today = tzDateString(new Date(),
+      userTimezone(db.users?.[target.id]));
     const count = effectiveStreak(raw, today);
     const best = effectiveBest(raw, today);
     await interaction.reply({

@@ -1,4 +1,5 @@
-// Progress streak: IST days posting a PHOTO in #progress.
+// Progress streak: days in the member's own timezone
+// posting a PHOTO in #progress.
 // Text-only messages never count. Unlimited —
 // Day 1, 2, 3, 4, 5... unlimited. A missed day does NOT
 // break it (da, 2027-01-01): the streak is held in a 7-day
@@ -14,7 +15,8 @@ export const STREAK_EPOCH = '2026-12-28';
 // Rescue window: a photo up to 7 days after the last counted
 // day still continues the streak. DM nudges land on rescue
 // days 1, 4 (three days later) and 7 (the final day) at
-// 8 PM IST — three messages in the week, never daily spam.
+// 8 PM in the member's timezone — three messages in the
+// week, never daily spam.
 export const STREAK_RESCUE_DAYS = 7;
 export const STREAK_RESCUE_DM_DAYS = [1, 4, 7];
 export const STREAK_RESCUE_DM_HOUR_IST = 20;
@@ -122,7 +124,7 @@ export function streakNoticeText(kind, r, author) {
     return `Your streak has started again\n\nStarting again from **Day 1** — post a photo tomorrow to reach Day 2.\n\n» Best streak: **${r.best} days**`;
   if (r.count === 1)
     return `Your streak has started — **Day 1**\n\nPost a progress photo again tomorrow — that makes **Day 2**.\n\n» Best streak: **${r.best} days**`;
-  return `Your streak has started for today — **Day ${r.count}** ${streakFlame(r.count)}\n\nCome back tomorrow — Day ${r.count + 1} is waiting for you. The streak day resets at midnight IST (India time).\n\n» Best streak: **${r.best} days**`;
+  return `Your streak has started for today — **Day ${r.count}** ${streakFlame(r.count)}\n\nCome back tomorrow — Day ${r.count + 1} is waiting for you. The streak day resets at midnight in your timezone.\n\n» Best streak: **${r.best} days**`;
 }
 export function effectiveStreak(s = {}, today) {
   if (!s.lastDate || s.lastDate < STREAK_EPOCH || s.lastDate > today) return 0;
