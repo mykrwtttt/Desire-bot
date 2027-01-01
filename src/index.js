@@ -20,6 +20,7 @@ import { startOwnerApi } from './lib/ownerApi.js';
 import { cardPayload } from './lib/cardReply.js';
 import { healthProblems, emptyContentSignal } from './lib/health.js';
 import { getBootCache, hashValue, commandsCacheHit } from './lib/bootCache.js';
+import { isDesireBotCmdline } from './lib/instanceLock.js';
 const buttonGuard = new ButtonGuard();
 
 const client = new Client({ intents: [
@@ -249,7 +250,14 @@ try {
   try { lockPid = Number(readFileSync('data/bot.lock', 'utf8').trim()); } catch {}
   let alive = false;
   if (lockPid && lockPid !== process.pid) {
-    try { process.kill(lockPid, 0); alive = true; } catch {}
+    // The lock file outlives the container and its pid gets
+    // reused by unrelated processes — only a pid whose
+    // command line really is this bot counts as alive.
+    try {
+      const cmdline = readFileSync(`/proc/${lockPid}/cmdline`, 'utf8')
+        .replaceAll('\0', ' ');
+      alive = isDesireBotCmdline(cmdline);
+    } catch { alive = false; }
   }
   if (alive) {
     logger.error('bot', `another Desire bot instance is already running (pid ${lockPid}) — this copy will not start`);

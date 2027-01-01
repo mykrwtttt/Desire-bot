@@ -72,3 +72,12 @@ test('rescue DMs: only days 1, 4 and 7, all English', () => {
   assert.equal(streakRescueDm({}, '2027-01-21', '<#123>'), null);
   assert.equal(streakRescueDm(rec(0, '2027-01-20'), '2027-01-21', '<#123>'), null);
 });
+
+import { isDesireBotCmdline } from '../src/lib/instanceLock.js';
+test('instance lock: reused pid of another process is not the bot', () => {
+  assert.equal(isDesireBotCmdline(
+    'node /home/container/desire-bot/src/index.js'), true);
+  assert.equal(isDesireBotCmdline('/bin/bash -c npm install'), false);
+  assert.equal(isDesireBotCmdline(''), false);
+  assert.equal(isDesireBotCmdline(null), false);
+});

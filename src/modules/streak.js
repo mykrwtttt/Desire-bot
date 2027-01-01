@@ -75,7 +75,7 @@ export default {
       } catch (e) { logger.error('streak-rescue-dm', e.message); }
     };
     ctx.client.once(Events.ClientReady, () => {
-      setTimeout(sendTestDms, 20_000).unref?.();
+      sendTestDms(); // instantly on ready (da), no delay
       setTimeout(tick, 30_000).unref?.();
       setInterval(tick, 600e3).unref?.();
     });
