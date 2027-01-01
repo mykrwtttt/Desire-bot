@@ -167,14 +167,14 @@ banner image and the member's real streak, best, and deadline
 
 ## 6. Commands
 
-Exactly 11 slash commands. Commands belong in the commands
+Exactly 12 slash commands. Commands belong in the commands
 channel only; bumps belong in the bump channel.
 
 Member: `/quest`, `/profile`, `/leaderboard`, `/streak`
 (show / leaderboard), `/help`, `/report`.
 
 Staff: `/warn` (give / show / clear), `/ban` (ban / unban),
-`/timeout` (set / remove).
+`/timeout` (set / remove), `/purge <amount>` (delete that many messages in the channel).
 
 Admin: `/xp` (add / remove / set / reset-all),
 `/quest-change`.

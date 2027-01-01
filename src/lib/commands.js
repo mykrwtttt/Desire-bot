@@ -1,6 +1,6 @@
 // Plain JSON slash-command definitions (no discord.js import, so tests stay
 // light). Handler for each name lives in src/modules/<feature>.js.
-// Exactly 11 commands (da, 2026-12-31 simplification), slash only.
+// Exactly 12 commands (da, 2026-12-31 simplification), slash only.
 // Visibility permissions derive from lib/access.js so they can never drift
 // from the handler-side gate in index.js.
 import { COMMAND_ACCESS } from './access.js';
@@ -24,6 +24,8 @@ export const COMMANDS = [
     sub('give', 'Warn a user (they get a DM)', [userOpt(), reasonOpt]),
     sub('show', 'Show warning history', [userOpt()]),
     sub('clear', 'Clear all warnings for a user', [userOpt()])] },
+  { name: 'purge', description: 'Staff only: delete messages in this channel', options: [
+    { name: 'amount', description: 'How many messages to delete', type: 4, required: true, min_value: 1, max_value: 1000 }] },
   { name: 'ban', description: 'Staff only: ban or unban a user', options: [
     sub('ban', 'Ban a user', [userOpt(), reasonOpt,
       { name: 'delete-days', description: 'Days of messages to delete (0-7)', type: 4, required: false, min_value: 0, max_value: 7 }]),

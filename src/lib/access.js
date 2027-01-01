@@ -1,7 +1,6 @@
 // Central command access + cooldown + mention policy.
 //
-// Exactly 11 slash commands (da, 2026-12-31 simplification): 6 member,
-// 3 staff (merged warn/ban/timeout), 2 admin (xp, quest-change).
+// Exactly 12 slash commands: 6 member, 4 staff (warn/ban/timeout/purge), 2 admin.
 // Slash only — there is no prefix. One table drives slash visibility
 // (default_member_permissions in commands.js) and the handler-side gate
 // in index.js. Discord's default_member_permissions only controls
@@ -26,6 +25,7 @@ export const PERM = {
   BanMembers: '4',
   Administrator: '8',
   ModerateMembers: '1099511627776',
+  ManageMessages: '8192',
 };
 
 // tier: member = any guild member; staff = mod/admin role or Administrator
@@ -55,6 +55,7 @@ export const COMMAND_ACCESS = {
   warn: S(PERM.ModerateMembers, 5, 'warned user by DM only', { target: true, subcommand: true }),
   ban: S(PERM.BanMembers, 5, 'none', { target: true, subcommand: true }),
   timeout: S(PERM.ModerateMembers, 5, 'none', { target: true, subcommand: true }),
+  purge: S(PERM.ManageMessages, 5),
 
   // Admin / owner commands.
   xp: A(5, 'none', { target: true, subcommand: true }),

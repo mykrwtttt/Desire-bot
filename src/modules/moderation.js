@@ -80,7 +80,7 @@ function targetProblem(ctx, actor, target, action) {
 
 export default {
   name: 'moderation',
-  commands: ['help', 'warn', 'ban', 'timeout'],
+  commands: ['help', 'warn', 'ban', 'timeout', 'purge'],
 
   async run(cmd, sub, a, env, ctx) {
     const { guild, member, reply } = env;
@@ -93,6 +93,18 @@ export default {
     if (!allowed(ctx, member, cmd))
       return err(denialText(cmd));
     const reason = String(a.reason || 'no reason given').slice(0, 450);
+    if (cmd === 'purge') {
+      let left = Math.min(1000, Math.max(1, a.amount || 0));
+      let deleted = 0;
+      while (left > 0) {
+        const batch = await env.channel.bulkDelete(Math.min(100, left), true).catch(() => null);
+        if (!batch?.size) break;
+        deleted += batch.size; left -= batch.size;
+        if (batch.size < 100) break;
+      }
+      await log('purge', `» **Channel:** <#${env.channel.id}>\n\n» **Deleted:** ${deleted}\n\n» **By:** ${member.user.tag}`);
+      return ok('purge', `Deleted **${deleted}** message(s).`);
+    }
 
     // Warning history works by user id, member or not.
     if (cmd === 'warn' && (sub === 'show' || sub === 'clear')) {
@@ -227,12 +239,13 @@ export default {
       reason: o.getString?.('reason'),
       duration: o.getString?.('duration'),
       deleteDays: o.getInteger?.('delete-days'),
+      amount: o.getInteger?.('amount'),
     };
     const reply = async (content) => {
       const payload = typeof content === 'string' ? { content } : content;
       return interaction.editReply(withNoMentions(payload)).catch(() => null);
     };
     await this.run(cmd, sub, a,
-      { guild: interaction.guild, member: interaction.member, reply }, ctx);
+      { guild: interaction.guild, member: interaction.member, reply, channel: interaction.channel }, ctx);
   },
 };
