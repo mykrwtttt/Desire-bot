@@ -1,9 +1,10 @@
-import { nextProgressStreak, streakFlame, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, STREAK_NOTE_DELETE_MS, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
+import { nextProgressStreak, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, STREAK_NOTE_DELETE_MS, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
 import { istDateString, graceDateFor, prevDayStr } from '../lib/social.js';
 import { emptyState } from '../lib/ui.js';
-import { UI_BUTTONS, actionButton, rankLines } from '../lib/ui.js';
+import { UI_BUTTONS, actionButton } from '../lib/ui.js';
 import { streakFrameCardPng } from '../lib/playerCard.js';
 import { cardPayload } from '../lib/cardReply.js';
+import { streakLeaderboardPayload } from '../lib/systemPages.js';
 
 // Progress streak: ONLY #progress PHOTOS count (da order) — text-only
 // messages in #progress do not count, and #help, #partner, #resources,
@@ -81,21 +82,10 @@ export default {
     const sub = interaction.options.getSubcommand?.() || 'show';
     const db = ctx.getDb();
     if (sub === 'leaderboard') {
-      const sorted = Object.entries(db.users)
-        .map(([uid, r]) => ({ uid, s: r.progressStreak || { count: 0, best: 0 } }))
-        .map(x => ({ ...x, eff: effectiveStreak(x.s, istDateString()) })).filter(x => x.eff > 0).sort((a, b) => b.eff - a.eff || (b.s.best||0)-(a.s.best||0)).slice(0, 10);
-      const rows = await Promise.all(sorted.map(async (x) => {
-        const u = ctx.client.users.cache.get(x.uid) || await ctx.client.users.fetch(x.uid).catch(() => null);
-        return `${u ? u.username : 'member'} — ${streakFlame(x.eff)} Day ${x.eff} · best ${effectiveBest(x.s, istDateString())}`;
-      }));
-      return respond({ allowedMentions: { parse: [] },
-        embeds: [ctx.embed('streak leaderboard',
-          rows.length ? `${ctx.SEP}\n\n${rankLines(rows)}\n\n${ctx.SEP}`
-            : emptyState('No streaks yet.',
-                `post a photo in ${ctx.chanMention(interaction.guild, 'progress')} to start Day 1.`))],
-        components: ctx.buttons ? ctx.buttons([
-          actionButton(UI_BUTTONS.streak(interaction.user.id), 'My streak'),
-          ...(ctx.channelButtons ? ctx.channelButtons(interaction.guild, [['Post progress', 'progress']]) : [])]) : [] });
+      // Saitama panel image, top 5 (da final 2027-01-01) —
+      // same shape as /leaderboard, no pagination buttons.
+      return respond(await streakLeaderboardPayload(
+        ctx, db, interaction.user.id));
     }
     const target = interaction.options.getUser?.('user') || interaction.user;
     const raw = db.users[target.id]?.progressStreak || { count: 0, best: 0, lastDate: null }; // read-only: no record for lookups

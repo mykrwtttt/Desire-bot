@@ -13,13 +13,16 @@ import { QUEST_PANEL_B64, RANKUP_PANEL_B64,
   STREAK_PANEL_B64 } from './cardAssetsPanels.js';
 import { LEADERBOARD_PANEL_B64, SUPPORTER_PANEL_B64,
   HELP_PANEL_B64 } from './cardAssetsPanels2.js';
+import { STREAK_LEADERBOARD_PANEL_B64 } from './cardAssetsPanels3.js';
 
 let ready = false, template = null, questFrame = null, welcomeTemplate = null;
 // Panels decode lazily on first use (da cleanup): boot does not
 // hold every panel image in RAM, only the ones actually rendered.
 const PANEL_B64 = () => ({ quest: QUEST_PANEL_B64, rankUp: RANKUP_PANEL_B64,
   streak: STREAK_PANEL_B64,
-  leaderboard: LEADERBOARD_PANEL_B64, supporter: SUPPORTER_PANEL_B64,
+  leaderboard: LEADERBOARD_PANEL_B64,
+  streakLeaderboard: STREAK_LEADERBOARD_PANEL_B64,
+  supporter: SUPPORTER_PANEL_B64,
   help: HELP_PANEL_B64 });
 const panelCache = new Map();
 function panelImage(key) {
@@ -114,10 +117,10 @@ function text(ctx, str, x, y, size, { bold = true, color = '#f5faff', glow = tru
   ctx.shadowBlur = 0;
 }
 const BOLD_STACK = 'DesireBold, DesireDevanagariBold, QuestBody, DesireSans, DesireDevanagari, Noto Color Emoji';
-function fit(ctx, str, maxW, size) {
+function fit(ctx, str, maxW, size, minSize = 14) {
   let s = size;
   ctx.font = `${s}px ${BOLD_STACK}`;
-  while (ctx.measureText(str).width > maxW && s > 14) { s -= 2; ctx.font = `${s}px ${BOLD_STACK}`; }
+  while (ctx.measureText(str).width > maxW && s > minSize) { s -= 2; ctx.font = `${s}px ${BOLD_STACK}`; }
   return s;
 }
 // Measured width at a size, same stack (safe-area checks).
@@ -197,9 +200,9 @@ function panelStage(key) {
   ctx.drawImage(templateImg, 0, 0, W, H);
   ctx.textBaseline = 'middle';
   const put = (str, x, y, maxW, size, align = 'center',
-      color = PANEL_CREAM) => {
+      color = PANEL_CREAM, minSize = 14) => {
     let t = clean(str, 90);
-    const fitted = fit(ctx, t, maxW, size);
+    const fitted = fit(ctx, t, maxW, size, minSize);
     // Still too wide at minimum size: shorten with … so text
     // can never cross the space da left for it.
     while (t.length > 4 && widthAt(ctx, t, fitted) > maxW)
@@ -260,6 +263,30 @@ export function leaderboardCardPng({ rows = [] } = {}) {
       1445, rowsY[i], 270, 34, 'right', '#cbb98f');
   });
   if (!rows.length) put('No XP yet', 800, rowsY[0], 360, 40, 'left');
+  return done();
+}
+
+// Streak leaderboard card (da final 2027-01-01): Saitama,
+// printed rows 1.-5. with lines, same family as the XP
+// leaderboard. Name + days are big and bold for phones
+// (64/60); a huge day count (3,000 / 100,000 days) shrinks
+// only its own row and a long name ends with …, so text
+// never overlaps or crosses the panel edge.
+export function streakLeaderboardCardPng({ rows = [] } = {}) {
+  const { ctx, put, done } = panelStage('streakLeaderboard');
+  const rowsY = [334, 424, 514, 604, 694];
+  const ink = '#fff8e1';
+  rows.slice(0, 5).forEach((r, i) => {
+    const days = Math.max(0, Math.floor(Number(r.days) || 0));
+    const dayText = `${days.toLocaleString('en-US')} day${days === 1 ? '' : 's'}`;
+    const daySize = fit(ctx, dayText, 400, 60, 44);
+    const dayX = 1470 - widthAt(ctx, dayText, daySize);
+    put(clean(r.name, 36), 800, rowsY[i],
+      Math.max(200, dayX - 36 - 800), 64, 'left', ink, 48);
+    put(dayText, 1470, rowsY[i], 400, 60, 'right', ink, 44);
+  });
+  if (!rows.length)
+    put('No streaks yet', 800, rowsY[0], 520, 56, 'left', ink, 48);
   return done();
 }
 

@@ -129,19 +129,11 @@ export default {
     }
     return true;
   },
-  async onButton(interaction, ctx) {
-    const m = /^lb:page:(-?\d+)$/.exec(interaction.customId || '');
-    if (!m) return false;
-    await interaction.deferUpdate();
-    await interaction.editReply(
-      await leaderboardPayload(ctx, ctx.getDb(), interaction.user.id, Number(m[1])));
-    return true;
-  },
   async onCommand(interaction, ctx) {
     const db = ctx.getDb();
     if (interaction.commandName === 'leaderboard') {
       await interaction.deferReply();
-      return interaction.editReply(await leaderboardPayload(ctx, db, interaction.user.id, 0));
+      return interaction.editReply(await leaderboardPayload(ctx, db, interaction.user.id));
     }
     // /xp add|remove|set|reset-all — admin/owner only (gate also in index.js).
     const isAdmin = ctx.canUse ? ctx.canUse('xp', interaction.member)

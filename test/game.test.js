@@ -225,31 +225,43 @@ test('stale picker/shop/guild buttons answer, change nothing', async () => {
     reply: async () => {} }, ctx), false);
 });
 
-import { leaderboardPayload } from '../src/lib/systemPages.js';
-test('system pages: leaderboard panel + pagination', async () => {
+import { leaderboardPayload, streakLeaderboardPayload } from '../src/lib/systemPages.js';
+import { istDateString } from '../src/lib/social.js';
+test('system pages: leaderboard panels, top 5, no buttons', async () => {
   const ctx = { embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
     buttons: (...r) => r,
     client: { users: { cache: new Map([['u1', { username: 'mykrwt' }]]),
       fetch: async (id) => ({ username: id }) } } };
   const db = { users: Object.fromEntries(Array.from({ length: 7 },
     (_, i) => [`u${i + 1}`, { xp: 100 - i }])) };
-  const lb1 = await leaderboardPayload(ctx, db, 'u1', 0);
-  assert.equal(lb1.components[0][1].label, 'Page 1 of 2'); // 5 rows/page
-  assert.deepEqual(lb1.files.map(f => f.name), ['leaderboard.png']);
-  assert.equal(lb1.embeds[0].image, 'attachment://leaderboard.png');
-  assert.match(lb1.embeds[0].footer, /Your position: #1 of 7/);
-  const lb2 = await leaderboardPayload(ctx, db, 'u1', 1);
-  assert.equal(lb2.components[0][1].label, 'Page 2 of 2');
-  assert.deepEqual(lb2.attachments, [], 'old attachment cleared on edit');
-  assert.deepEqual(lb2.files.map(f => f.name), ['leaderboard.png']);
+  const lb = await leaderboardPayload(ctx, db, 'u7');
+  assert.deepEqual(lb.components, [], 'no pagination buttons (da)');
+  assert.deepEqual(lb.files.map(f => f.name), ['leaderboard.png']);
+  assert.equal(lb.embeds[0].image, 'attachment://leaderboard.png');
+  assert.match(lb.embeds[0].footer, /Your position: #7 of 7/);
+  assert.deepEqual(lb.attachments, [], 'old attachment cleared on edit');
+
+  const today = istDateString();
+  const sdb = { users: Object.fromEntries(Array.from({ length: 7 },
+    (_, i) => [`u${i + 1}`, { progressStreak: {
+      count: Math.max(1, 5 - i), best: Math.max(1, 5 - i),
+      lastDate: today } }])) };
+  const slb = await streakLeaderboardPayload(ctx, sdb, 'u7');
+  assert.deepEqual(slb.components, [], 'streak board: no buttons');
+  assert.deepEqual(slb.files.map(f => f.name), ['streak-leaderboard.png']);
+  assert.equal(slb.embeds[0].image,
+    'attachment://streak-leaderboard.png');
+  assert.match(slb.embeds[0].footer, /Your position: #7 of 7/);
+  const empty = await streakLeaderboardPayload(ctx, { users: {} }, 'u1');
+  assert.match(empty.embeds[0].footer, /start Day 1/);
 });
 
 // Progress-photo-only message XP (chat no XP, quest rewards
-// kept), ranks channel lookup, leaderboard pagination.
+// kept), ranks channel lookup, leaderboard panel.
 import { isProgressXpPost, XP_DAILY_GAIN_CAP } from '../src/lib/xp.js';
 import xpModule from '../src/modules/xp.js';
 import { findRanksChannel } from '../src/modules/ranks.js';
-test('progress-photo XP + ranks card + panel pagination', async () => {
+test('progress-photo XP + ranks card + leaderboard panel', async () => {
   const photo = { name: 'win.png', size: 50000, contentType: 'image/png' };
   assert.equal(XP_DAILY_GAIN_CAP, 40);
   assert.equal(isProgressXpPost({ inProgress: true, attachments: [photo] }), true);
@@ -286,16 +298,17 @@ test('progress-photo XP + ranks card + panel pagination', async () => {
     [{ name: 'win2.png', size: 11, contentType: 'image/png' }], ''), ctx);
   assert.equal(rec.xp, after); // 60s cooldown
 
-  // Leaderboard pagination: one embed image per page, old
+  // Leaderboard: one embed image, top 5, no buttons, old
   // attachment cleared on edit.
   const pageCtx = { embed: (t, d, o = {}) => ({ title: t, description: d, ...o }),
     buttons: (...r) => r,
     client: { users: { cache: new Map(), fetch: async (id) => ({ username: id }) } } };
   const db = { users: Object.fromEntries(Array.from({ length: 7 },
     (_, i) => [`u${i + 1}`, { xp: 100 - i }])) };
-  const lbPage2 = await leaderboardPayload(pageCtx, db, 'u1', 1);
+  const lbPage2 = await leaderboardPayload(pageCtx, db, 'u1');
   assert.deepEqual(lbPage2.attachments, []);
   assert.deepEqual(lbPage2.files.map(f => f.name), ['leaderboard.png']);
+  assert.deepEqual(lbPage2.components, []);
   assert.match(lbPage2.embeds[0].footer, /Your position: #1 of 7/);
 
   // Ranks channel lookup (announcements only, no pinned card).

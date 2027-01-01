@@ -76,7 +76,7 @@ export default {
     const db = ctx.getDb();
     if (id === UI_BUTTONS.leaderboard) {
       await interaction.deferReply?.({ flags: 64 }).catch(() => {});
-      const payload = await leaderboardPayload(ctx, db, interaction.user.id, 0);
+      const payload = await leaderboardPayload(ctx, db, interaction.user.id);
       await (interaction.deferred ? interaction.editReply(payload)
         : interaction.reply({ flags: 64, ...payload }));
       return true;

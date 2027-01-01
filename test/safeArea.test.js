@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 import {
   hunterCardPng, rankUpCardPng, questCardPng,
   infoCardPng, streakFrameCardPng, welcomeCardPng,
-  leaderboardCardPng, supporterCardPng, helpCardPng,
+  leaderboardCardPng, streakLeaderboardCardPng,
+  supporterCardPng, helpCardPng,
   beginSafeAreaCapture, endSafeAreaCapture,
 } from '../src/lib/playerCard.js';
 import { GOALS } from '../src/lib/game.js';
@@ -103,6 +104,16 @@ test('safe area: da panels worst case (2026-12-30)', () => {
     leaderboardCardPng({ rows: rows5 }));
   check('leaderboard-empty', { x: 790, y: 310, w: 670, h: 440 }, () =>
     leaderboardCardPng({ rows: [] }));
+  // Streak leaderboard (da 2027-01-01): big bold name/days,
+  // worst case 100,000 / 3,000 days + long/Hindi names.
+  const streakRows = [
+    { name: LONG, days: 100000 }, { name: HINDI, days: 3000 },
+    { name: LONG, days: 365 }, { name: 'kaizen', days: 99 },
+    { name: 'ryo', days: 1 }];
+  check('streak-leaderboard', { x: 790, y: 295, w: 690, h: 445 }, () =>
+    streakLeaderboardCardPng({ rows: streakRows }));
+  check('streak-leaderboard-empty', { x: 790, y: 295, w: 690, h: 445 },
+    () => streakLeaderboardCardPng({ rows: [] }));
   check('supporter', { x: 680, y: 510, w: 800, h: 220 }, () =>
     supporterCardPng({ username: HINDI, since: '30 Dec 2026' }));
   check('help-panel', { x: 800, y: 380, w: 640, h: 340 }, () =>
