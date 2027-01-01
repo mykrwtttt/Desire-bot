@@ -1,6 +1,10 @@
 import { Events } from 'discord.js';
 import { nextProgressStreak, effectiveStreak, effectiveBest, STREAK_EPOCH, STREAK_RESCUE_DM_HOUR_IST, streakRescueDm, streakNoticeKind, markStreakNotice, STREAK_NOTE_DELETE_MS, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
 import { logger } from '../lib/logger.js';
+import { STREAK_RESCUE_1_B64, STREAK_RESCUE_2_B64,
+  STREAK_RESCUE_3_B64 } from '../lib/cardAssetsPanels4.js';
+const RESCUE_BANNERS = [STREAK_RESCUE_1_B64, STREAK_RESCUE_2_B64,
+  STREAK_RESCUE_3_B64];
 
 // Streak-rescue DMs (da, 2027-01-01): TEST MODE for now — the
 // three messages go to da's DM once so he can feel them, even
@@ -10,8 +14,13 @@ import { logger } from '../lib/logger.js';
 const RESCUE_DM_LIVE = false;
 const istHour = () => Number(new Intl.DateTimeFormat('en-GB',
   { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
+// Banner carries the title, embed carries the words — never
+// the same text twice (da's one-format rule).
 const dmPayload = (ctx, dm) => ({ allowedMentions: { parse: [] },
-  embeds: [ctx.embed(dm.title, `${ctx.SEP}\n\n${dm.desc}\n\n${ctx.SEP}`)] });
+  embeds: [ctx.embed('', `${ctx.SEP}\n\n${dm.desc}\n\n${ctx.SEP}`,
+    { image: 'attachment://streak-rescue.png' })],
+  files: [{ attachment: Buffer.from(RESCUE_BANNERS[dm.stage - 1], 'base64'),
+    name: 'streak-rescue.png' }] });
 import { istDateString, graceDateFor, prevDayStr } from '../lib/social.js';
 import { emptyState } from '../lib/ui.js';
 import { UI_BUTTONS, actionButton } from '../lib/ui.js';
@@ -29,7 +38,7 @@ export default {
     const sendTestDms = async () => {
       try {
         const db = ctx.getDb();
-        if (db.streakRescueTestSent) return;
+        if (db.streakRescueTestSentV2) return;
         const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
         if (!guild) return;
         const ownerId = ctx.config.ownerId || guild.ownerId;
@@ -43,9 +52,8 @@ export default {
         const samples = [1, 4, 7].map((diff) => streakRescueDm(
           { progressStreak: { count: 4, best: 9, lastDate: shift(-diff) } },
           today, mention));
-        await owner.send('Streak rescue test — these are the 3 DMs a member gets inside the rescue week. Nothing is wrong with your streak.');
         for (const dm of samples) await owner.send(dmPayload(ctx, dm));
-        db.streakRescueTestSent = today; ctx.save();
+        db.streakRescueTestSentV2 = today; ctx.save();
       } catch (e) { logger.error('streak-rescue-test', e.message); }
     };
     const tick = async () => {

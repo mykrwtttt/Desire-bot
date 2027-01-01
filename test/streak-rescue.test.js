@@ -61,13 +61,14 @@ test('rescue DMs: only days 1, 4 and 7, all English', () => {
     .map((d) => streakRescueDm(r, d, '<#123>')?.stage || null);
   assert.deepEqual(due, [1, null, null, 2, null, null, 3, null]);
   const first = streakRescueDm(r, '2027-01-21', '<#123>');
-  assert.match(first.desc, /Day 4/);
+  assert.match(first.title, /Day 4 is still alive/);
+  assert.match(first.desc, /4-day streak/);
   assert.match(first.desc, /Day 5/);
   assert.match(first.desc, /27 Jan/);
   assert.match(first.desc, /<#123>/);
   const last = streakRescueDm(r, '2027-01-27', '<#123>');
   assert.match(last.desc, /gone forever/);
-  assert.match(last.desc, /Best streak stays saved/);
+  assert.match(last.desc, /best streak of \*\*9 days\*\* stays saved/);
   // No streak, no DM.
   assert.equal(streakRescueDm({}, '2027-01-21', '<#123>'), null);
   assert.equal(streakRescueDm(rec(0, '2027-01-20'), '2027-01-21', '<#123>'), null);

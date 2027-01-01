@@ -147,12 +147,12 @@ export function streakRescueDm(rec = {}, today, progressMention) {
   const best = Math.max(n, sane(s.best));
   const deadline = prettyDate(addDays(s.lastDate, STREAK_RESCUE_DAYS));
   const where = progressMention || 'the progress channel';
-  if (diff === 1) return { stage: 1, title: 'Your streak is waiting for you',
-    desc: `Hey — no proof photo from you today yet, so your **Day ${n}** streak is on hold.\n\nIt does not break tonight. You have until **${deadline}** to save it: post one progress photo in ${where} and it continues to **Day ${n + 1}**.\n\n» Best streak: **${best} days**` };
-  if (diff === 4) return { stage: 2, title: 'Still here. Still yours.',
-    desc: `Your **Day ${n}** streak is still being held for you — but the rescue week is running out.\n\nPost one progress photo in ${where} by **${deadline}** and it picks up right where you left it, at **Day ${n + 1}**.\n\nOne small proof is enough. You do not need a perfect day.` };
-  return { stage: 3, title: 'Last chance to save your streak',
-    desc: `This is the final day. Your **Day ${n}** streak is gone forever after tonight.\n\nPost one progress photo in ${where} before midnight (India time) and it lives on at **Day ${n + 1}**.\n\n» Best streak stays saved either way: **${best} days**` };
+  if (diff === 1) return { stage: 1, title: `🔥 Day ${n} is still alive`,
+    desc: `Hey. No proof from you today — yet.\n\nYour ${n}-day streak is being held for you, not broken. One progress photo in ${where} and it becomes **Day ${n + 1}**.\n\nYou have until **${deadline}**. No rush tonight, just do not disappear.` };
+  if (diff === 4) return { stage: 2, title: '⌛ Your streak is getting cold',
+    desc: `${n} days of showing up, and now silence?\n\nIt is still yours. One small proof photo in ${where} brings it back to **Day ${n + 1}** — it does not need to be a perfect day, just a real one.\n\nSave it by **${deadline}**.` };
+  return { stage: 3, title: '🔥 Last chance. Tonight it ends.',
+    desc: `This is it. Your **Day ${n}** streak is gone forever after midnight.\n\nOne photo in ${where} before then and it lives on at **Day ${n + 1}**. That is all it takes.\n\nYour best streak of **${best} days** stays saved either way — but this one does not have to end tonight.` };
 }
 export function effectiveBest(s = {}, today) {
   if (!s.lastDate || s.lastDate < STREAK_EPOCH) return 0;
