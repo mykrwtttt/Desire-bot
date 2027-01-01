@@ -100,9 +100,9 @@ test('one format: cardPayload is embed-only, edit clears photo', () => {
 test('safe area: da panels worst case (2026-12-30)', () => {
   const rows5 = Array.from({ length: 5 }, (_, i) => ({
     name: i % 2 ? HINDI : `${LONG} [SS Rank]`, xp: BIG - i, rank: 'SS' }));
-  check('leaderboard', { x: 790, y: 310, w: 670, h: 440 }, () =>
+  check('leaderboard', { x: 780, y: 310, w: 690, h: 440 }, () =>
     leaderboardCardPng({ rows: rows5 }));
-  check('leaderboard-empty', { x: 790, y: 310, w: 670, h: 440 }, () =>
+  check('leaderboard-empty', { x: 780, y: 310, w: 690, h: 440 }, () =>
     leaderboardCardPng({ rows: [] }));
   // Streak leaderboard (da 2027-01-01): big bold name/days,
   // worst case 100,000 / 3,000 days + long/Hindi names.

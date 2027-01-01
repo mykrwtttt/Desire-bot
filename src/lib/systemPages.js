@@ -4,7 +4,7 @@
 // the three buttons is easier than a second page); the
 // viewer's own position rides in the embed footer.
 import { leaderboardCardPng, streakLeaderboardCardPng } from './playerCard.js';
-import { rankForXp, rankLabel } from './game.js';
+import { rankForXp } from './game.js';
 import { effectiveStreak, effectiveBest } from './streak.js';
 import { istDateString } from './social.js';
 import { withRenderSlot } from './renderQueue.js';
@@ -27,15 +27,11 @@ export async function leaderboardPayload(ctx, db, userId) {
     .filter(x => x.xp > 0)
     .sort((a, b) => b.xp - a.xp || (a.uid < b.uid ? -1 : 1));
   const slice = sorted.slice(0, LB_PAGE_SIZE);
-  const ownerId = ctx.config?.ownerId ||
-    ctx.client?.guilds?.cache?.get?.(ctx.config?.guildId)?.ownerId;
   const names = await usernames(ctx, slice);
-  const rows = slice.map((x, i) => {
-    const rank = rankForXp(x.xp);
-    return { name: x.uid === ownerId
-        ? `${names[i]} [${rankLabel(rank)} Rank]` : names[i],
-      rank, xp: x.xp };
-  });
+  // Rank rides on the right of every row, so no [E Rank]
+  // suffix on the owner's name (it only crowded the row).
+  const rows = slice.map((x, i) => ({
+    name: names[i], rank: rankForXp(x.xp), xp: x.xp }));
   const pos = sorted.findIndex(x => x.uid === userId) + 1;
   return {
     allowedMentions: { parse: [] },

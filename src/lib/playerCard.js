@@ -251,18 +251,32 @@ export function streakFrameCardPng({ username, count = 0, best = 0,
   return done();
 }
 
-// Leaderboard card (da final 2026-12-31): Jinwoo throne,
-// printed rows 1.-5. with lines; name left of the line,
-// rank + XP right, big readable.
+// Leaderboard card (da final 2026-12-31, text enlarged
+// 2027-01-01 to match the streak board): Jinwoo throne,
+// printed rows 1.-5. with lines. Name one uniform bold
+// size (46) on every row; rank + XP right at one uniform
+// size (42, shrinking for ALL rows together only when a
+// huge XP count needs it). Long names end with … — text
+// never overlaps or crosses the panel edge.
 export function leaderboardCardPng({ rows = [] } = {}) {
-  const { put, done } = panelStage('leaderboard');
+  const { ctx, put, done } = panelStage('leaderboard');
   const rowsY = [348, 440, 532, 624, 716];
-  rows.slice(0, 5).forEach((r, i) => {
-    put(clean(r.name, 36), 800, rowsY[i], 360, 40, 'left');
-    put(`Rank ${r.rank || 'E'} · ${Number(r.xp || 0).toLocaleString('en-US')} XP`,
-      1445, rowsY[i], 270, 34, 'right', '#cbb98f');
+  const ink = '#fff8e1';
+  const prepared = rows.slice(0, 5).map((r) => ({
+    name: clean(r.name, 36),
+    xpText: `${r.rank || 'E'} · ${Number(r.xp || 0).toLocaleString('en-US')} XP`,
+  }));
+  const xpSize = prepared.length
+    ? Math.min(...prepared.map(r => fit(ctx, r.xpText, 400, 42, 36)))
+    : 42;
+  prepared.forEach((r, i) => {
+    const xpX = 1460 - widthAt(ctx, r.xpText, xpSize);
+    put(r.name, 785, rowsY[i],
+      Math.max(200, xpX - 24 - 785), 46, 'left', ink, 46);
+    put(r.xpText, 1460, rowsY[i], 400, xpSize, 'right', ink, xpSize);
   });
-  if (!rows.length) put('No XP yet', 800, rowsY[0], 360, 40, 'left');
+  if (!prepared.length)
+    put('No XP yet', 785, rowsY[0], 360, 46, 'left', ink, 46);
   return done();
 }
 
