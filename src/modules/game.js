@@ -3,7 +3,7 @@ import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle,
 import { EMBED_COLOR } from '../lib/ui.js';
 import { createHash } from 'node:crypto';
 import { graceDateFor, tzDateString, tzHour,
-  userTimezone, isKnownTimezone } from '../lib/social.js';
+  userTimezone, syncTimezone } from '../lib/social.js';
 import { proofFreshness, perceptualHash, nearDuplicateProof,
   rememberProofHash } from '../lib/proofPhoto.js';
 import { ageGate } from '../lib/anticheat.js';
@@ -242,6 +242,7 @@ export async function finishQuest(msg, ctx, proof, proofKey = null, kind = null,
     (opts.anyProof || i.proof === proof) && (!kind || i.kind === kind);
   const when = msg.createdAt || new Date();
   const rec = ctx.user(msg.author.id);
+  syncTimezone(rec, msg.member);
   const today = tzDateString(when, userTimezone(rec));
   // No locked goals = no quest exists. Resolve from onboarding
   // roles first; a proof action before any goals are set must
@@ -434,10 +435,10 @@ export default {
   name: 'game',
   commands: ['quest', 'quest-change'],
   register(ctx) {
-    // Daily personal quest mentions in #quest: 8 AM in each
-    // member's own timezone (da, 2027-01-01), once per their
-    // day. Default timezone is IST until they set one with
-    // /quest timezone:<choice>.
+    // Daily personal quest mentions in #quest: just after
+    // midnight in each member's own timezone (da, 2027-01-01)
+    // so they get the whole day. Timezone comes from their
+    // onboarding country/continent role; IST is the default.
     const tick = async () => {
       try {
         const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
@@ -448,9 +449,10 @@ export default {
         const now = new Date();
         for (const [id, rec] of Object.entries(db.users)) {
           try {
+            const member0 = guild.members.cache.get(id) || null;
+            if (syncTimezone(rec, member0)) ctx.save();
             const tz = userTimezone(rec);
             const today = tzDateString(now, tz);
-            if (tzHour(now, tz) < 8) continue;
             // One-time carry-over from the old shared IST marker
             // so nobody gets a second ping on upgrade day.
             if (!rec.questPostedDate &&
@@ -458,7 +460,7 @@ export default {
                 db.questPostedFor.ids?.includes(id))
               rec.questPostedDate = today;
             if (rec.questPostedDate === today) continue;
-            const member = guild.members.cache.get(id) || null;
+            const member = member0;
             if (member?.user.bot) continue;
             if (!await resolveMemberGoals(member, ctx, rec)) continue;
             const quests = todaysQuests(rec, id, today);
@@ -869,12 +871,7 @@ export default {
     if (interaction.commandName !== 'quest') return;
     await interaction.deferReply().catch(() => {});
     const rec = ctx.user(interaction.user.id);
-    // /quest timezone:<choice> sets their timezone once;
-    // quests, streaks and DMs then follow it (da, 2027-01-01).
-    const tzChoice = interaction.options?.getString?.('timezone');
-    if (tzChoice && isKnownTimezone(tzChoice)) {
-      rec.timezone = tzChoice; ctx.save();
-    }
+    syncTimezone(rec, interaction.member);
     const goals = await resolveMemberGoals(
       interaction.member || null, ctx, rec);
     if (!goals) {

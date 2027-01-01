@@ -4,7 +4,7 @@ import { dailyCap } from '../lib/anticheat.js';
 import { syncRankRole } from './game.js';
 import { announceRankUp } from './ranks.js';
 import { RANKS, rankForXp } from '../lib/game.js';
-import { tzDateString, userTimezone } from '../lib/social.js';
+import { tzDateString, userTimezone, syncTimezone } from '../lib/social.js';
 
 import { leaderboardPayload } from '../lib/systemPages.js';
 
@@ -78,6 +78,7 @@ export default {
     // text and text-only or video/file progress posts give no XP.
     const attachments = [...(msg.attachments?.values?.() || [])];
     if (!isProgressXpPost({ inProgress: inChan('progress'), attachments })) return true;
+    syncTimezone(rec, msg.member);
     const today = tzDateString(new Date(), userTimezone(rec));
     // Progress XP already paid today (their day): no more.
     // Checked first so it burns no cooldown/cap;

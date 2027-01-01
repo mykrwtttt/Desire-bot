@@ -55,7 +55,7 @@ export function guideText(mention, SEP) {
   return `**Daily quest**\n` +
     `Your goals — **study, workout, business, coding, reading, habits, language, art** — build your daily tasks (4–8). They stay locked; staff can change them via a ticket (\`/report\`).\n` +
     `Your quest lands in ${mention('quest')} every morning. \`/quest\` in ${mention('cmds')} shows it any time.\n` +
-    `**No proof, no XP** — post a proof photo per task in ${mention('progress')}, caption it with the task name, and it ticks off. Finishing the whole list pays a completion bonus (**+50 XP** for 4 tasks, more for longer). Miss everything: **-20 XP** — one task avoids it. Reset is midnight in your timezone (set it once with `/quest` and pick your timezone; India time until then); proof before 2 AM your time still counts.\n\n` +
+    `**No proof, no XP** — post a proof photo per task in ${mention('progress')}, caption it with the task name, and it ticks off. Finishing the whole list pays a completion bonus (**+50 XP** for 4 tasks, more for longer). Miss everything: **-20 XP** — one task avoids it. Your quest arrives just after midnight in your timezone and resets at your midnight; proof before 2 AM your time still counts.\n\n` +
     `**XP and ranks**\n` +
     `A progress photo earns **15–25 XP once a day** and counts for your streak. Chat gives no XP.\n` +
     `Rank rises directly with total XP: **E** start · **D** 1,150 · **C** 7,030 · **B** 33,925 · **A** 126,825 · **S** 386,080 · **SS** 1,192,550. Rank-ups land in ${mention('ranks')}.\n` +

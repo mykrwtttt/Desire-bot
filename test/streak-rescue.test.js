@@ -99,3 +99,15 @@ test('per-user timezone: date, hour and grace follow the member', () => {
     'Asia/Kolkata');
   assert.equal(isKnownTimezone('Europe/London'), true);
 });
+
+import { timezoneFromRoleNames, syncTimezone } from '../src/lib/social.js';
+test('timezone comes from onboarding country/continent role', () => {
+  assert.equal(timezoneFromRoleNames(['﹒india', 'study']), 'Asia/Kolkata');
+  assert.equal(timezoneFromRoleNames(['Europe', 'workout']), 'Europe/Berlin');
+  assert.equal(timezoneFromRoleNames(['North America']), 'America/New_York');
+  assert.equal(timezoneFromRoleNames(['study']), null);
+  const rec = {};
+  const member = { roles: { cache: new Map([['1', { name: 'Japan' }]]) } };
+  assert.equal(syncTimezone(rec, member), true);
+  assert.equal(rec.timezone, 'Asia/Tokyo');
+});

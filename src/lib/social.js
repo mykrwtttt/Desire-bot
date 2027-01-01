@@ -1,10 +1,8 @@
 // Per-user timezones (da, 2027-01-01): quest posting, quest
 // and streak days, rescue DMs and every other member-facing
-// time follow the member's own timezone. A member sets it
-// once with /quest timezone:<choice>; until then IST
-// (Asia/Kolkata) is the default, so existing members see no
-// change. Discord <t:...> timestamps in text render in each
-// viewer's own timezone automatically.
+// time follow the member's own timezone, read automatically
+// from their onboarding country/continent role — members
+// never set anything. No matching role = IST default.
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
 export const TIMEZONE_CHOICES = [
   ['India (IST)', 'Asia/Kolkata'], ['Pakistan (PKT)', 'Asia/Karachi'],
@@ -68,4 +66,44 @@ export function nextStreak(last, today, current) {
   if (diff <= 0) return { streak: current || 1, alreadyClaimed: true };
   if (diff === 1) return { streak: (current || 0) + 1, alreadyClaimed: false };
   return { streak: 1, alreadyClaimed: false };
+}
+
+// Onboarding country/continent role -> timezone. Country
+// names win over continent names; first match in list order.
+const ROLE_TIMEZONES = [
+  [/india/, 'Asia/Kolkata'], [/pakistan/, 'Asia/Karachi'],
+  [/bangladesh/, 'Asia/Dhaka'], [/nepal/, 'Asia/Kathmandu'],
+  [/uae|dubai|emirates/, 'Asia/Dubai'], [/singapore/, 'Asia/Singapore'],
+  [/japan/, 'Asia/Tokyo'], [/australia/, 'Australia/Sydney'],
+  [/uk|britain|england|london|ireland/, 'Europe/London'],
+  [/germany|france|spain|italy|netherlands|poland/, 'Europe/Berlin'],
+  [/turkey|turkiye/, 'Europe/Istanbul'], [/russia/, 'Europe/Moscow'],
+  [/south africa/, 'Africa/Johannesburg'], [/nigeria/, 'Africa/Lagos'],
+  [/brazil/, 'America/Sao_Paulo'],
+  [/usa|united states|america(?!.*south)/, 'America/New_York'],
+  [/canada/, 'America/Toronto'], [/mexico/, 'America/Mexico_City'],
+  [/indonesia/, 'Asia/Jakarta'], [/philippines/, 'Asia/Manila'],
+  [/vietnam/, 'Asia/Ho_Chi_Minh'],
+  [/south america/, 'America/Sao_Paulo'],
+  [/north america/, 'America/New_York'],
+  [/oceania/, 'Australia/Sydney'], [/africa/, 'Africa/Lagos'],
+  [/europe/, 'Europe/Berlin'], [/asia/, 'Asia/Kolkata'],
+];
+export function timezoneFromRoleNames(names = []) {
+  const joined = names.map(n => String(n).toLowerCase());
+  for (const [re, tz] of ROLE_TIMEZONES)
+    if (joined.some(n => re.test(n))) return tz;
+  return null;
+}
+// Keep rec.timezone in step with the member's roles. Returns
+// true when it changed. Member may be a discord.js member or
+// a plain { roles: { cache: Map } } in tests.
+export function syncTimezone(rec, member) {
+  const cache = member?.roles?.cache;
+  if (!rec || !cache) return false;
+  const names = [...cache.values()].map(r => r?.name).filter(Boolean);
+  const tz = timezoneFromRoleNames(names);
+  if (!tz || rec.timezone === tz) return false;
+  rec.timezone = tz;
+  return true;
 }

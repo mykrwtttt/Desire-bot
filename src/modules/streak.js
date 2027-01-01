@@ -18,7 +18,7 @@ const dmPayload = (ctx, dm) => ({ allowedMentions: { parse: [] },
   files: [{ attachment: Buffer.from(RESCUE_BANNERS[dm.stage - 1], 'base64'),
     name: 'streak-rescue.png' }] });
 import { graceDateFor, prevDayStr, tzDateString, tzHour,
-  userTimezone } from '../lib/social.js';
+  userTimezone, syncTimezone } from '../lib/social.js';
 import { emptyState } from '../lib/ui.js';
 import { UI_BUTTONS, actionButton } from '../lib/ui.js';
 import { streakFrameCardPng } from '../lib/playerCard.js';
@@ -40,6 +40,7 @@ export default {
         const db = ctx.getDb();
         const mention = ctx.chanMention(guild, 'progress');
         for (const [id, rec] of Object.entries(db.users || {})) {
+          syncTimezone(rec, guild.members.cache.get(id));
           const tz = userTimezone(rec);
           if (tzHour(new Date(), tz) < STREAK_RESCUE_DM_HOUR_IST) continue;
           const today = tzDateString(new Date(), tz);
@@ -71,6 +72,7 @@ export default {
     if (!inProgress) return true;
     if (msg.webhookId || msg.system) return true;
     const rec = ctx.user(msg.author.id);
+    syncTimezone(rec, msg.member);
     const today = tzDateString(msg.createdAt, userTimezone(rec));
     if (today < STREAK_EPOCH) return true; // feature did not exist yet
     if (!hasProgressPhoto(msg)) {

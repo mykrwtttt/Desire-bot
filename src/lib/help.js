@@ -17,7 +17,7 @@ export const HELP_PAGES = [
   {
     id: 'member', title: 'Member', tier: 0, emoji: '⭐',
     lines: [
-      cmd('/quest', "today's quest list, built from the goals you chose in onboarding. Pick your timezone once with the timezone option and quests, streaks and reminders follow your time. Do each task, then post one proof photo for each photo task in ﹒progress — if the photo matches the task, it ticks and you get XP. Help and focus tasks tick by themselves. Finish every task for the bonus"),
+      cmd('/quest', "today's quest list, built from the goals you chose in onboarding. Do each task, then post one proof photo for each photo task in ﹒progress — if the photo matches the task, it ticks and you get XP. Help and focus tasks tick by themselves. Finish every task for the bonus"),
       cmd('/profile [user]', 'hunter card: rank, XP, streak'),
       cmd('/leaderboard', 'top members by XP'),
       cmd('/streak show [user]', 'your progress streak'),
