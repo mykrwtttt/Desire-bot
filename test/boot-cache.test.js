@@ -129,7 +129,7 @@ test('countThreadHelp keeps the old rule: meaningful, non-owner, cap 3', () => {
   assert.deepEqual(counts, { '200': 3 });
 });
 
-test('incremental streak: extends, gaps reset, best never lowered', () => {
+test('incremental streak: extends, rescue gaps continue, best kept', () => {
   const rec = { progressStreak: { count: 3, lastDate: '2026-12-30', best: 3 } };
   // One new photo today extends the stored run, not recounts to 1.
   let r = mergeStreakNewDates(rec, ['2026-12-31'], '2026-12-31');
@@ -137,10 +137,14 @@ test('incremental streak: extends, gaps reset, best never lowered', () => {
   // Same date again: no change, no double count.
   r = mergeStreakNewDates(rec, ['2026-12-31'], '2026-12-31');
   assert.equal(r.changed, false);
-  // Gap while offline: run resets to 1, best stays.
+  // Gap inside the rescue week: run continues, best stays.
   const rec2 = { progressStreak: { count: 1, lastDate: '2026-12-28', best: 3 } };
   r = mergeStreakNewDates(rec2, ['2026-12-31'], '2026-12-31');
-  assert.deepEqual(r.streak, { count: 1, lastDate: '2026-12-31', best: 3 });
+  assert.deepEqual(r.streak, { count: 2, lastDate: '2026-12-31', best: 3 });
+  // Gap past the rescue week: run resets to 1, best stays.
+  const rec4 = { progressStreak: { count: 1, lastDate: '2026-12-28', best: 3 } };
+  r = mergeStreakNewDates(rec4, ['2027-01-06'], '2027-01-06');
+  assert.deepEqual(r.streak, { count: 1, lastDate: '2027-01-06', best: 3 });
   // Several offline days in a row build the run day by day.
   const rec3 = { progressStreak: { count: 1, lastDate: '2026-12-28', best: 1 } };
   r = mergeStreakNewDates(rec3,

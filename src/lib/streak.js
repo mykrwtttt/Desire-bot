@@ -1,13 +1,23 @@
-// Progress streak: consecutive IST days posting a PHOTO in #progress.
+// Progress streak: IST days posting a PHOTO in #progress.
 // Text-only messages never count. Unlimited —
-// Day 1, 2, 3, 4, 5... unlimited. Missed day = reset
-// to Day 1 with a kind message, best streak remembered.
+// Day 1, 2, 3, 4, 5... unlimited. A missed day does NOT
+// break it (da, 2027-01-01): the streak is held in a 7-day
+// rescue window and a photo inside that week continues it
+// (Day N -> Day N+1). Only after the full week with no
+// photo does it reset to Day 1. Best streak is always kept.
 //
 // STREAK_EPOCH: the feature launched 2026-12-28 (Asia/Kolkata). Activity
 // before that date must NEVER count — history rebuilds and stored records
 // from before launch inflated launch-day streaks to Day 2. Every streak
 // path (live, catch-up, leaderboard, stored data) clamps to the epoch.
 export const STREAK_EPOCH = '2026-12-28';
+// Rescue window: a photo up to 7 days after the last counted
+// day still continues the streak. DM nudges land on rescue
+// days 1, 4 (three days later) and 7 (the final day) at
+// 8 PM IST — three messages in the week, never daily spam.
+export const STREAK_RESCUE_DAYS = 7;
+export const STREAK_RESCUE_DM_DAYS = [1, 4, 7];
+export const STREAK_RESCUE_DM_HOUR_IST = 20;
 const dayMs = 86_400_000;
 export const daysBetween = (a, b) =>
   Math.round((Date.parse(b) - Date.parse(a)) / dayMs);
@@ -54,9 +64,11 @@ export function nextProgressStreak(rec = {}, today) {
     return { count: prevCount, lastDate: today, best: Math.max(prevBest, prevCount),
       alreadyToday: true, reset: false };
   const diff = prev.lastDate ? daysBetween(prev.lastDate, today) : null;
-  const count = Math.min(diff === 1 ? prevCount + 1 : 1, maxStreakOn(today));
+  const rescued = diff !== null && diff >= 1 && diff <= STREAK_RESCUE_DAYS;
+  const count = Math.min(rescued ? prevCount + 1 : 1, maxStreakOn(today));
   return { count, lastDate: today, best: Math.max(prevBest, count),
-    alreadyToday: false, reset: diff !== null && diff > 1 && prevCount > 0 };
+    alreadyToday: false,
+    reset: diff !== null && diff > STREAK_RESCUE_DAYS && prevCount > 0 };
 }
 // Photo-only streak: a real image attachment (png/jpg/jpeg/webp/avif).
 // Video, audio, files, stickers, embeds and image links do not count.
@@ -115,8 +127,32 @@ export function streakNoticeText(kind, r, author) {
 export function effectiveStreak(s = {}, today) {
   if (!s.lastDate || s.lastDate < STREAK_EPOCH || s.lastDate > today) return 0;
   const diff = daysBetween(s.lastDate, today);
-  return diff === 0 || diff === 1
+  // Held through the whole rescue week; gone only after it.
+  return diff <= STREAK_RESCUE_DAYS
     ? Math.min(sane(s.count), maxStreakOn(s.lastDate)) : 0;
+}
+const addDays = (dateStr, n) =>
+  new Date(Date.parse(dateStr) + n * dayMs).toISOString().slice(0, 10);
+const prettyDate = (dateStr) => new Date(`${dateStr}T00:00:00Z`)
+  .toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+// The rescue DM due today for this record, or null. Pure: the
+// module owns sending + once-per-stage dedupe. All English
+// (da: the audience is English), warm, never spammy.
+export function streakRescueDm(rec = {}, today, progressMention) {
+  const s = rec.progressStreak;
+  if (!s?.lastDate || !sane(s.count)) return null;
+  const diff = daysBetween(s.lastDate, today);
+  if (!STREAK_RESCUE_DM_DAYS.includes(diff)) return null;
+  const n = Math.min(sane(s.count), maxStreakOn(s.lastDate));
+  const best = Math.max(n, sane(s.best));
+  const deadline = prettyDate(addDays(s.lastDate, STREAK_RESCUE_DAYS));
+  const where = progressMention || 'the progress channel';
+  if (diff === 1) return { stage: 1, title: 'Your streak is waiting for you',
+    desc: `Hey — no proof photo from you today yet, so your **Day ${n}** streak is on hold.\n\nIt does not break tonight. You have until **${deadline}** to save it: post one progress photo in ${where} and it continues to **Day ${n + 1}**.\n\n» Best streak: **${best} days**` };
+  if (diff === 4) return { stage: 2, title: 'Still here. Still yours.',
+    desc: `Your **Day ${n}** streak is still being held for you — but the rescue week is running out.\n\nPost one progress photo in ${where} by **${deadline}** and it picks up right where you left it, at **Day ${n + 1}**.\n\nOne small proof is enough. You do not need a perfect day.` };
+  return { stage: 3, title: 'Last chance to save your streak',
+    desc: `This is the final day. Your **Day ${n}** streak is gone forever after tonight.\n\nPost one progress photo in ${where} before midnight (India time) and it lives on at **Day ${n + 1}**.\n\n» Best streak stays saved either way: **${best} days**` };
 }
 export function effectiveBest(s = {}, today) {
   if (!s.lastDate || s.lastDate < STREAK_EPOCH) return 0;

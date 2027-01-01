@@ -1,4 +1,17 @@
-import { nextProgressStreak, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, STREAK_NOTE_DELETE_MS, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
+import { Events } from 'discord.js';
+import { nextProgressStreak, effectiveStreak, effectiveBest, STREAK_EPOCH, STREAK_RESCUE_DM_HOUR_IST, streakRescueDm, streakNoticeKind, markStreakNotice, STREAK_NOTE_DELETE_MS, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
+import { logger } from '../lib/logger.js';
+
+// Streak-rescue DMs (da, 2027-01-01): TEST MODE for now — the
+// three messages go to da's DM once so he can feel them, even
+// though his streak is fine. Member DMs stay OFF until da
+// says ok; then this flag flips and the test sender is
+// removed in the same push (da pre-approved, no re-asking).
+const RESCUE_DM_LIVE = false;
+const istHour = () => Number(new Intl.DateTimeFormat('en-GB',
+  { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
+const dmPayload = (ctx, dm) => ({ allowedMentions: { parse: [] },
+  embeds: [ctx.embed(dm.title, `${ctx.SEP}\n\n${dm.desc}\n\n${ctx.SEP}`)] });
 import { istDateString, graceDateFor, prevDayStr } from '../lib/social.js';
 import { emptyState } from '../lib/ui.js';
 import { UI_BUTTONS, actionButton } from '../lib/ui.js';
@@ -12,6 +25,61 @@ import { streakLeaderboardPayload } from '../lib/systemPages.js';
 export default {
   name: 'streak',
   commands: ['streak'],
+  register(ctx) {
+    const sendTestDms = async () => {
+      try {
+        const db = ctx.getDb();
+        if (db.streakRescueTestSent) return;
+        const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
+        if (!guild) return;
+        const ownerId = ctx.config.ownerId || guild.ownerId;
+        const owner = await guild.members.fetch(ownerId).catch(() => null)
+          || await ctx.client.users.fetch(ownerId).catch(() => null);
+        if (!owner) return;
+        const today = istDateString();
+        const shift = (n) => new Date(Date.parse(today) + n * 86_400_000)
+          .toISOString().slice(0, 10);
+        const mention = ctx.chanMention(guild, 'progress');
+        const samples = [1, 4, 7].map((diff) => streakRescueDm(
+          { progressStreak: { count: 4, best: 9, lastDate: shift(-diff) } },
+          today, mention));
+        await owner.send('Streak rescue test — these are the 3 DMs a member gets inside the rescue week. Nothing is wrong with your streak.');
+        for (const dm of samples) await owner.send(dmPayload(ctx, dm));
+        db.streakRescueTestSent = today; ctx.save();
+      } catch (e) { logger.error('streak-rescue-test', e.message); }
+    };
+    const tick = async () => {
+      try {
+        if (!RESCUE_DM_LIVE || istHour() < STREAK_RESCUE_DM_HOUR_IST) return;
+        const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
+        if (!guild || !ctx.isEnabled('streak')) return;
+        const today = istDateString();
+        const db = ctx.getDb();
+        const mention = ctx.chanMention(guild, 'progress');
+        for (const [id, rec] of Object.entries(db.users || {})) {
+          const dm = streakRescueDm(rec, today, mention);
+          if (!dm) continue;
+          const sent = rec.streakRescueDm?.lastDate === rec.progressStreak.lastDate
+            ? rec.streakRescueDm.stages : [];
+          if (sent.includes(dm.stage)) continue;
+          const member = guild.members.cache.get(id)
+            || await guild.members.fetch(id).catch(() => null);
+          if (!member || member.user.bot) continue;
+          // Mark before sending: a closed DM must not retry
+          // every tick and turn into spam.
+          rec.streakRescueDm = { lastDate: rec.progressStreak.lastDate,
+            stages: [...sent, dm.stage] };
+          ctx.save();
+          await member.send(dmPayload(ctx, dm)).catch(() => {});
+        }
+      } catch (e) { logger.error('streak-rescue-dm', e.message); }
+    };
+    ctx.client.once(Events.ClientReady, () => {
+      setTimeout(sendTestDms, 20_000).unref?.();
+      setTimeout(tick, 30_000).unref?.();
+      setInterval(tick, 600e3).unref?.();
+    });
+  },
   async onMessage(msg, ctx) {
     const progressId = ctx.channelId(msg.guild, 'progress');
     const inProgress = msg.channel.id === progressId || msg.channel.parentId === progressId;
@@ -49,6 +117,7 @@ export default {
       ? graceDate : today;
     const r = nextProgressStreak(rec, countDate);
     rec.progressStreak = { count: r.count, lastDate: r.lastDate, best: r.best };
+    delete rec.streakRescueDm; // saved — rescue nudges start fresh next time
     ctx.save();
     // Confirmation only in the progress channel, once per day per
     // member (first counted photo); the card auto-deletes after

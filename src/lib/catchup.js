@@ -2,7 +2,7 @@
 // reconciles work missed while offline from server history. Every merge
 // here is idempotent — running it twice changes nothing the second time.
 import { HELPER_TARGET } from './forum.js';
-import { STREAK_EPOCH, migrateStreakEpoch } from './streak.js';
+import { STREAK_EPOCH, STREAK_RESCUE_DAYS, migrateStreakEpoch } from './streak.js';
 
 const dayNum = (d) => Math.round(Date.parse(d) / 86_400_000);
 
@@ -13,12 +13,12 @@ export function streakFromDates(dates, today) {
   if (!uniq.length) return { count: 0, lastDate: null, best: 0 };
   let best = 1, run = 1;
   for (let i = 1; i < uniq.length; i++) {
-    run = dayNum(uniq[i]) - dayNum(uniq[i - 1]) === 1 ? run + 1 : 1;
+    run = dayNum(uniq[i]) - dayNum(uniq[i - 1]) <= STREAK_RESCUE_DAYS ? run + 1 : 1;
     best = Math.max(best, run);
   }
   const lastDate = uniq[uniq.length - 1];
-  // Current run only counts if it ends today or yesterday.
-  const fresh = dayNum(today) - dayNum(lastDate) <= 1;
+  // Current run counts through the 7-day rescue window.
+  const fresh = dayNum(today) - dayNum(lastDate) <= STREAK_RESCUE_DAYS;
   return { count: fresh ? run : 0, lastDate, best };
 }
 

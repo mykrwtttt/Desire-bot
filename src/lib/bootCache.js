@@ -10,7 +10,7 @@
 // values every boot, and any difference in either direction (XP up
 // or down, role added or removed, count up or down) runs the update.
 import { createHash } from 'node:crypto';
-import { STREAK_EPOCH, migrateStreakEpoch, daysBetween } from './streak.js';
+import { STREAK_EPOCH, STREAK_RESCUE_DAYS, migrateStreakEpoch, daysBetween } from './streak.js';
 
 // Full re-check at least this often, so anything the cheap
 // comparison cannot see (a message deleted mid-thread, commands
@@ -213,7 +213,7 @@ export function mergeStreakNewDates(rec, dates, today) {
   if (!fresh.length) return { changed: false, streak: prev };
   let count = prev.count || 0, last = prev.lastDate;
   for (const d of fresh) {
-    count = last && daysBetween(last, d) === 1 ? count + 1 : 1;
+    count = last && daysBetween(last, d) <= STREAK_RESCUE_DAYS ? count + 1 : 1;
     last = d;
   }
   rec.progressStreak = { count, lastDate: last,
