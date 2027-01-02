@@ -1,9 +1,8 @@
 
-import { xpGain, canGainXp, MAX_XP, isProgressXpPost, XP_DAILY_GAIN_CAP, applyProgressXp, progressXpCapped } from '../lib/xp.js';
-import { dailyCap } from '../lib/anticheat.js';
-import { syncRankRole } from './game.js';
+import { xpGain, canGainXp, MAX_XP, isProgressXpPost, applyProgressXp, progressXpCapped } from '../lib/xp.js';
+import { syncRankRole } from '../lib/autorole.js';
 import { announceRankUp } from './ranks.js';
-import { RANKS, rankForXp } from '../lib/game.js';
+import { RANKS, rankForXp } from '../lib/rank.js';
 import { tzDateString, userTimezone, syncTimezone } from '../lib/social.js';
 
 import { leaderboardPayload } from '../lib/systemPages.js';
@@ -12,8 +11,8 @@ import { cardPayload } from '../lib/cardReply.js';
 
 // Rank roles, /leaderboard, admin /xp. No levels (da,
 // 2026-12-31): rank comes directly from total XP. Chat gives NO
-// XP: only a photo attachment in progress earns message XP.
-// Quest rewards still give XP; streaks are separate/unchanged.
+// XP: only a photo attachment in progress earns XP, once a
+// day; streaks are separate.
 // One admin XP change, everything dependent synced: rank role,
 // nickname rank, rank-up announcement, log.
 export async function applyXpChange(interaction, ctx, target, newXp) {
@@ -36,7 +35,7 @@ export async function applyXpChange(interaction, ctx, target, newXp) {
 // /xp reset-all: everyone back to 0 XP / Rank E. XP zeroed for
 // every stored user and every guild member; rank role set to E, nickname set to "name [E Rank]"
 // (owner nickname cannot be changed by a bot — expected, silent).
-// Streaks and quests are NOT touched.
+// Streaks are NOT touched.
 export async function resetAllXp(guild, ctx, byTag = '') {
   const db = ctx.getDb();
   for (const rec of Object.values(db.users || {})) {
@@ -74,7 +73,7 @@ export default {
     if (msg.webhookId || msg.system) return true;
     const inChan = (key) => { const id = channelId(msg.guild, key);
       return !!id && (msg.channel.id === id || msg.channel.parentId === id); };
-    // Progress photos only: chat/intro/help/resources/partner/quest
+    // Progress photos only: chat/intro/help/resources/partner
     // text and text-only or video/file progress posts give no XP.
     const attachments = [...(msg.attachments?.values?.() || [])];
     if (!isProgressXpPost({ inProgress: inChan('progress'), attachments })) return true;
@@ -94,7 +93,7 @@ export default {
       const wait = Math.max(1, Math.ceil(
         (config.xpCooldownSec * 1000 - (now - (rec.lastXpAt || 0))) / 1000));
       await noticeOnce('xpCooldownNoticeDay',
-        `Progress XP has a ${config.xpCooldownSec}-second cooldown — about ${wait}s left. Your streak and quest proof still count.`);
+        `Progress XP has a ${config.xpCooldownSec}-second cooldown — about ${wait}s left. Your streak still counts.`);
       return true;
     }
     // Dedup on the photo itself, never the caption: same photo
@@ -106,17 +105,9 @@ export default {
       return true;
     }
     rec = user(msg.author.id);
-    if (!dailyCap(rec, 'xpDay', today, XP_DAILY_GAIN_CAP)) {
-      await noticeOnce('xpDailyCapNoticeDay',
-        "You have reached today's progress XP limit. Your streak and quest XP still count.");
-      return true;
-    }
     rec.lastXpHash = hash;
-    const todayQuest = (rec.game?.quests || [])
-      .find(q => q.date === today);
     const gain = applyProgressXp(rec, today,
-      xpGain(Math.random, config.xpMin, config.xpMax),
-      { taskCount: todayQuest?.items?.length || 4 });
+      xpGain(Math.random, config.xpMin, config.xpMax));
     rec.lastXpAt = now; save();
     if (gain.xp > 0) {
       await syncRankRole(msg.member, ctx).catch(() => null);
@@ -158,7 +149,7 @@ export default {
           `» XP reset to 0 for everyone\n\n` +
           `» Rank roles + nicknames synced to [E Rank]` +
           (r.failed ? `\n\n» ${r.failed} role change(s) failed — see ${ctx.chanMention(interaction.guild, 'bot-logs')}.` : '') +
-          `\n\n» Streaks and quests were not touched.` }));
+          `\n\n» Streaks were not touched.` }));
     }
     const target = interaction.options.getUser('user', true);
     const before = db.users[target.id]?.xp || 0;

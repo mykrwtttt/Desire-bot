@@ -145,7 +145,7 @@ export default {
       /\.(png|jpe?g|webp|gif|mp4|mov|webm)$/i.test(a.name || ''));
     if (progId && msg.channel.id === progId && !hasMedia) {
       queueDelete(ctx, msg, ['progress is photo/video only']);
-      msg.author.send('Sending messages in #progress is not allowed. That channel is only for proof photos and videos.').catch(() => {});
+      msg.author.send('Sending messages in #progress is not allowed. That channel is only for progress photos and videos.').catch(() => {});
       return false;
     }
     if (isFlooding(st.times, now)) reasons.push('message flood');

@@ -18,11 +18,11 @@ export function healthProblems(guild, config, ctx) {
     if (found.isTextBased?.() && perms &&
         (!perms.has('ViewChannel') || !perms.has('SendMessages')))
       problems.push(`Bot cannot view/send in #${found.name} (${key}).`);
-    // Slowmode on #progress blocks back-to-back proof photos
+    // Slowmode on #progress blocks back-to-back progress photos
     // (audit 116). Channels are owner-managed, so the bot never
     // changes it — it reports it here for a one-tap manual fix.
     if (key === 'progress' && Number(found.rateLimitPerUser) > 0)
-      problems.push(`#${found.name} has ${found.rateLimitPerUser}s slowmode — proof photos will be blocked back-to-back. Set slowmode to 0 in that channel.`);
+      problems.push(`#${found.name} has ${found.rateLimitPerUser}s slowmode — progress photos will be blocked back-to-back. Set slowmode to 0 in that channel.`);
   }
   const me = guild.members.me;
   for (const rank of ['E', 'D', 'C', 'B', 'A', 'S', 'SS']) {

@@ -1,6 +1,6 @@
 // Central command access + cooldown + mention policy.
 //
-// Exactly 12 slash commands: 6 member, 4 staff (warn/ban/timeout/purge), 2 admin.
+// Exactly 10 slash commands: 5 member, 4 staff (warn/ban/timeout/purge), 1 admin.
 // Slash only — there is no prefix. One table drives slash visibility
 // (default_member_permissions in commands.js) and the handler-side gate
 // in index.js. Discord's default_member_permissions only controls
@@ -42,7 +42,6 @@ const A = (cooldown, mentions = 'none', extra = {}) =>
 
 export const COMMAND_ACCESS = {
   // Member commands.
-  quest: M(10),
   profile: M(20, 'none', { target: true }),
   leaderboard: M(30),
   streak: M(20, 'none', { target: true, subcommand: true }),
@@ -59,7 +58,6 @@ export const COMMAND_ACCESS = {
 
   // Admin / owner commands.
   xp: A(5, 'none', { target: true, subcommand: true }),
-  'quest-change': A(10, 'none', { target: true }),
 };
 
 export const accessFor = (command) => COMMAND_ACCESS[command] || null;

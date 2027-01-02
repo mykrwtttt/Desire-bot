@@ -19,7 +19,6 @@ import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'disc
 import { logger } from './logger.js';
 import { EMBED_COLOR, AUTHOR } from './ui.js';
 import { welcomeBannerFile, WELCOME_BANNER_URL } from './welcomeBanner.js';
-import { finishPhotoVerdict } from '../modules/game.js';
 
 const MAX_BODY = 32_768;
 const MAX_PER_MIN = 30;
@@ -92,8 +91,7 @@ export function payloadsFrom(body) {
 export function startOwnerApi(client, config, ctx) {
   const key = process.env.BREW_API_KEY || '';
   if (!key) { logger.info('owner-api', 'no BREW_API_KEY, API off');
-    // Photo check needs this route; without it, it is not ready.
-    logger.startupStep('ownerApi', process.env.BREW_PHOTO_CHECK !== '1');
+    logger.startupStep('ownerApi', true);
     return null; }
   const port = Number(process.env.BREW_API_PORT || 3031) || 3031;
   let hits = [];
@@ -106,57 +104,8 @@ export function startOwnerApi(client, config, ctx) {
     };
     try {
       const path = new URL(req.url, 'http://x').pathname;
-      if (req.method === 'GET' && path === '/latest') {
-        const q = ctx.getDb().photoQueue || [];
-        return send(200, { ok: true, seq: q.length ? q[q.length - 1].id : '0',
-          at: q.length ? q[q.length - 1].at : 0, reason: q.length ? 'photo' : '' });
-      }
       if (req.method === 'GET' && path === '/health')
         return send(200, { ok: true, bot: client.user?.tag || null });
-      if (path === '/photo-queue' || path === '/photo-verdict') {
-        if (!keyOk(req.headers.authorization, key))
-          return send(401, { ok: false, error: 'unauthorized' });
-        const db = ctx.getDb(); db.photoQueue = db.photoQueue || [];
-        if (req.method === 'GET' && path === '/photo-queue')
-          return send(200, { ok: true, queue: db.photoQueue });
-        if (req.method === 'POST' && path === '/photo-verdict') {
-          let raw = '';
-          for await (const chunk of req) raw += chunk;
-          const body = JSON.parse(raw || '{}');
-          const item = db.photoQueue.find(q => q.id === body.id);
-          if (!item) return send(404, { ok: false, error: 'not queued' });
-          db.photoQueue = db.photoQueue.filter(q => q.id !== body.id);
-          ctx.save();
-          const g = guild();
-          const ch = g?.channels.cache.get(item.channelId);
-          const msg = ch ? await ch.messages.fetch(item.msgId).catch(() => null) : null;
-          if (!msg) return send(200, { ok: true, gone: true });
-          if (body.match) {
-            // Tick the task Brew matched, whatever its proof
-            // type (da, 2026-12-31): a help-task screenshot is
-            // kind='server'/'help' with proof 'help-reply', and
-            // it must tick from the progress photo too.
-            const ticked = await finishPhotoVerdict(msg, ctx,
-              { kind: body.kind || item.named, key: item.key,
-                proofMeta: item.proofMeta });
-            // Always react on a match (da, 2026-12-31): finishQuest
-            // only reacts after a successful tick, so an already-
-            // ticked / no-item-left proof got no reaction at all.
-            await msg.react('✅').catch(() => {});
-            logger.info('photo-check', ticked
-              ? `Photo check passed for ${item.tag}. The task was ticked.`
-              : `Photo check passed for ${item.tag}. The task was already ticked, so nothing changed.`);
-            return send(200, { ok: true, ticked: !!ticked });
-          }
-          await msg.react('❌').catch(() => {});
-          logger.info('photo-check',
-            `Photo check did not pass for ${item.tag}. The task was not ticked.`);
-          await msg.reply({ allowedMentions: { users: [item.userId] },
-            content: `<@${item.userId}> ${String(body.reason || "this proof did not match today's quest task, so it did not count. Post a photo of today's task.").slice(0, 300)}` }).catch(() => {});
-          return send(200, { ok: true, ticked: false });
-        }
-        return send(404, { ok: false, error: 'not found' });
-      }
       if (req.method !== 'POST' || path !== '/send')
         return send(404, { ok: false, error: 'not found' });
       if (!keyOk(req.headers.authorization, key))

@@ -76,7 +76,7 @@ export const STARTUP_FAILURE_LINE =
   'Bot could not start fully. The logs above show the problem.';
 export const CLEAR_CONSOLE = '\x1b[2J\x1b[3J\x1b[H';
 
-export function formatStartupPanel({ photoCheck = false, savedData = false } = {}) {
+export function formatStartupPanel({ savedData = false } = {}) {
   const line = '─'.repeat(22);
   return [
     'Desire bot has started',
@@ -86,7 +86,6 @@ export function formatStartupPanel({ photoCheck = false, savedData = false } = {
     '✓ Server check passed',
     // Cached/skipped boot steps count as passed; say so plainly.
     ...(savedData ? ['✓ Saved data loaded. Only new changes were checked.'] : []),
-    ...(photoCheck ? ['✓ Photo check is ready'] : []),
     line,
     'Process started',
     'Process completed',
@@ -111,7 +110,6 @@ export const STARTUP_STEPS = ['online', 'commands', 'health', 'setup', 'ownerApi
 export function createLogger({
   stream = process.stdout, errorStream = process.stderr,
   env = process.env, now = () => new Date(),
-  photoCheckEnabled = env.BREW_PHOTO_CHECK === '1',
 } = {}) {
   const colorFor = (target) =>
     !!target?.isTTY && !env.NO_COLOR && env.TERM !== 'dumb';
@@ -132,7 +130,7 @@ export function createLogger({
     if (allOk) {
       clean = true;
       stream.write(CLEAR_CONSOLE +
-        formatStartupPanel({ photoCheck: photoCheckEnabled, savedData }) + '\n');
+        formatStartupPanel({ savedData }) + '\n');
     } else {
       errorStream.write(STARTUP_FAILURE_LINE + '\n');
     }

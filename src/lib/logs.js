@@ -13,7 +13,7 @@ export const LOG_ROUTES = {
   ban: 'mod', unban: 'mod', timeout: 'mod', 'timeout removed': 'mod',
   warn: 'mod', 'warnings cleared': 'mod', 'automod flag': 'mod',
   'ticket opened': 'mod', 'ticket claimed': 'mod', 'ticket closed': 'mod',
-  'XP changed by admin': 'mod', 'quest goals changed': 'mod', 'role earned': 'mod', 'supporter earned': 'mod',
+  'XP changed by admin': 'mod', 'role earned': 'mod', 'supporter earned': 'mod',
   'member joined': 'join', 'member left': 'join',
   'member joined (catch-up)': 'join', 'auto rank role failed': 'join',
   'Desire bot setup': 'bot', 'offline catch-up': 'bot', 'command error': 'bot',

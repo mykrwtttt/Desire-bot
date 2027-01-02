@@ -1,21 +1,18 @@
 // Permanent safe-area guard (da, 2026-12-30): every kept card
-// type renders with worst-case inputs (long/Hindi names, all 16
-// locked goals, big numbers, 8 long quest tasks, empty states)
-// and the test FAILS if any drawn text box crosses the card's
-// safe rect — text can never merge with a border again without
-// CI noise. Also locks the one-format rule: cardPayload is
-// embed-only. Coins/shop/guild/profile-edit/quest-options/stats
-// cards were removed in the 2026-12-31 simplification.
+// type renders with worst-case inputs (long/Hindi names, big
+// numbers, empty states) and the test FAILS if any drawn text
+// box crosses the card's safe rect — text can never merge with
+// a border again without CI noise. Also locks the one-format
+// rule: cardPayload is embed-only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  hunterCardPng, rankUpCardPng, questCardPng,
+  hunterCardPng, rankUpCardPng,
   infoCardPng, streakFrameCardPng, welcomeCardPng,
   leaderboardCardPng, streakLeaderboardCardPng,
   supporterCardPng, helpCardPng,
   beginSafeAreaCapture, endSafeAreaCapture,
 } from '../src/lib/playerCard.js';
-import { GOALS } from '../src/lib/game.js';
 import { cardPayload } from '../src/lib/cardReply.js';
 
 const LONG = 'averyverylongusername_x';
@@ -26,7 +23,6 @@ const BIG = 1234567;
 const FRAME = { x: 220, y: 110, w: 1160, h: 700 };       // 1600x900
 const HUNTER = { x: 90, y: 190, w: 1380, h: 520 };       // 1600x800
 const RANKUP = { x: 760, y: 380, w: 680, h: 295 };       // panel 1600x800
-const PANEL_QUEST = { x: 690, y: 390, w: 760, h: 270 };
 const PANEL_STREAK = { x: 730, y: 340, w: 730, h: 400 };
 
 function check(name, safe, render) {
@@ -42,29 +38,16 @@ test('safe area: hunter card worst case + empty', () => {
   for (const username of [LONG, HINDI])
     check(`hunter ${username}`, HUNTER, () => hunterCardPng({
       username, rank: 'SS', streak: 365,
-      xp: 1192550, xpNext: 1192550, pct: 100,
-      goals: GOALS, questsDone: BIG }));
+      xp: 1192550, xpNext: 1192550, pct: 100 }));
   check('hunter empty', HUNTER, () => hunterCardPng({
     username: 'new', notStarted: true }));
-  check('hunter no goals yet', HUNTER, () => hunterCardPng({
-    username: LONG, rank: 'E', goals: [], questsDone: 0 }));
+  check('hunter new member', HUNTER, () => hunterCardPng({
+    username: LONG, rank: 'E', streak: 0, xp: 0, xpNext: 1150 }));
 });
 
 test('safe area: rank-up card worst case', () => {
   check('rankup', RANKUP, () => rankUpCardPng({
     username: HINDI, oldRank: 'S', rank: 'SS' }));
-});
-
-test('safe area: quest panel 8 long tasks + done', () => {
-  const tasks = Array.from({ length: 8 }, (_, i) =>
-    `Task ${i + 1}: finish the whole physics chapter with derivations, ` +
-    'twenty practice questions and a timed revision round today');
-  check('quest8', PANEL_QUEST, () => questCardPng({
-    username: HINDI, lines: tasks, xp: 90,
-    proofNote: 'Post proof in #progress — no proof, no XP.' }));
-  check('quest-done', PANEL_QUEST, () => questCardPng({
-    username: LONG, lines: tasks, done: true,
-    note: '+90 XP in total · New rank: Rank SS' }));
 });
 
 test('safe area: streak, welcome, info', () => {

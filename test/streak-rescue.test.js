@@ -1,13 +1,14 @@
 // Streak rescue week (da, 2027-01-01): a missed day holds the
-// streak for 7 days, a photo inside the week continues it,
-// best is always kept, and exactly 3 English DMs are due
-// (rescue days 1, 4 and 7) — never daily spam.
+// streak for 7 days, a photo inside the week continues it, and
+// best is always kept. The hold is silent — no streak DM
+// alerts (da, 2027-01-02; guard test covers the DM removal).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { nextProgressStreak, effectiveStreak, effectiveBest,
-  streakRescueDm, STREAK_RESCUE_DAYS } from '../src/lib/streak.js';
+  STREAK_RESCUE_DAYS } from '../src/lib/streak.js';
 import { streakFromDates } from '../src/lib/catchup.js';
 import { mergeStreakNewDates } from '../src/lib/bootCache.js';
+import { isDesireBotCmdline } from '../src/lib/instanceLock.js';
 
 const rec = (count, lastDate, best = count) =>
   ({ progressStreak: { count, lastDate, best } });
@@ -54,27 +55,6 @@ test('rescue: catch-up rebuilds use the same week rule', () => {
   assert.equal(m2.progressStreak.best, 2);
 });
 
-test('rescue DMs: only days 1, 4 and 7, all English', () => {
-  const r = rec(4, '2027-01-20', 9);
-  const due = ['2027-01-21', '2027-01-22', '2027-01-23', '2027-01-24',
-    '2027-01-25', '2027-01-26', '2027-01-27', '2027-01-28']
-    .map((d) => streakRescueDm(r, d, '<#123>')?.stage || null);
-  assert.deepEqual(due, [1, null, null, 2, null, null, 3, null]);
-  const first = streakRescueDm(r, '2027-01-21', '<#123>');
-  assert.match(first.title, /Day 4 is still alive/);
-  assert.match(first.desc, /4-day streak/);
-  assert.match(first.desc, /Day 5/);
-  assert.match(first.desc, /27 Jan/);
-  assert.match(first.desc, /<#123>/);
-  const last = streakRescueDm(r, '2027-01-27', '<#123>');
-  assert.match(last.desc, /gone forever/);
-  assert.match(last.desc, /best streak of \*\*9 days\*\* stays saved/);
-  // No streak, no DM.
-  assert.equal(streakRescueDm({}, '2027-01-21', '<#123>'), null);
-  assert.equal(streakRescueDm(rec(0, '2027-01-20'), '2027-01-21', '<#123>'), null);
-});
-
-import { isDesireBotCmdline } from '../src/lib/instanceLock.js';
 test('instance lock: reused pid of another process is not the bot', () => {
   assert.equal(isDesireBotCmdline(
     'node /home/container/desire-bot/src/index.js'), true);
@@ -85,6 +65,7 @@ test('instance lock: reused pid of another process is not the bot', () => {
 
 import { tzDateString, tzHour, graceDateFor, userTimezone,
   isKnownTimezone } from '../src/lib/social.js';
+
 test('per-user timezone: date, hour and grace follow the member', () => {
   const t = new Date('2027-01-01T20:30:00Z'); // 2 AM IST, 3:30 PM NY
   assert.equal(tzDateString(t, 'Asia/Kolkata'), '2027-01-02');
@@ -101,6 +82,7 @@ test('per-user timezone: date, hour and grace follow the member', () => {
 });
 
 import { timezoneFromRoleNames, syncTimezone } from '../src/lib/social.js';
+
 test('timezone comes from onboarding country/continent role', () => {
   assert.equal(timezoneFromRoleNames(['﹒india', 'study']), 'Asia/Kolkata');
   assert.equal(timezoneFromRoleNames(['Europe', 'workout']), 'Europe/Berlin');

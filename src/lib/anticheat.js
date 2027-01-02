@@ -55,8 +55,8 @@ export function validateCommands(commands) {
 
 // Age gate for farmable rewards (audit 25/103/115): alt identity
 // cannot be proven, but a throwaway account joined minutes ago
-// should not instantly farm help ticks, promotion links or
-// supporter bumps. Core quest flow is never gated by this. Missing
+// should not instantly farm promotion links or
+// supporter bumps. Missing
 // timestamps pass: unknown age is not proof of an alt.
 export function ageGate({createdTimestamp=0,joinedTimestamp=0}={},
     {minAccountMs=0,minMemberMs=0,now=Date.now()}={}) {

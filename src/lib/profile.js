@@ -1,7 +1,7 @@
 // Pure /profile aggregation. Reads only the in-memory db record and role
 // flags the caller resolved from cache — no member/history scans, and a
 // lookup never creates a record for a user with no data.
-import { rankProgress } from './game.js';
+import { rankProgress } from './rank.js';
 import { supporterProgress, SUPPORTER_TARGET } from './supporter.js';
 import { effectiveStreak, effectiveBest } from './streak.js';
 import { SUPPORTER_BUMPS } from './forum.js';

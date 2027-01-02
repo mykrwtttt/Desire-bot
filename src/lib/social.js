@@ -1,6 +1,6 @@
-// Per-user timezones (da, 2027-01-01): quest posting, quest
-// and streak days, rescue DMs and every other member-facing
-// time follow the member's own timezone, read automatically
+// Per-user timezones (da, 2027-01-01): streak and XP days
+// and every other member-facing time follow the member's
+// own timezone, read automatically
 // from their onboarding country/continent role — members
 // never set anything. No matching role = IST default.
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
@@ -48,9 +48,9 @@ export const prevDayStr = (dateStr) => {
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
 };
-// Midnight grace: proof in the first 2 hours after the
-// member's own midnight still counts for their previous day
-// when that day is unfinished.
+// Midnight grace: a progress photo in the first 2 hours
+// after the member's own midnight still counts for their
+// previous day when that day is unfinished.
 export const GRACE_HOURS = 2;
 export function graceDateFor(now = new Date(), tz = DEFAULT_TIMEZONE) {
   return tzHour(now, tz) < GRACE_HOURS

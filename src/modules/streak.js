@@ -1,23 +1,5 @@
-import { Events } from 'discord.js';
-import { nextProgressStreak, effectiveStreak, effectiveBest, STREAK_EPOCH, STREAK_RESCUE_DM_HOUR_IST, streakRescueDm, streakNoticeKind, markStreakNotice, STREAK_NOTE_DELETE_MS, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
-import { logger } from '../lib/logger.js';
-import { STREAK_RESCUE_1_B64, STREAK_RESCUE_2_B64,
-  STREAK_RESCUE_3_B64 } from '../lib/cardAssetsPanels4.js';
-const RESCUE_BANNERS = [STREAK_RESCUE_1_B64, STREAK_RESCUE_2_B64,
-  STREAK_RESCUE_3_B64];
-
-// Streak-rescue DMs are LIVE for everyone (da approved
-// 2027-01-01 after testing): each member's real streak,
-// best and deadline, at 8 PM in their own timezone. No
-// placeholder numbers anywhere.
-// Banner carries the title, embed carries the words — never
-// the same text twice (da's one-format rule).
-const dmPayload = (ctx, dm) => ({ allowedMentions: { parse: [] },
-  embeds: [ctx.embed('', `${ctx.SEP}\n\n${dm.desc}\n\n${ctx.SEP}`,
-    { image: 'attachment://streak-rescue.png' })],
-  files: [{ attachment: Buffer.from(RESCUE_BANNERS[dm.stage - 1], 'base64'),
-    name: 'streak-rescue.png' }] });
-import { graceDateFor, prevDayStr, tzDateString, tzHour,
+import { nextProgressStreak, effectiveStreak, effectiveBest, STREAK_EPOCH, streakNoticeKind, markStreakNotice, STREAK_NOTE_DELETE_MS, hasProgressPhoto, isProgressPhoto } from '../lib/streak.js';
+import { graceDateFor, prevDayStr, tzDateString,
   userTimezone, syncTimezone } from '../lib/social.js';
 import { emptyState } from '../lib/ui.js';
 import { UI_BUTTONS, actionButton } from '../lib/ui.js';
@@ -32,40 +14,6 @@ import { streakLeaderboardPayload } from '../lib/systemPages.js';
 export default {
   name: 'streak',
   commands: ['streak'],
-  register(ctx) {
-    const tick = async () => {
-      try {
-        const guild = ctx.client.guilds.cache.get(ctx.config.guildId);
-        if (!guild || !ctx.isEnabled('streak')) return;
-        const db = ctx.getDb();
-        const mention = ctx.chanMention(guild, 'progress');
-        for (const [id, rec] of Object.entries(db.users || {})) {
-          syncTimezone(rec, guild.members.cache.get(id));
-          const tz = userTimezone(rec);
-          if (tzHour(new Date(), tz) < STREAK_RESCUE_DM_HOUR_IST) continue;
-          const today = tzDateString(new Date(), tz);
-          const dm = streakRescueDm(rec, today, mention);
-          if (!dm) continue;
-          const sent = rec.streakRescueDm?.lastDate === rec.progressStreak.lastDate
-            ? rec.streakRescueDm.stages : [];
-          if (sent.includes(dm.stage)) continue;
-          const member = guild.members.cache.get(id)
-            || await guild.members.fetch(id).catch(() => null);
-          if (!member || member.user.bot) continue;
-          // Mark before sending: a closed DM must not retry
-          // every tick and turn into spam.
-          rec.streakRescueDm = { lastDate: rec.progressStreak.lastDate,
-            stages: [...sent, dm.stage] };
-          ctx.save();
-          await member.send(dmPayload(ctx, dm)).catch(() => {});
-        }
-      } catch (e) { logger.error('streak-rescue-dm', e.message); }
-    };
-    ctx.client.once(Events.ClientReady, () => {
-      setTimeout(tick, 30_000).unref?.();
-      setInterval(tick, 600e3).unref?.();
-    });
-  },
   async onMessage(msg, ctx) {
     const progressId = ctx.channelId(msg.guild, 'progress');
     const inProgress = msg.channel.id === progressId || msg.channel.parentId === progressId;
@@ -104,8 +52,9 @@ export default {
       ? graceDate : today;
     const r = nextProgressStreak(rec, countDate);
     rec.progressStreak = { count: r.count, lastDate: r.lastDate, best: r.best };
-    delete rec.streakRescueDm; // saved — rescue nudges start fresh next time
     ctx.save();
+    // Progress photo counted: one check reaction, nothing else.
+    if (msg.react) await msg.react('✅').catch(() => {});
     // Confirmation only in the progress channel, once per day per
     // member (first counted photo); the card auto-deletes after
     // 30 minutes so the channel stays clean (da, 2026-12-31).

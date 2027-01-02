@@ -4,7 +4,7 @@
 export const SEP = '━'.repeat(12);
 export const EMBED_COLOR = 0x3A3D42;
 // One embed color everywhere (da, 2026-12-31): every embed the
-// bot sends — help, guide, quest, rank-up, welcome, sticky,
+// bot sends — help, guide, rank-up, welcome, sticky,
 // forum, tickets, logs, entrance — uses EMBED_COLOR. No
 // per-panel colors, no entrance special case.
 export const AUTHOR = 'Desire';

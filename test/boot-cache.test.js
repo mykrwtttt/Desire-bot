@@ -27,10 +27,10 @@ test('cache is additive: member data untouched, corrupt cache replaced', () => {
 });
 
 test('commands hash gate: unchanged skips, any doubt registers', () => {
-  const hash = hashValue([{ name: 'quest', description: 'x' }]);
+  const hash = hashValue([{ name: 'profile', description: 'x' }]);
   // Key order never changes the hash; content always does.
-  assert.equal(hash, hashValue([{ description: 'x', name: 'quest' }]));
-  assert.notEqual(hash, hashValue([{ name: 'quest', description: 'y' }]));
+  assert.equal(hash, hashValue([{ description: 'x', name: 'profile' }]));
+  assert.notEqual(hash, hashValue([{ name: 'profile', description: 'y' }]));
   const cache = { commands: { hash, guildId: 'g1', at: NOW - 1000 } };
   assert.equal(commandsCacheHit(cache, hash, 'g1', NOW), true);
   assert.equal(commandsCacheHit(cache, 'other', 'g1', NOW), false);

@@ -22,30 +22,28 @@ const passAll = (logger, except = null) => {
     logger.startupStep(step, step !== except);
 };
 
-test('panel text is exact, photo line only when enabled', () => {
-  assert.equal(formatStartupPanel({ photoCheck: true }), [
+test('panel text is exact', () => {
+  assert.equal(formatStartupPanel(), [
     'Desire bot has started',
     '─'.repeat(22),
     '✓ Bot is online',
     '✓ Commands are ready',
     '✓ Server check passed',
-    '✓ Photo check is ready',
     '─'.repeat(22),
     'Process started',
     'Process completed',
   ].join('\n'));
-  assert.ok(!formatStartupPanel().includes('Photo check'));
 });
 
 test('all steps pass: console clears, panel shows, runtime logs are plain', () => {
-  const { logger, out, err } = harness({ photoCheckEnabled: true });
+  const { logger, out, err } = harness();
   logger.info('bot', 'starting up raw line');
   passAll(logger);
   assert.ok(out().startsWith('['), 'raw startup log kept before the clear');
-  assert.ok(out().includes(CLEAR_CONSOLE + formatStartupPanel({ photoCheck: true })));
+  assert.ok(out().includes(CLEAR_CONSOLE + formatStartupPanel()));
   assert.equal(err(), '');
-  logger.info('photo-check', 'Photo check started for someone.');
-  assert.ok(out().endsWith('Photo check started for someone.\n'));
+  logger.info('streak', 'Streak counted for someone.');
+  assert.ok(out().endsWith('Streak counted for someone.\n'));
   logger.error('bot', 'A message could not be handled.', 'boom detail');
   assert.equal(err(), 'Something went wrong:\nA message could not be handled.\nboom detail\n');
 });

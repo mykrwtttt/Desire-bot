@@ -33,8 +33,7 @@ try {
     delete rec.lastDaily;
     // Prune fully-empty records (created by lookups): they only
     // slow the leaderboard and bloat the file.
-    const g = rec.game || {};
-    if (!rec.xp && !g.goals?.length && !g.goal &&
+    if (!rec.xp &&
         !rec.progressStreak?.count && !rec.bumps && !rec.firstCommandSeen &&
         !Object.keys(rec.warnings || {}).length)
       delete db.users[id];
@@ -42,7 +41,7 @@ try {
 } catch (e) {
   // Corrupt main file: keep it aside for inspection and fall
   // back to the rolling backup instead of wiping every member's
-  // XP/quests by starting empty.
+  // XP/streaks by starting empty.
   logger.error('bot', 'db load failed, trying backup:', e.message);
   try { renameSync(FILE, FILE + '.corrupt-' + Date.now()); } catch {}
   try {

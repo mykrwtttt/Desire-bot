@@ -1,72 +1,20 @@
-// Audit partials bundle (da, 2026-12-30): workarounds for the
-// 22 partial points — proof freshness/phash, alt age gates,
+// Audit partials bundle (da, 2026-12-30): alt age gates,
 // midnight grace, partner waitlist, health detection, render
-// cap, Hindi card text, empty states. Updated for the
-// 2026-12-31 simplification: no prestige/coins, plain /profile.
+// cap, Hindi card text, empty states, plain /profile.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { jpegExifDate, proofFreshness, perceptualHash,
-  phashDistance, nearDuplicateProof } from '../src/lib/proofPhoto.js';
 import { ageGate } from '../src/lib/anticheat.js';
 import { graceDateFor, prevDayStr } from '../src/lib/social.js';
-import { rankLabel, nicknameWithRank, ensureQuests,
-  completeQuest, applyPenalty, refundGracePenalty } from '../src/lib/game.js';
+import { rankLabel, nicknameWithRank } from '../src/lib/rank.js';
 import { addToPartnerWaitlist, partnerWaitersToPing,
   markPartnerWaitersPinged, prunePartnerWaitlist,
   removeFromPartnerWaitlist } from '../src/lib/partner.js';
 import { healthProblems, emptyContentSignal } from '../src/lib/health.js';
 import { createSemaphore } from '../src/lib/renderQueue.js';
 import { emptyState } from '../src/lib/ui.js';
-import { hunterCardPng, questCardPng, cardDisplayText }
+import { hunterCardPng, cardDisplayText }
   from '../src/lib/playerCard.js';
 import profileModule from '../src/modules/profile.js';
-
-// Minimal JPEG with an EXIF DateTimeOriginal.
-function jpegWithExif(dateStr) {
-  const tiff = Buffer.alloc(66);
-  tiff.write('II', 0, 'latin1'); tiff.writeUInt16LE(42, 2);
-  tiff.writeUInt32LE(8, 4); // IFD0 at 8
-  tiff.writeUInt16LE(1, 8); // one entry
-  tiff.writeUInt16LE(0x8769, 10); tiff.writeUInt16LE(4, 12);
-  tiff.writeUInt32LE(1, 14); tiff.writeUInt32LE(26, 18); // Exif IFD at 26
-  tiff.writeUInt32LE(0, 22);
-  tiff.writeUInt16LE(1, 26);
-  tiff.writeUInt16LE(0x9003, 28); tiff.writeUInt16LE(2, 30);
-  tiff.writeUInt32LE(20, 32); tiff.writeUInt32LE(46, 36); // string at 46
-  tiff.writeUInt32LE(0, 42);
-  tiff.write(dateStr + '\0', 46, 'latin1');
-  const seg = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]);
-  const head = Buffer.alloc(4);
-  head[0] = 0xff; head[1] = 0xd8; head[2] = 0xff; head[3] = 0xe1;
-  const len = Buffer.alloc(2); len.writeUInt16BE(seg.length + 2);
-  return Buffer.concat([head, len, seg, Buffer.from([0xff, 0xd9])]);
-}
-
-test('proof EXIF: clearly old photo is stale, fresh/unknown count', () => {
-  const now = Date.UTC(2026, 11, 30, 12, 0, 0);
-  const old = jpegWithExif('2026:12:01 10:00:00');
-  assert.equal(jpegExifDate(old), Date.UTC(2026, 11, 1, 10, 0, 0));
-  assert.equal(proofFreshness(old, now).status, 'stale');
-  assert.equal(proofFreshness(
-    jpegWithExif('2026:12:30 09:00:00'), now).status, 'fresh');
-  // No EXIF (screenshot/PNG) and wrong future clock: unknown.
-  assert.equal(proofFreshness(Buffer.from('not a jpeg'), now).status,
-    'unknown');
-  assert.equal(proofFreshness(
-    jpegWithExif('2027:06:01 09:00:00'), now).status, 'unknown');
-});
-
-test('perceptual hash catches re-upload, not a different photo', () => {
-  const a = hunterCardPng({ username: 'alpha', rank: 'D', xp: 1200, xpNext: 7030 });
-  const b = questCardPng({ username: 'beta', lines: ['Study maths'] });
-  const ha = perceptualHash(a), hb = perceptualHash(b);
-  assert.ok(ha && hb);
-  assert.equal(phashDistance(ha, ha), 0);
-  assert.ok(phashDistance(ha, hb) > 4, 'different images differ');
-  assert.ok(nearDuplicateProof([{ h: ha, at: 1 }], ha));
-  assert.equal(nearDuplicateProof([{ h: hb, at: 1 }], ha), null);
-  assert.equal(perceptualHash(Buffer.from('junk')), null);
-});
 
 test('alt age gates: farmable rewards wait, unknown age passes', () => {
   const now = Date.now();
@@ -86,22 +34,6 @@ test('midnight grace window is 00:00-02:00 IST for yesterday', () => {
   // 18:29 UTC = 23:59 IST: still the same day, no grace needed.
   assert.equal(graceDateFor(new Date('2026-12-30T18:29:00Z')), null);
   assert.equal(prevDayStr('2027-01-01'), '2026-12-31');
-});
-
-test('grace completion refunds the charged penalty day once', () => {
-  const rec = { xp: 100, game: { goals: ['study'] } };
-  ensureQuests(rec, 'u', '2026-12-29');
-  delete rec.game.quests[0].noPenalty; // established member, not first day
-  const pen = applyPenalty(rec, '2026-12-30');
-  assert.equal(pen.missedDays, 1);
-  assert.equal(rec.xp, 80);
-  const r = completeQuest(rec, '2026-12-29', 'progress-photo', 'photo:g');
-  assert.equal(r.ok, true);
-  const refund = refundGracePenalty(rec, '2026-12-29');
-  assert.equal(refund.ok, true);
-  assert.equal(rec.xp, 100 + r.xp, 'penalty back, share kept');
-  assert.equal(refundGracePenalty(rec, '2026-12-29').ok, false,
-    'never twice');
 });
 
 test('SS rank shows plain in label and nickname (no prestige)', () => {
@@ -183,29 +115,24 @@ test('render semaphore caps concurrency, queue still completes', async () => {
 });
 
 test('empty state shape and card text without tofu boxes', () => {
-  const text = emptyState('No streak yet.', 'Post a proof photo in #progress.');
+  const text = emptyState('No streak yet.', 'Post a progress photo in #progress.');
   assert.match(text, /\*\*No streak yet\.\*\*/);
-  assert.match(text, /» Next step: Post a proof photo in #progress\./);
+  assert.match(text, /» Next step: Post a progress photo in #progress\./);
   assert.equal(cardDisplayText('da 🔥🔥'), 'da');
   assert.equal(cardDisplayText('SS★2 ✓'), 'SS★2 ✓');
   assert.equal(cardDisplayText('नमस्ते'), 'नमस्ते');
 });
 
-test('cards: Hindi name, SS rank, not-started, 8-task height', () => {
+test('cards: Hindi name, SS rank, not-started', () => {
   for (const png of [
     hunterCardPng({ username: 'नमस्ते दुनिया', rank: 'SS',
-      goals: ['study', 'workout'], questsDone: 12 }),
+      streak: 12, xp: 1192550, xpNext: 1192550 }),
     hunterCardPng({ username: 'newmember', notStarted: true }),
-    questCardPng({ username: 'नमस्ते', rank: 'SS',
-      lines: Array.from({ length: 8 }, (_, i) =>
-        `Task ${i + 1}: do the work properly and post proof`),
-      proofNote: 'Note: post a proof photo in ·progress for each task',
-      xp: 90 }),
   ]) assert.equal(png.subarray(1, 4).toString(), 'PNG');
 });
 
 test('profile: plain optional-user hunter card, photo only', async () => {
-  const db = { users: { u1: { xp: 0, game: {} } } };
+  const db = { users: { u1: { xp: 0 } } };
   const ctx = { getDb: () => db, save: () => {},
     user: (id) => (db.users[id] ??= { xp: 0 }),
     config: { supporterHelpTarget: 50, supporterLearnTarget: 3 },

@@ -4,7 +4,7 @@
 // the three buttons is easier than a second page); the
 // viewer's own position rides in the embed footer.
 import { leaderboardCardPng, streakLeaderboardCardPng } from './playerCard.js';
-import { rankForXp } from './game.js';
+import { rankForXp } from './rank.js';
 import { effectiveStreak, effectiveBest } from './streak.js';
 import { tzDateString, userTimezone } from './social.js';
 import { withRenderSlot } from './renderQueue.js';
@@ -39,7 +39,7 @@ export async function leaderboardPayload(ctx, db, userId) {
     embeds: [ctx.embed('', '', { author: false,
       image: 'attachment://leaderboard.png',
       footer: pos ? `Your position: #${pos} of ${sorted.length}`
-        : 'Post a progress photo or do quests to earn XP.' })],
+        : 'Post a progress photo to earn XP.' })],
     files: [{ attachment: await withRenderSlot(async () =>
         leaderboardCardPng({ rows })), name: 'leaderboard.png' }],
     components: [],

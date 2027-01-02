@@ -1,6 +1,6 @@
 // Plain JSON slash-command definitions (no discord.js import, so tests stay
 // light). Handler for each name lives in src/modules/<feature>.js.
-// Exactly 12 commands (da, 2026-12-31 simplification), slash only.
+// Exactly 10 commands, slash only.
 // Visibility permissions derive from lib/access.js so they can never drift
 // from the handler-side gate in index.js.
 import { COMMAND_ACCESS } from './access.js';
@@ -9,7 +9,6 @@ const userOpt = (required = true) => ({ name: 'user', description: 'User', type:
 const reasonOpt = { name: 'reason', description: 'Reason', type: 3, required: false, max_length: 500 };
 export const COMMANDS = [
   // Member.
-  { name: 'quest', description: "Today's quest list, built from your onboarding goals" },
   { name: 'profile', description: 'Hunter card: rank, XP, streak', options: [
     { name: 'user', description: 'Whose profile to show', type: 6, required: false }] },
   { name: 'leaderboard', description: 'Top members by XP' },
@@ -42,7 +41,6 @@ export const COMMANDS = [
     sub('set', 'Set a user XP total', [userOpt(), { name: 'amount', description: 'XP total', type: 4, required: true, min_value: 0, max_value: 10000000 }]),
     sub('reset-all', 'Reset EVERYONE to 0 XP / Rank E (roles + nicknames sync)', [
       { name: 'confirm', description: 'Must be true — this resets every member', type: 5, required: true }])] },
-  { name: 'quest-change', description: "Admin only: change a member's quest goals", options: [userOpt()] },
 ];
 
 for (const c of COMMANDS) {

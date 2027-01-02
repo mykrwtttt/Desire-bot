@@ -1,6 +1,6 @@
 // Saved boot state (da, 2026-12-31): a restart must not re-check
 // everything from scratch. Everything here is ADDITIVE — one new
-// db.bootCache key; member XP/streaks/quests/warnings/tickets are
+// db.bootCache key; member XP/streaks/warnings/tickets are
 // never read, moved or reset by cache logic. The cache only ever
 // skips the EXPENSIVE re-scan / re-register / re-post when a cheap
 // comparison against current live state shows truly unchanged.

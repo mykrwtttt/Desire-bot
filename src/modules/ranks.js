@@ -4,6 +4,8 @@ import { normalizeKey as norm } from '../lib/shared.js';
 import { rankUpCardPng } from '../lib/playerCard.js';
 import { logger } from '../lib/logger.js';
 import { getBootCache, isFresh } from '../lib/bootCache.js';
+import { nicknameWithRank, rankForXp } from '../lib/rank.js';
+import { syncRankRole } from '../lib/autorole.js';
 
 // Ranks channel (da, 2026-12-30): ONLY rank-up announcements live
 // here, for rank upgrades only. No pinned info
@@ -89,6 +91,17 @@ export async function cleanupRanksCard(guild, ctx) {
 export default {
   name: 'ranks',
   register(ctx) {
+    // Nickname rank repair: a member editing their nickname
+    // gets the "[E Rank]" suffix put back.
+    ctx.client.on(Events.GuildMemberUpdate, async (oldM, newM) => {
+      try {
+        if (newM.guild.id !== ctx.config.guildId || newM.user.bot) return;
+        if (oldM.nickname !== newM.nickname &&
+            newM.nickname !== nicknameWithRank(newM.displayName,
+              rankForXp(ctx.getDb().users[newM.id]?.xp || 0)))
+          await syncRankRole(newM, ctx);
+      } catch {}
+    });
     ctx.client.once(Events.ClientReady, (c) => {
       setTimeout(async () => {
         const guild = c.guilds.cache.get(ctx.config.guildId);

@@ -5,9 +5,11 @@ Every system, exactly as it works. If code and this file ever
 disagree, this file is what the system is supposed to do — fix
 the code, or change this file first with the owner's approval.
 
-Desire is a gamified self-improvement server: **build your
-streak, make friends, level up together.** One loop drives
-everything — do your daily quest, post proof, earn XP, rank up.
+Desire is a self-improvement community: **fun and friends
+first, self-improvement second.** Build your streak, make
+friends, level up together — post one progress photo a day,
+earn XP, rank up. There is no quest system (removed by the
+owner, 2027-01-02).
 
 ---
 
@@ -24,59 +26,29 @@ Members never set anything.
   is **India time (IST, Asia/Kolkata)**.
 - The timezone is re-read from roles whenever the member is
   active, so changing the onboarding role changes the timezone.
-- Everything below uses this timezone: quest posting, quest
-  day, streak day, midnight reset, proof grace, XP day, and
-  streak-rescue DMs.
+- Everything below uses this timezone: streak day, midnight
+  reset, midnight grace, and XP day.
 
-## 2. Daily quest
+## 2. Progress photos
 
-- Each member's quest list is built from the goal roles they
-  picked in onboarding. There are 8 goals: **study, workout,
-  business, coding, reading, habits, language, art.**
-- Goals are locked after onboarding. A member changing their
-  own goal roles gets reverted automatically. Only staff can
-  change goals, with `/quest-change`, which updates the locked
-  goals and the roles together.
-- The quest message is posted in the quest channel **just
-  after midnight in the member's timezone**, so they get the
-  whole day to finish it. `/quest` in the commands channel
-  shows the same list any time.
-- Every task is home-doable and provable with one photo.
-  Workout tasks are home bodyweight. No task requires a phone
-  rule (no "no scrolling" tasks).
-- Quest length grows with rank (roughly: E 2h, D 2.5h, C 3h,
-  B 3h50m, A 4h20m, S 5h10m, SS 6h of work).
-- A quest first opened at 8 PM or later in the member's
-  timezone is a grace day: no missed-day penalty that night.
-
-### Ticking tasks and quest XP
-
-- **No proof, no XP.** Each photo task ticks when the member
-  posts a matching proof photo in the progress channel,
-  captioned with the task name. The photo is checked against
-  that member's actual task for the day; a match reacts ✅ and
-  ticks the task, a mismatch reacts ❌ with a short reason.
-- Help and focus tasks tick by themselves when done.
-- Finishing the whole list pays a completion bonus on top of
-  the per-task XP. XP is the only currency — no coins, no shop.
-- Proof posted in the first 2 hours after the member's
-  midnight still counts for the previous day if that day was
-  unfinished.
-- Deleting a proof message un-ticks the task and takes its
-  XP back.
-
-### Missed days
-
-- Missing everything for a day costs **-20 XP** (never below 0).
-- Doing even one task avoids the penalty.
-- The first/grace quest day has no penalty.
+- Post a photo in the progress channel: it counts for your
+  streak, earns XP (below), and gets a ✅ reaction. That is
+  all — no tasks, no matching, no bonus, no penalty.
+- The progress channel is photo/video only; other messages
+  are deleted for everyone and the sender gets a simple DM.
+- Interest/goal roles from onboarding are plain roles.
+  Members may change them; the bot never locks or reverts
+  them, and they do not affect XP, streak, or rank.
+- A photo in the first 2 hours after the member's midnight
+  still counts for the previous day if that day had none.
 
 ## 3. XP and ranks
 
-- XP comes from quests and from progress photos. Chat gives
-  no XP.
-- Progress-photo XP pays once per member's day, 15–25 XP, at
-  a hidden point later in the day. Daily XP gain is capped.
+- XP comes only from progress photos. Chat gives no XP.
+- Progress-photo XP pays once per member's day, 15–25 XP,
+  on the first counted progress photo of the day. Later
+  photos that day pay no XP.
+- Missing a day never takes XP away. There is no penalty.
 - Rank comes directly from XP. There are no levels.
 
 | Rank | XP needed |
@@ -98,8 +70,7 @@ Members never set anything.
 ## 4. Streak
 
 - The streak counts days with a **photo** in the progress
-  channel. That channel is photo/video only; other messages
-  are deleted for everyone and the sender gets a simple DM.
+  channel (photo/video only, see section 2).
 - First counted photo of the member's day moves the streak
   Day N → Day N+1 and shows the streak card once (it deletes
   itself after 30 minutes so the channel stays clean).
@@ -116,43 +87,12 @@ Members never set anything.
 - The streak stays visible all week and only reads 0 after
   the week ends.
 
-### Rescue DMs
+### No streak DM alerts
 
-Exactly three DMs inside the rescue week — never daily spam.
-They are sent at **8 PM in the member's timezone**, on rescue
-day 1, day 4, and day 7 (the final day). Each DM carries its
-banner image and the member's real streak, best, and deadline
-— no placeholder numbers. A closed DM is never retried.
-
-1. **Day 1 — "STILL ALIVE"** (Saitama banner)
-   > Hey. No proof from you today — yet.
-   >
-   > Your N-day streak is being held for you, not broken. One
-   > progress photo and it becomes **Day N+1**.
-   >
-   > You have until **the deadline**. No rush tonight, just do
-   > not disappear.
-
-2. **Day 4 — "GETTING COLD"** (Todoroki banner)
-   > N days of showing up, and now silence?
-   >
-   > It is still yours. One small proof photo brings it back
-   > to **Day N+1** — it does not need to be a perfect day,
-   > just a real one.
-   >
-   > Save it by **the deadline**.
-
-3. **Day 7 — "LAST CHANCE"** (Luffy banner)
-   > This is it. Your **Day N** streak is gone forever after
-   > midnight.
-   >
-   > One photo before then and it lives on at **Day N+1**.
-   > That is all it takes.
-   >
-   > Your best streak of **B days** stays saved either way —
-   > but this one does not have to end tonight.
-
-(The progress channel is a clickable mention in the real DM.)
+- The rescue hold is silent. The bot sends **no streak DM
+  alerts of any kind** — no rescue nudges, no
+  streak-will-break warning (owner, 2027-01-02).
+- Welcome/leave DMs are not streak alerts and stay.
 
 ## 5. Profile and leaderboards
 
@@ -167,17 +107,16 @@ banner image and the member's real streak, best, and deadline
 
 ## 6. Commands
 
-Exactly 12 slash commands. Commands belong in the commands
+Exactly 10 slash commands. Commands belong in the commands
 channel only; bumps belong in the bump channel.
 
-Member: `/quest`, `/profile`, `/leaderboard`, `/streak`
+Member: `/profile`, `/leaderboard`, `/streak`
 (show / leaderboard), `/help`, `/report`.
 
 Staff: `/warn` (give / show / clear), `/ban` (ban / unban),
 `/timeout` (set / remove), `/purge <amount>` (delete that many messages in the channel).
 
-Admin: `/xp` (add / remove / set / reset-all),
-`/quest-change`.
+Admin: `/xp` (add / remove / set / reset-all).
 
 Paired actions live as sub-options inside one merged command,
 never as separate commands. There are no prefix commands.
@@ -188,7 +127,8 @@ never as separate commands. There are no prefix commands.
 - The entrance channel sits uncategorized on top and holds
   rules, guide, and tickets in one pinned embed. The rules
   text never changes without the owner.
-- Start: news, intro, ranks, bump, quest.
+- Start: news, intro, ranks, bump. (The quest channel
+  was deleted by the owner, 2027-01-02.)
   Social: chat, cmds.
   Self improvement: progress, advice, help, resources, partner.
   Voice: lounge, focus (silent study; screen-share allowed).
@@ -256,6 +196,7 @@ never as separate commands. There are no prefix commands.
   GitHub main branch, and only the intended files change in
   each push.
 - Features the owner rejected stay out unless he asks again:
+  the quest system and streak DM alerts (removed 2027-01-02),
   guilds, coins/shop, profile editing, translate, template
   replies, verification/captcha, anti-raid, temp voice,
   reminders, suggestions, starboard, auto-threads, birthdays,

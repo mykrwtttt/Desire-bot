@@ -12,12 +12,12 @@ export const PRESENCE = {
 
 // Status rotation (da, 2026-12-30): the streaming line cycles
 // every 3 minutes so the member list quietly shows what Desire
-// is about — quest, streak, progress, focus, help, invite.
+// is about — streak, progress, focus, help, invite.
 export const STATUS_ROTATION = [
   '/help · Desire | Self Improvement',
-  'your daily quest is waiting · /quest',
+  'post a progress photo · keep your streak',
   'Day 1 streak starts with a progress photo',
-  'no proof, no XP',
+  'progress photo · XP + streak',
   'build your streak · rank up together',
   'silent focus · study together',
   'stuck? ask for help',

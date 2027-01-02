@@ -4,7 +4,7 @@
 // EVERY human to exactly one rank role — the one their XP earns —
 // removing wrong/duplicate rank roles. Bots never get one.
 // Failures are reported, never silent. Roles are never created.
-import { RANKS, rankForXp, rankRoleName, nicknameWithRank } from './game.js';
+import { RANKS, rankForXp, rankRoleName, nicknameWithRank } from './rank.js';
 import { logger } from './logger.js';
 
 export const AUTO_JOIN_ROLES = ['rank-e', 'updates'];
@@ -89,4 +89,13 @@ export async function syncAllRankRoles(members, xpOf) {
       errors.push(`${member.user?.tag || member.id}: ${e}`);
   }
   return { checked, fixed, errors };
+}
+
+// Exactly one rank role matching stored XP + "[E Rank]" nickname.
+// Returns the newly added rank letter, or null.
+export async function syncRankRole(member, ctx) {
+  if (!member) return null;
+  const res = await syncRankRoleFor(member,
+    ctx.getDb().users[member.id]?.xp || 0);
+  return res.added;
 }

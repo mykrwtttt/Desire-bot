@@ -8,7 +8,7 @@ export const HELP_TTL_MS = 15 * 60_000;
 const cmd = (name, use) => `**\`${name}\`** — ${use}`;
 
 // Page definitions. `tier` is the minimum visibility tier.
-// Exactly the 11 commands: 6 member, 3 staff, 2 admin.
+// Exactly the 10 commands: 5 member, 4 staff, 1 admin.
 export const HELP_PAGES = [
   {
     id: 'overview', title: 'Overview', tier: 0, emoji: '🧭',
@@ -17,7 +17,6 @@ export const HELP_PAGES = [
   {
     id: 'member', title: 'Member', tier: 0, emoji: '⭐',
     lines: [
-      cmd('/quest', "today's quest list, built from the goals you chose in onboarding. Do each task, then post one proof photo for each photo task in ﹒progress — if the photo matches the task, it ticks and you get XP. Help and focus tasks tick by themselves. Finish every task for the bonus"),
       cmd('/profile [user]', 'hunter card: rank, XP, streak'),
       cmd('/leaderboard', 'top members by XP'),
       cmd('/streak show [user]', 'your progress streak'),
@@ -36,6 +35,7 @@ export const HELP_PAGES = [
       cmd('/ban unban <user> [reason]', 'unban a user, even if they are not in the server'),
       cmd('/timeout set <user> <duration> [reason]', 'timeout — 10m, 1h, 7d'),
       cmd('/timeout remove <user>', 'remove a timeout'),
+      cmd('/purge <amount>', 'delete that many messages in this channel'),
     ],
   },
   {
@@ -43,7 +43,6 @@ export const HELP_PAGES = [
     lines: [
       cmd('/xp add|remove|set <user> <amount>', "change a member's XP, rank role + nickname sync"),
       cmd('/xp reset-all confirm:true', 'reset everyone to 0 XP / Rank E, roles + nicknames sync'),
-      cmd('/quest-change <user>', "change a member's quest goals (their onboarding roles change with it)"),
     ],
   },
 ];

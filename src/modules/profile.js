@@ -3,7 +3,7 @@ import { profileData, HELPER_ROLE_KEYS } from '../lib/profile.js';
 import { UI_BUTTONS, actionButton } from '../lib/ui.js';
 import { effectiveStreak, effectiveBest } from '../lib/streak.js';
 import { tzDateString, userTimezone } from '../lib/social.js';
-import { rankProgress, rankLabel } from '../lib/game.js';
+import { rankProgress, rankLabel } from '../lib/rank.js';
 import { withRenderSlot } from '../lib/renderQueue.js';
 import { hunterCardPng, streakFrameCardPng } from '../lib/playerCard.js';
 import { leaderboardPayload } from '../lib/systemPages.js';

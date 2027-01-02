@@ -4,7 +4,7 @@
 // no designed photo card repeating the same words underneath
 // (da's example: /help keeps the embed, the help photo goes).
 // Photo cards are only for the game surfaces that are the card
-// itself: profile, quest, streak, welcome, rank-up, stickies
+// itself: profile, streak, welcome, rank-up, stickies
 // (standalone attachments there).
 // Name kept as cardPayload so every caller stays untouched.
 // edit=true clears any old photo attachment when a message that

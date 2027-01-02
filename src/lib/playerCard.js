@@ -4,21 +4,21 @@
 // stats/profile-edit cards were removed 2026-12-31 (da); their
 // panel artwork files stay untouched, just unrendered.
 import { createCanvas, Image, GlobalFonts } from '@napi-rs/canvas';
-import { HUNTER_TEMPLATE_B64, QUEST_FRAME_B64,
-  FONT_BOLD_B64, FONT_REG_B64, QUEST_FONT_DISPLAY_B64,
-  QUEST_FONT_BODY_B64, FONT_DEVANAGARI_B64,
+import { HUNTER_TEMPLATE_B64, QUEST_FRAME_B64 as FRAME_ART_B64,
+  FONT_BOLD_B64, FONT_REG_B64, QUEST_FONT_DISPLAY_B64 as FONT_DISPLAY_B64,
+  QUEST_FONT_BODY_B64 as FONT_BODY_B64, FONT_DEVANAGARI_B64,
   FONT_DEVANAGARI_BOLD_B64,
   WELCOME_TEMPLATE_B64 } from './cardAssetsCore.js';
-import { QUEST_PANEL_B64, RANKUP_PANEL_B64,
+import { RANKUP_PANEL_B64,
   STREAK_PANEL_B64 } from './cardAssetsPanels.js';
 import { LEADERBOARD_PANEL_B64, SUPPORTER_PANEL_B64,
   HELP_PANEL_B64 } from './cardAssetsPanels2.js';
 import { STREAK_LEADERBOARD_PANEL_B64 } from './cardAssetsPanels3.js';
 
-let ready = false, template = null, questFrame = null, welcomeTemplate = null;
+let ready = false, template = null, frameArt = null, welcomeTemplate = null;
 // Panels decode lazily on first use (da cleanup): boot does not
 // hold every panel image in RAM, only the ones actually rendered.
-const PANEL_B64 = () => ({ quest: QUEST_PANEL_B64, rankUp: RANKUP_PANEL_B64,
+const PANEL_B64 = () => ({ rankUp: RANKUP_PANEL_B64,
   streak: STREAK_PANEL_B64,
   leaderboard: LEADERBOARD_PANEL_B64,
   streakLeaderboard: STREAK_LEADERBOARD_PANEL_B64,
@@ -37,9 +37,9 @@ function setup() {
   if (ready) return;
   GlobalFonts.register(Buffer.from(FONT_BOLD_B64, 'base64'), 'DesireBold');
   GlobalFonts.register(Buffer.from(FONT_REG_B64, 'base64'), 'DesireSans');
-  // Quest card fonts (da, 2026-12-30): cleaner/premium than DejaVu.
-  GlobalFonts.register(Buffer.from(QUEST_FONT_DISPLAY_B64, 'base64'), 'QuestDisplay');
-  GlobalFonts.register(Buffer.from(QUEST_FONT_BODY_B64, 'base64'), 'QuestBody');
+  // Display/body card fonts (da, 2026-12-30): cleaner than DejaVu.
+  GlobalFonts.register(Buffer.from(FONT_DISPLAY_B64, 'base64'), 'DesireDisplay');
+  GlobalFonts.register(Buffer.from(FONT_BODY_B64, 'base64'), 'DesireBody');
   // Hindi (Devanagari) subsets so Hindi names render as Hindi,
   // not boxes (audit 139). Emoji fall back to a system colour
   // emoji font when the host has one; otherwise cardDisplayText
@@ -49,8 +49,8 @@ function setup() {
   GlobalFonts.register(Buffer.from(FONT_DEVANAGARI_BOLD_B64, 'base64'), 'DesireDevanagariBold');
   template = new Image();
   template.src = Buffer.from(HUNTER_TEMPLATE_B64, 'base64');
-  questFrame = new Image();
-  questFrame.src = Buffer.from(QUEST_FRAME_B64, 'base64');
+  frameArt = new Image();
+  frameArt.src = Buffer.from(FRAME_ART_B64, 'base64');
   welcomeTemplate = new Image();
   welcomeTemplate.src = Buffer.from(WELCOME_TEMPLATE_B64, 'base64');
   ready = true;
@@ -65,8 +65,8 @@ const png = (cv) => {
 };
 // Pictographs the card fonts cannot draw would render as tofu
 // boxes (audit 139), so they are stripped from card text only.
-// ★ and ✓ stay: the card fonts have them and quest ticks need
-// them. The embed text beside the card keeps the full name.
+// ★ and ✓ stay: the card fonts have them. The embed text
+// beside the card keeps the full name.
 export const cardDisplayText = (v) => [...String(v ?? '')]
   .filter(ch => {
     const c = ch.codePointAt(0);
@@ -80,8 +80,8 @@ const clean = (v, max = 24) => {
 };
 // Safe-area capture: tests call beginSafeAreaCapture(safeRect),
 // render a card, then endSafeAreaCapture() returns every text
-// box that crossed the rect. All text paths (text(), frame and
-// quest center(), direct fillText sites via recordTextBox) feed
+// box that crossed the rect. All text paths (text(), frame
+// center(), direct fillText sites via recordTextBox) feed
 // it, so a future layout change that pushes text over a border
 // fails the test suite instead of reaching members.
 let safeCapture = null;
@@ -109,14 +109,14 @@ export function recordTextBox(ctx, str, x, y, size, align = null) {
 }
 function text(ctx, str, x, y, size, { bold = true, color = '#f5faff', glow = true,
   glowColor = 'rgba(60,160,255,0.9)' } = {}) {
-  ctx.font = `${size}px ${bold ? 'DesireBold, DesireDevanagariBold, QuestBody, DesireSans, DesireDevanagari, Noto Color Emoji' : 'DesireSans, DesireDevanagari, QuestBody, Noto Color Emoji'}`;
+  ctx.font = `${size}px ${bold ? 'DesireBold, DesireDevanagariBold, DesireBody, DesireSans, DesireDevanagari, Noto Color Emoji' : 'DesireSans, DesireDevanagari, DesireBody, Noto Color Emoji'}`;
   if (glow) { ctx.shadowColor = glowColor; ctx.shadowBlur = 12; }
   ctx.fillStyle = color;
   ctx.fillText(str, x, y);
   recordTextBox(ctx, str, x, y, size);
   ctx.shadowBlur = 0;
 }
-const BOLD_STACK = 'DesireBold, DesireDevanagariBold, QuestBody, DesireSans, DesireDevanagari, Noto Color Emoji';
+const BOLD_STACK = 'DesireBold, DesireDevanagariBold, DesireBody, DesireSans, DesireDevanagari, Noto Color Emoji';
 function fit(ctx, str, maxW, size, minSize = 14) {
   let s = size;
   ctx.font = `${s}px ${BOLD_STACK}`;
@@ -214,14 +214,6 @@ function panelStage(key) {
   };
   const done = () => { ctx.textBaseline = 'alphabetic'; return png(cv); };
   return { cv, ctx, put, done };
-}
-
-// Quest card (da final 2026-12-31): Gon panel only —
-// "DAILY QUEST / Use /quest to see your quest / Finish it.
-// Earn XP." No Quest/Task/Reward bars, nothing overlaid;
-// task list + reward ride in the embed description.
-export function questCardPng() {
-  return panelStage('quest').done();
 }
 
 // Rank up card (da final 2026-12-31): Ichigo, "RANK UP!",
@@ -334,7 +326,7 @@ export function helpCardPng() {
 function frameStage(W, H) {
   setup();
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
-  const fw = questFrame.width, fh = questFrame.height, bar = 100;
+  const fw = frameArt.width, fh = frameArt.height, bar = 100;
   // Glow bars shortened to the inner box (da live audit): dark
   // anime backdrop first, frame art clipped to x150..W-150 so
   // the neon bar tips never stick out past the panel sides.
@@ -343,16 +335,16 @@ function frameStage(W, H) {
   ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
   ctx.save();
   ctx.beginPath(); ctx.rect(150, 0, W - 300, H); ctx.clip();
-  ctx.drawImage(questFrame, 0, 0, fw, bar, 0, 0, W, bar * 2);
-  ctx.drawImage(questFrame, 0, bar, fw, fh - bar * 2,
+  ctx.drawImage(frameArt, 0, 0, fw, bar, 0, 0, W, bar * 2);
+  ctx.drawImage(frameArt, 0, bar, fw, fh - bar * 2,
     0, bar * 2, W, H - bar * 4);
-  ctx.drawImage(questFrame, 0, fh - bar, fw, bar, 0, H - bar * 2, W, bar * 2);
+  ctx.drawImage(frameArt, 0, fh - bar, fw, bar, 0, H - bar * 2, W, bar * 2);
   ctx.restore();
   ctx.fillStyle = 'rgba(8,0,26,0.55)';
   ctx.beginPath(); ctx.roundRect(176, 152, W - 352, H - 224, 26); ctx.fill();
   ctx.strokeStyle = 'rgba(192,132,252,0.35)'; ctx.lineWidth = 2; ctx.stroke();
   const cx = W / 2, purple = 'rgba(168,85,247,0.95)';
-  const DISPLAY = 'QuestDisplay, DesireBold, DesireDevanagariBold, Noto Color Emoji', BODY = 'QuestBody, DesireSans, DesireDevanagari, Noto Color Emoji';
+  const DISPLAY = 'DesireDisplay, DesireBold, DesireDevanagariBold, Noto Color Emoji', BODY = 'DesireBody, DesireSans, DesireDevanagari, Noto Color Emoji';
   const center = (str, y, size, { font = BODY, color = '#ffffff',
     glow = false, spacing = 0 } = {}) => {
     // Safe area: shrink until the line fits x260..1340.

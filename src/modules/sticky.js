@@ -19,7 +19,7 @@ import { linkButton } from '../lib/ui.js';
 // 2026-12-30): one image embed, no duplicate text above/under
 // it. The cards themselves carry every word; the bump card's
 // Top.gg vote stays clickable as one link button under it.
-// Banners (purple quest frame) rendered once per boot and
+// Banners rendered once per boot and
 // reused on every sticky refresh; the message still edits/reposts
 // in place exactly like the other stickies, never duplicated.
 let progressBanner = null, bumpBanner = null, introBanner = null;
